@@ -126,6 +126,31 @@ Right and down: Y is negative. With the grid locked, one grid step. Unlocked, a 
 (7856, -4536) when isometric. Used when opening a path (`0x11E84`) and in the selection code at `0x191B4` and
 `0x2C498`.
 
+## Zoom
+
+Implemented in `src/zoom.rs`. **From the code only**: none of it has been tried in the live program.
+
+The zoom is a multiplier and a divider, each 1 to 8, at view `+0x2C` and `+0x30`. Fractions are not
+simplified. The previous pair is at `+0x3C` and `+0x40`, and starts at 1:1.
+
+| Action | Address | Result |
+|---|---|---|
+| `^W`, zoom in | `0xB9F4` | 1:n goes to 1:(n-1); anything else goes up one multiplier |
+| `^Q`, or double-click with Shift and Adjust, zoom out | `0xB9F4` | The reverse: down to a multiplier of 1, then up one divider |
+| `^D` | `0xB9F4` | 1:1 |
+| `^R` | `0x1CC60` | Swaps with the previous pair |
+| `^L`, Zoom lock | `0x1CBF4` | Changes the flag only |
+| Zoom dialog | `0x384B4` | Any pair; numbers out of range are limited, and an empty box is 1. Clicking an arrow with Adjust goes the other way |
+| Drag with Shift and Adjust | `0xB7D4` | Zooms to the box |
+
+- **Zoom lock:** a step first moves the zoom to a power of two in the direction of 1:1 (`0xB74C`), then
+  doubles or halves it. The dialog, `^D` and `^R` ignore the lock.
+- **Zoom to a box:** picks the largest of the 64 pairs at which the box is smaller than the window. Of equal pairs, the
+  one with the smallest multiplier is used. If none fits, the zoom stays as it is, but the window still moves to
+  the box. A box with no width or no height does nothing.
+- **Scrolling (`0xBB48`):** the middle of the window stays in place. Positions are truncated.
+- Each change is also kept for new diagrams (`0xB72C`). This is not ported yet.
+
 ## Rectangle and ellipse entry
 
 Implemented in `src/shape_entry.rs`, with the paths in `src/shapes.rs`. **Verified** against six

@@ -77,6 +77,14 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 - **Tests:** `stage3_an_empty_scale_does_not_flatten_the_selection`,
   `stage3_transform_boxes_need_a_number`.
 
+### Zoom of 0 or above 8 in a file
+
+- **`!Draw`:** uses the zoom in a file as it is (`0x143E8`). A divider of 0 is a division by zero, and `^W` goes on
+  increasing a multiplier that is already above 8. `!Draw` never saves such a zoom, so this needs a damaged file.
+- **Known from:** the code only.
+- **Port:** brings both numbers into the range 1 to 8. `Zoom::load` in `src/zoom.rs`.
+- **Test:** `stage3_zoom_in_a_damaged_file_is_brought_into_range`.
+
 ## Not covered here
 
 Some differences are limits of the port, not decisions: bounding boxes ignore dashes and triangle caps, and

@@ -47,6 +47,10 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Style menu: System Font has no effect on rotated text, although other selected text changes | `0x22014` | `change_transformed_text` in `src/style.rs` | Live | `stage3_style_changes_match_draw` |
 | A scale that is too large: the maximum in the message is worked out from the top of the selection, although the bottom is what moves | `0x28610` | `check_size` in `src/transform.rs` | Code | `stage3_a_stretch_that_is_too_large_changes_nothing` |
 | Typed grid settings: the limits for X use the height of a pixel and of the screen, not the width | `0x1AFF0` | `GridAxis::typed` in `src/grid.rs` | Code | `stage3_typed_grid_spacing_is_limited_by_the_screen` |
+| Zoom: fractions are not simplified, so zooming in from 2:3 gives 3:3, and zooming out gives 1:3 | `0xB9F4` | `stepped_in` in `src/zoom.rs` | Code | `stage3_zoom_steps_only_change_the_multiplier_of_a_fraction_like_draw` |
+| Zoom dialog: Zoom lock has no effect on it | `0x1C2DC` | `Zoom::set` in `src/zoom.rs` | Code | `stage3_zoom_dialog_limits_numbers_and_ignores_the_lock_like_draw` |
+| Zoom to a box: a factor that fits exactly is not used, only a smaller one | `0xB8D0` | `ZoomFactor::fitting` in `src/zoom.rs` | Code | `stage3_zoom_to_box_never_fits_exactly_like_draw` |
+| Zoom to a box with Zoom lock: below 1:1 the zoom is rounded up, so the box may not fit | `0xB74C` | `Zoom::zoom_to_box` in `src/zoom.rs` | Code | `stage3_zoom_to_box_with_the_lock_can_be_too_close_like_draw` |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
 when the part is ported.

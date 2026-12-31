@@ -21,3 +21,4 @@ pub mod template;
 pub mod text_entry;
 pub mod to_path;
 pub mod transform;
+pub mod zoom;
