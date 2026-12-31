@@ -236,7 +236,7 @@ Replaced onto the `Select`/`Edit` slot when editing an individual path's nodes/s
 | File Offset (`,ff9`) | Area Offset | Type | Field | Observed Values |
 |---|---|---|---|---|
 | `0x00` | `+0x04` | `u32` | `sprite_count` | `4` (`!Sprites,ff9`), `24` (`Sprites,ff9`), `1` (`Horse,ff9`, `LakeView,ff9`) |
-| `0x04` | `+0x08` | `u32` | `first_offset` | Always `16` -> first sprite starts at `file_offset = first_offset - 4 = 12` (`0x0C`) |
+| `0x04` | `+0x08` | `u32` | `first_offset` | `16` in `!Draw`'s files -> first sprite starts at `file_offset = first_offset - 4 = 12` (`0x0C`). Nine files on the disc have a larger value |
 | `0x08` | `+0x0C` | `u32` | `free_offset` | Always `file_len + 4` (`1536`, `12216`, `112188`, `108444`) |
 
 ### 3.2 44-Byte Sprite Control Block (SCB)
@@ -249,7 +249,7 @@ Every sprite record at `sp_off` begins with 44 bytes (`11 × u32` little-endian)
 | `+0x04` | `[u8; 12]` | `name` | Lowercase ASCII name, NUL-padded (`0x00`) to 12 bytes |
 | `+0x10` | `u32` | `width_words_m1` | Row stride in 32-bit words minus 1 (`row_stride_bytes = (width_words_m1 + 1) * 4`) |
 | `+0x14` | `u32` | `height_rows_m1` | Image height in scanlines minus 1 (`height_px = height_rows_m1 + 1`, top-to-bottom) |
-| `+0x18` | `u32` | `first_bit` | Bit index (`0..31`) of leftmost pixel in first word of each row (`0` in all corpus sprites) |
+| `+0x18` | `u32` | `first_bit` | Bit index (`0..31`) of leftmost pixel in first word of each row (`0` in all `!Draw` sprites, but not in some others on the disc) |
 | `+0x1C` | `u32` | `last_bit` | Inclusive bit index (`0..31`) of highest used bit in last word of each row |
 | `+0x20` | `u32` | `image_offset` | Byte offset from `sp_off` to pixel data (`0x2C` = no palette; `> 0x2C` = palette present) |
 | `+0x24` | `u32` | `mask_offset` | Byte offset from `sp_off` to mask data (`mask_offset == image_offset` means **no mask**, fully opaque!) |
@@ -313,18 +313,22 @@ $$\text{width\_px} = \frac{\text{total\_used\_bits\_per\_row}}{\text{bpp}}$$
 
 ### 3.4 Mode Word Decoding & Lossless Bitplane-to-RGBA8 Specification
 
+Implemented in `src/sprite.rs`. The rules below were checked against every `,ff9` file on the
+HostFS disc and the RISC OS Open [Format Of Sprite](https://riscosopen.org/wiki/documentation/show/Format%20Of%20Sprite)
+and [Sprite Mode Word](https://riscosopen.org/wiki/documentation/show/Sprite%20Mode%20Word) pages.
+
 1. **Mode Word Classification (`mode_word: u32`) — Do NOT Test Bit 0 Alone!**
    - Extract `sprite_type = (mode_word >> 27) & 0x0F`.
    - **Old Screen Mode Number (`sprite_type == 0`, i.e. `mode_word < 256`):** Can be **even OR odd** (e.g. `Mode 27 = 0x1B` in `Horse,ff9` and `LakeView,ff9`!). Lookup `(bpp, xeig, yeig)` from standard RISC OS screen mode table:
-     - `1bpp` (`xeig, yeig`): Mode `0` (`1,2`), `4` (`2,2`), `18` (`1,1`), `23` (`0,0`), `25` (`1,1`), `29` (`1,1`), `33` (`1,2`).
-     - `2bpp` (`xeig, yeig`): Mode `1` (`2,2`), `5` (`3,2`), `8` (`1,2`), `11` (`1,1`), `19` (`1,1`), `26` (`1,1`), `30` (`1,1`), `34` (`1,2`).
-     - `4bpp` (`xeig, yeig`): Mode `2` (`3,2`), `9` (`2,2`), `12` (`1,2`), `14` (`1,1`), `16` (`1,2`), `17` (`1,1`), `20` (`1,1`), `22` (`0,1`), `27` (`1,1`), `31` (`1,1`), `35` (`1,2`).
-     - `8bpp` (`xeig, yeig`): Mode `10` (`3,2`), `13` (`2,2`), `15` (`1,2`), `21` (`1,1`), `24` (`1,2`), `28` (`1,1`), `32` (`1,1`), `36` (`1,2`).
+     - `1bpp` (`xeig, yeig`): Mode `0` (`1,2`), `4` (`2,2`), `18` (`1,1`), `23` (`1,1`), `25` (`1,1`), `29` (`1,1`), `33` (`1,2`), `37` (`1,2`), `41` (`1,2`), `44` (`1,2`), `50` (`2,2`).
+     - `2bpp` (`xeig, yeig`): Mode `1` (`2,2`), `5` (`3,2`), `8` (`1,2`), `11` (`1,2`), `19` (`1,1`), `26` (`1,1`), `30` (`1,1`), `34` (`1,2`), `38` (`1,2`), `42` (`1,2`), `45` (`1,2`), `51` (`2,2`).
+     - `4bpp` (`xeig, yeig`): Mode `2` (`3,2`), `9` (`2,2`), `12` (`1,2`), `14` (`1,2`), `16` (`1,2`), `17` (`1,2`), `20` (`1,1`), `22` (`0,1`), `27` (`1,1`), `31` (`1,1`), `35` (`1,2`), `39` (`1,2`), `43` (`1,2`), `46` (`1,2`), `48` (`2,1`), `52` (`2,2`).
+     - `8bpp` (`xeig, yeig`): Mode `10` (`3,2`), `13` (`2,2`), `15` (`1,2`), `21` (`1,1`), `24` (`1,2`), `28` (`1,1`), `32` (`1,1`), `36` (`1,2`), `40` (`1,2`), `47` (`2,1`, but librosprite has `2,2`; not confirmed in RISC OS), `49` (`2,1`), `53` (`2,2`).
      - Pixel DPI: `xdpi = 180 >> xeig`, `ydpi = 180 >> yeig` (`eig=1` -> `90 dpi`).
    - **New RISC OS 3.5+ Mode Word (`sprite_type != 0` and `(mode_word & 1) == 1`):**
      - `xdpi = (mode_word >> 1) & 0x1FFF`, `ydpi = (mode_word >> 14) & 0x1FFF`.
-     - `sprite_type`: `1` -> `1bpp`, `2` -> `2bpp`, `3` -> `4bpp`, `4` -> `8bpp`, `5` -> `16bpp` (`0b0_BBBBB_GGGGG_RRRRR` 1:5:5:5 RGB), `6` -> `32bpp` (`0x00BBGGRR`, or `0xAABBGGRR` if bit 31 set).
-     - **Important Mask Difference:** Old-mode (`sprite_type == 0`) masks have the **same `bpp` and `row_stride`** as the image (`0` = transparent, all-ones `(1<<bpp)-1` = opaque). New-mode (`sprite_type >= 1`) masks are always **1bpp** tightly packed per row (`1` = opaque, `0` = transparent).
+     - `sprite_type`: `1` -> `1bpp`, `2` -> `2bpp`, `3` -> `4bpp`, `4` -> `8bpp`, `5` -> `16bpp` (`0b0_BBBBB_GGGGG_RRRRR` 1:5:5:5 RGB), `6` -> `32bpp` (`0x00BBGGRR`). Types `7`–`10` (CMYK, 24bpp, JPEG, 5:6:5) and RISC OS 5 mode words (type field `15`) are not decoded; none occur on the disc.
+     - **Important Mask Difference:** Old-mode (`sprite_type == 0`) masks have the **same `bpp` and `row_stride`** as the image (`0` = transparent, any other value = opaque). New-mode (`sprite_type >= 1`) masks are **1bpp** (`1` = opaque, `0` = transparent), or **8bpp alpha** when bit 31 of the mode word is set. Their rows start at bit 0 and are padded to a whole word.
 
 2. **Bit-Order Within Scanlines:**
    - Rows are stored **top-to-bottom** (`y = 0 .. height_px - 1`), each `row_stride = (width_words_m1 + 1) * 4` bytes.
@@ -332,13 +336,15 @@ $$\text{width\_px} = \frac{\text{total\_used\_bits\_per\_row}}{\text{bpp}}$$
      - For `bpp <= 8`, pixel `x` starts at `bit_pos = first_bit + x * bpp`, inside byte `bit_pos >> 3` at shift `bit_pos & 7`, mask `(1 << bpp) - 1`. (For `4bpp`, low nibble `byte & 0x0F` is the left pixel, high nibble `byte >> 4` is the right pixel!)
 
 3. **Palette & Colour Mapping to `RGBA8`:**
-   - **Case 1 — Embedded Palette (`image_offset > 44`):** Each of the `N = (image_offset - 44) / 8` palette entries consists of two 32-bit ColourTrans words `(c1, c2)`. Use `c1`: `R = (c1 >> 8) & 0xFF`, `G = (c1 >> 16) & 0xFF`, `B = (c1 >> 24) & 0xFF` (ignore low byte `c1 & 0xFF`, which is `0x00` or `0x10` GCOL/tint flag).Note that **14 of the 18 toolbox sprites in `Sprites,ff9` have unique custom anti-aliased 16-colour palettes** that MUST be honored per sprite!
+   - **Case 1 — Embedded Palette (`image_offset > 44`):** Each of the `N = (image_offset - 44) / 8` palette entries consists of two 32-bit ColourTrans words `(c1, c2)`. Use `c1`: `R = (c1 >> 8) & 0xFF`, `G = (c1 >> 16) & 0xFF`, `B = (c1 >> 24) & 0xFF` (ignore low byte `c1 & 0xFF`, which is `0x00` or `0x10` GCOL/tint flag). Note that **14 of the 18 toolbox sprites in `Sprites,ff9` have unique custom anti-aliased 16-colour palettes** that MUST be honored per sprite!
    - **Case 2 — No Embedded Palette (`image_offset == 44`):**
      - **`4bpp` (`tb_rect`, `ptb_rect`, `tb_select`, `ptb_select`, `!draw`, `file_aff`, `sm!draw`, `small_aff`):** Map indices `0..15` through the **Standard RISC OS Wimp 16-Colour Desktop Palette**:
        `0: #FFFFFF`, `1: #DDDDDD`, `2: #BBBBBB`, `3: #999999`, `4: #777777`, `5: #555555`, `6: #333333`, `7: #000000`, `8: #004499` (Wimp Dark Blue), `9: #EEEE00` (Yellow), `10: #00CC00` (Green), `11: #DD0000` (Red), `12: #EEEEBB` (Cream), `13: #558800` (Olive), `14: #FFBB00` (Orange), `15: #00BBFF` (Wimp Light Blue/Cyan — verified on `tb_select`'s cyan-outlined dark-blue pointer arrow!).
-     - **`2bpp` (`crosshairs` pointer sprite):** Index `0` -> `RGBA(0,0,0,0)` transparent; index `1` -> diagonal cross arms (e.g. `#FF0000FF` or `#000000FF`); index `2` -> axial `+` crosshair arms (e.g. `#004499FF` or `#FFFFFFFF` XOR-contrasted).
+     - **`2bpp`:** The Wimp greys `#FFFFFF`, `#BBBBBB`, `#777777`, `#000000`. Pointer sprites such as `crosshairs` are different: the pointer hardware makes index `0` transparent and has its own colours for the rest, so code drawing a pointer must handle that itself. The colours `!Draw` uses are unknown.
      - **`1bpp` (`pat1..pat4`, `none` with 1bpp mask):** Mask bit `0` -> `RGBA(0,0,0,0)`; mask bit `1` & image bit `1` -> foreground (`#000000FF`); mask bit `1` & image bit `0` -> background (`#FFFFFFFF`).
-     - **`8bpp` VIDC1 default (if unpaletted):** Standard RISC OS 256-colour VIDC1 tint/RGB formula (`R = ((v&8)<<1 | (v&16)>>1 | (v&3)) * 0x11`, `G = ((v&32)>>1 | (v&64)>>3 | (v&3)) * 0x11`, `B = ((v&128)>>4 | (v&4) | (v&3)) * 0x11`).
+     - **`8bpp` VIDC1 default:** With `bN` as bit `N` of the pixel, each channel is a 4-bit value times `0x11`: `R = b4 b2 b1 b0`, `G = b6 b5 b1 b0`, `B = b7 b3 b1 b0`. This equals the explicit 256-entry palette stored in 12 sprites on the disc.
+   - **Case 3 — `8bpp` with 16 or 64 entries:** The low 4 or 6 bits of the pixel select an entry, then `b4` replaces the top bit of red, `b6 b5` the top two bits of green and `b7` the top bit of blue.
+   - Palettes of any other unexpected length are ignored.
 
 ---
 

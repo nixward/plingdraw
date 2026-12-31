@@ -74,12 +74,12 @@ Claude Code is wired to **two complementary MCP servers** in this workspace:
 
 ### Stage 3 — Reverse-Engineering `!Draw` Resources & Tool Behavior via REA + RPCEmu *(In progress)*
 - Findings: `docs/re-resources-and-formats.md` (files, menus, templates) and `docs/re-draw-binary.md` (code, constants, algorithms, open questions). Disassemble the RAM dump with `tools/re/annotate.py`.
-- Done: style/grid/paper constants, grid snapping, ellipse construction. Not started: Sprite, Messages and Templates decoders, tool state machines.
+- Done: style/grid/paper constants, grid snapping, ellipse construction, Sprite decoder (`src/sprite.rs`). Not started: Messages and Templates decoders, tool state machines.
 - Parse `!Draw`'s `Messages`, `Sprites,ff9` (extract toolbox icons as RGBA textures for `egui`!), and `Templates,fec` (recover exact dialogs, menus, grid defaults, zoom limits).
 - Inspect live/unsqueezed `!Draw` via `rpcemu` + `rea` to document exact state machines for:
   - Path entry tools: Line, Closed Line, Curve, Closed Curve, Move, Rectangle, Ellipse, Text, Select.
   - Select & Path-Edit modes: marquee select, Stretch/Rotate handles, node selection, snap-to-grid (rectangular & isometric!), add/delete/flatten/curve segment operations.
-- **Tests:** `tests/stage3_resources_and_tools.rs` (tests Acorn Sprite `,ff9` icon decoding from `!Draw/Sprites,ff9`, `Messages` token lookup, grid snapping math — rectangular & isometric — and headless tool state-machine unit tests).
+- **Tests:** `tests/stage3_sprites.rs` and `tests/stage3_resources_and_tools.rs` (tests Acorn Sprite `,ff9` icon decoding from `!Draw/Sprites,ff9`, `Messages` token lookup, grid snapping math — rectangular & isometric — and headless tool state-machine unit tests).
 
 ### Stage 4 — Interactive `plingdraw` Desktop GUI (`eframe`/`egui` + `kurbo` + `undo`)
 - Wire the tested tool state machines, extracted `!Draw` toolbox icons, RISC OS-inspired style menus (line width, line/fill color palette, cap/join/winding/dash, font size), grid overlay, zoom/pan canvas, and `undo::Record` command history into the native Xubuntu `eframe` window.
