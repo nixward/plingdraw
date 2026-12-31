@@ -202,12 +202,67 @@ capacity, then object offsets in ascending order.
   without Shift. The rest, including Shift, handle sizes and widening, is from the code only.
 - **Not ported:** double-clicking a text area with several columns selects a column (`0x26C1C`).
 
+## Rotate and stretch
+
+Implemented in `src/transform.rs`. **Verified** against five drags made in the live program, with
+two paths, outline and system font text, a sprite and a mixed group selected:
+`tests/data/draw147_transform_0.aff` to `_5.aff` are the file before and after each. JPEGs, text
+areas and the size limit are from the code only.
+
+### Drags
+
+The handle's object only sets the angle or the scale; both then apply to every selected object.
+
+| Drag | Start | Movement | State |
+|---|---|---|---|
+| Rotate | `0x20C68` | `0x1ED88` | `0x3B7AC`: centre, start sine and cosine, current sine and cosine |
+| Stretch | `0x20C04` | `0x1EE3C` | `0x3B79C`: original width and height, current width and height |
+
+- The centre is the middle of the bounding box, truncated. The starting angle uses the pointer
+  before it is snapped to the grid; everything else uses it after.
+- Stretching adds the pointer's X movement to the width and takes its Y movement from the height.
+  A size of zero gives a scale of 1.
+- Release is handled at `0x1EF04` and cancelling at `0x8518`. The Transform menu (`0x191B4`) uses the
+  same functions, with degrees multiplied by 0.0174532925.
+
+### Applying
+
+Tables of functions by object type are at `0x3ACA8` (rotate) and `0x3ACF0 + 72 * mode` (scale: 0 line
+width only, 1 shape only, 2 both). A stretch drag uses mode 1, so line widths do not change.
+
+- Each object turns about its own centre (`0x27354`) or stretches from its own **top left**
+  (`0x27AB4`). Objects in a group use the group's.
+- `0x24038` first converts outline font text to type 12 and sprites to type 13. This happens before
+  every rotate, but only before a stretch that mirrors.
+- All coordinates are truncated. Matrices are 16.16 and are multiplied on the left (`0x26CC8`).
+- A stretch that takes the selection beyond the largest coordinate is refused (`0x28610`).
+
+| Type | Rotate | Stretch |
+|---|---|---|
+| 1 Text | Stays upright, moves with its middle | Scales font sizes and baseline; mirroring moves it only |
+| 2 Path | Every point, **less 1 unit** in X and Y (`0x27608`) | Every point |
+| 5 Sprite | Moves with its middle | Scales the box |
+| 9 Text area | Moves with its middle | Only with one column |
+| 12 Transformed text | Turns baseline and matrix; matrix translation is zeroed | Length changes go to the font sizes, the rest to the matrix (`0x281B0`). Sizes stop at 40 units |
+| 13, 16 Transformed sprite, JPEG | Matrix | Matrix |
+
+The 1 unit taken from rotated paths looks like a mistake, but the saved files have it, so a path creeps
+down and left each time it is rotated.
+
+### Bounding boxes (`0x1E478`)
+
+- Paths are stroked, with a mitre limit of 10. The port does this too, but measures triangle caps as
+  butt caps and ignores dashes.
+- Text is measured by the Font Manager through its matrix. The port takes this from a `FontMetrics`
+  implementation, which does not exist yet. Without one it uses `!Draw`'s own fallback for missing
+  fonts, one font size per character.
+
 ## RPCEmu floating point
 
 RPCEmu's FPA keeps extended precision when an instruction asks for double: (1 + 2⁻⁶⁰) − 1 with
 `ADFD` and `SUFD` gives 2⁻⁶⁰, not 0. Values `!Draw` computes there can differ by one unit from
 double arithmetic, when a result lies on a whole number and is then truncated. One coordinate in
-the reference file does. The port uses double.
+the path entry reference file does, and three in the transform files. The port uses double.
 
 ## Object checks
 
@@ -235,7 +290,7 @@ box, and a check function. The function at `0xC880` uses it.
 
 | Address | Function |
 |---|---|
-| `0x1ED88` | Rotate drag: sine and cosine from normalised start and current vectors |
+| `0xF430`, `0xF64C` | Boxes shown during a rotate or stretch drag, one for each object |
 | `0x11A6C` | Path edit "Flatten join": aligns the control points either side of a node |
 | `0x1AFF0` | Grid menu, including clamping of typed spacing |
 | `0x105B0`, `0xF0B0` | Users of a second copy of `pat1` at `0x3A7F4`, probably for overlays |
@@ -248,6 +303,5 @@ box, and a check function. The function at `0xC880` uses it.
 
 ## Open questions
 
-- How stretch and rotate are applied to objects.
 - Hit-testing of nodes and segments in path edit.
 - Whether 1.46 in ROM differs from 1.47 in any of the above.
