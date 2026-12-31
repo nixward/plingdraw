@@ -116,7 +116,7 @@ fn font_table(objects: &[DrawObject]) -> Option<&Vec<FontEntry>> {
 /// The drawing's number for a font, which is added if it is new (`0x19c6c`).
 ///
 /// Returns 0, the system font, when all 255 numbers are taken.
-fn font_number(doc: &mut Vec<DrawObject>, selection: &mut Selection, name: &str) -> u8 {
+pub fn font_number(doc: &mut Vec<DrawObject>, selection: &mut Selection, name: &str) -> u8 {
     let fonts = font_table(doc).map_or(&[][..], Vec::as_slice);
     if let Some(font) = fonts.iter().find(|f| f.name.eq_ignore_ascii_case(name)) {
         return font.id;

@@ -516,6 +516,59 @@ The port gets the outlines from `FontMetrics::outlines`, which has no implementa
 Until there is one, every font counts as missing. Text in a missing font is not changed, unlike in `!Draw`:
 see [fixes.md](fixes.md).
 
+## Style menu
+
+Implemented in `src/style.rs`. **Verified** against a session in the live program that changed two paths,
+plain and transformed text, sprites, a group and a text area together, then drew a rectangle and some text:
+`tests/data/draw147_style_*.aff`. Everything matches exactly except boxes that depend on dashes, triangle caps
+or real fonts, and one line width (see [RPCEmu floating point](#rpcemu-floating-point)).
+
+The handler is part of `0x1BB64`. Every entry becomes a number and a value for `0x182BC`, which changes the
+selection, or the line of text being typed, and then **always** changes the style for new objects as well.
+
+| Number | Entry | View field | Path | Text | Transformed text | Text area |
+|---:|---|---|---|---|---|---|
+| 0 | Line width | `+0x50` | `+0x20` | | | |
+| 1 | Line colour | `+0x54` | `+0x1C` | | | |
+| 2 | Fill colour | `+0x58` | `+0x18` | | | |
+| 3 | Line pattern | `+0x5C` | see below | | | |
+| 4 | Join | `+0x60` | style bits 0-1 | | | |
+| 5 | Start cap | `+0x68` | style bits 4-5 | | | |
+| 6 | End cap | `+0x64` | style bits 2-3 | | | |
+| 7 | Cap width | `+0x70` | style bits 16-23 | | | |
+| 8 | Cap height | `+0x74` | style bits 24-31 | | | |
+| 9 | Winding rule | `+0x6C` | style bit 6 | | | |
+| 11 | Font name | `+0x78` | | `+0x20` | `+0x3C`, unless 0 | |
+| 12 | Font size | `+0x7C`, `+0x80` | | `+0x24`, `+0x28` | `+0x40`, `+0x44` | |
+| 13 | Font height | `+0x80` | | `+0x28` | `+0x44` | |
+| 14 | Text colour | `+0x84` | | `+0x18` | `+0x34` | after the columns, `+0x0C` |
+| 15 | Background | `+0x88` | | `+0x1C` | `+0x38` | after the columns, `+0x10` |
+
+- The functions for each object type are at `0x3ABE4`. Contents of groups change too. Tagged objects do not.
+- Line pattern has its own function, `0x22134`, because it changes the size of the object.
+- Transformed text cannot use the system font, so it keeps the font it has.
+- Choosing a width or height under Triangle also chooses the triangle cap. Both ends of a path share them.
+- A path already being entered keeps the style it was started with. This is from the code only.
+
+Typed numbers are truncated. Those out of range are ignored, with no error:
+
+| Entry | Code | Units | Range |
+|---|---|---|---|
+| Line width | `0x19F94` | 640 to the point | 0 to under 1000 point |
+| Font size, height | `0x19E28` | 640 to the point | 1 to under 1000 point |
+| Cap width, height | `0x1A0EC` | 16 to the line width | 0 to under 16 times |
+
+### What the menu shows
+
+`0x18200` finds the style to show, and `0x1A454` ticks and greys out the entries.
+
+- In select mode the style comes from the selection. Each object replaces what the one before it set, so the
+  last one wins. Entries for kinds of object that are not selected are greyed out, and with nothing selected
+  they all are.
+- Text areas allow Text colour and Background, but not the font entries.
+- A dash pattern that is not one of the presets is shown as no pattern (`0x18040`).
+- With other tools, the style for new objects is shown.
+
 ## Move
 
 Implemented in `src/transform.rs`. **Verified** against two drags made in the live program, one free
@@ -602,7 +655,8 @@ down and left each time it is rotated.
 RPCEmu's FPA keeps extended precision when an instruction asks for double: (1 + 2⁻⁶⁰) − 1 with
 `ADFD` and `SUFD` gives 2⁻⁶⁰, not 0. Values `!Draw` computes there can differ by one unit from
 double arithmetic, when a result lies on a whole number and is then truncated. One coordinate in
-the path entry reference file does, and three in the transform files. The port uses double.
+the path entry reference file does, and three in the transform files. A line width typed as 3.3 point is
+stored as 2111 there, not 2112. The port uses double.
 
 ## Object checks
 

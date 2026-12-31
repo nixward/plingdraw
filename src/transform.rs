@@ -51,7 +51,7 @@ pub(crate) mod field {
     pub const COLUMN_LEN: usize = 24;
 }
 
-const TEXT_AREA: u32 = 9;
+pub(crate) const TEXT_AREA: u32 = 9;
 const TEXT_COLUMN: u32 = 10;
 pub(crate) const TRANSFORMED_TEXT: u32 = 12;
 const TRANSFORMED_SPRITE: u32 = 13;
@@ -672,6 +672,16 @@ fn stretch_text_area(
     };
     write_box(payload, column, bbox);
     set_bbox(payload, stored, bbox);
+}
+
+/// Offset of a text area's text colour, which its background colour follows (`0x24350`).
+///
+/// `None` if the text area is cut short.
+pub(crate) fn text_area_colours(payload: &[u8]) -> Option<usize> {
+    let columns_end = field::FIRST_COLUMN + columns(payload).len() * field::COLUMN_LEN;
+    // A zero and two reserved words come first.
+    let colours = columns_end + 12;
+    (payload.len() >= colours + 8).then_some(colours)
 }
 
 /// Offsets of the bounding boxes of a text area's columns.

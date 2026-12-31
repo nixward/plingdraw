@@ -4,8 +4,9 @@
 //! control points are recalculated as it moves, using integer coordinates and
 //! truncation that match `!Draw` to the unit.
 
-use crate::drawfile::{DrawBBox, DrawColor, JoinStyle, PathObject, PathStyle, WindingRule};
-use kurbo::{BezPath, Point, Shape};
+use crate::drawfile::PathObject;
+use crate::style::PathLook;
+use kurbo::{BezPath, Point};
 
 /// A position in Draw units.
 pub type Coord = (i32, i32);
@@ -224,21 +225,10 @@ impl PathEntry {
 }
 
 /// A path with the style that `!Draw` starts with: a thin black outline and no fill.
+///
+/// Use [`PathLook::path_object`] for the style chosen in the Style menu.
 pub(crate) fn new_path_object(path: BezPath) -> PathObject {
-    PathObject {
-        bbox: DrawBBox::from_kurbo_rect(path.bounding_box()),
-        fill: DrawColor::TRANSPARENT,
-        outline: DrawColor::BLACK,
-        outline_width: 0,
-        style: PathStyle {
-            join: JoinStyle::Bevelled,
-            winding: WindingRule::EvenOdd,
-            cap_width: 16,
-            cap_length: 32,
-            ..PathStyle::default()
-        },
-        path,
-    }
+    PathLook::default().path_object(path)
 }
 
 /// Puts a curve's control points a third of the way along its chord (`0x13dc0`).
