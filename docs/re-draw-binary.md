@@ -107,8 +107,8 @@ between `m/2` and `2m`:
 
 ### Displacement (`0x17160`)
 
-With the grid locked, one grid step. Unlocked, a fixed (9072, 9072), or (7856, 4536) when
-isometric. Used when opening a path (`0x11E84`) and in the selection code at `0x191B4` and
+Right and down: Y is negative. With the grid locked, one grid step. Unlocked, a fixed (9072, -9072), or
+(7856, -4536) when isometric. Used when opening a path (`0x11E84`) and in the selection code at `0x191B4` and
 `0x2C498`.
 
 ## Ellipse tool
@@ -204,7 +204,7 @@ capacity, then object offsets in ascending order.
 
 ## Path edit
 
-Implemented in `src/path_edit.rs`, apart from the menu. **Verified** against a session in the live
+Implemented in `src/path_edit.rs`. **Verified** against a session in the live
 program with ten drags on two paths: `tests/data/draw147_path_edit.aff` is the result, and every point
 matches exactly. The size of the pointer box, zoom, the 256 unit limit and what hides a path are from
 the code only.
@@ -264,20 +264,48 @@ View field `+0x18` is 16. The state is a 64 byte block at `+0x1C0`:
   (`0x11094`), so the far end of an open path turns too.
 - Cancelling (`0x8518`) leaves the point where it is.
 
-### Menu (`0x18B24`), not ported
+### Menu (`0x18B24`)
 
-| Entry | Code |
-|---|---|
-| Change to curve, line, move | `0x1166C` with 6, 8 or 2 |
-| Add point | `0x117B0` |
-| Delete segment | `0x118EC` |
-| Flatten join | `0x11A6C` |
-| Open path | `0x11E84` |
-| Close path | `0x11F2C` |
-| Enter coordinate | `0x121E0` |
-| Snap to grid | `0x123EC` |
+Implemented in `src/path_menu.rs`. **Verified** by choosing every entry in the live program, on 25
+paths: `tests/data/draw147_path_menu_before.aff` and `_after.aff`. Every point matches exactly, except
+that dividing a curve can differ by one unit. The greyed out entries match too. The limits on coordinates,
+centimetres, and snapping to an isometric grid are from the code only.
 
-`0x18968` decides which entries are available.
+| Entry | Code | Effect |
+|---|---|---|
+| Change to curve, line | `0x137E8` | A new curve is straight, with control points at thirds. On a move, joins the two subpaths |
+| Change to move | `0x138E8` | Splits the subpath, taking out the segment |
+| Add point | `0x117B0` | Divides the segment at its middle; the first half stays picked |
+| Delete segment | `0x118EC` | The segments either side then meet |
+| Flatten join | `0x11A6C` | Lines up the control points where the segment meets the next |
+| Open path | `0x11E84` | Removes the close, and moves the end by the displacement at `0x17160` |
+| Close path | `0x11F2C` | Moves the end to the start and adds a close; no new segment |
+| Enter coordinate | `0x121E0` | Moves the point as a drag without Shift does |
+| Snap to grid | `0x123EC` | Snaps every end point in the path; control points keep their offsets |
+
+`0x18968` decides which entries are available, for the menu and for the keys:
+
+- Curve and line need the other kind of segment, or a move straight after an open subpath.
+- Move needs a segment before and after in the same subpath, so not the first or last.
+- Snap to grid needs the grid to be shown or locked, but no point picked.
+- Delete segment and Flatten join are available on a move, but do nothing.
+
+Details:
+
+- **Change to move on a closed subpath** makes two closed subpaths, both from the original start. A curve
+  becomes a line.
+- **Change to move on a curve in an open subpath** starts the second half at the curve's *first control
+  point*, not its end: the code deletes the wrong 16 bytes. The port does the same.
+- **Deleting the last segment of a closed subpath** moves the start to where that segment began. A subpath
+  with one segment is removed, and a path with nothing left is deleted, which leaves path edit with nothing
+  selected.
+- **Flattening two curves** turns both control points to the average of their directions. A curve beside a
+  line continues it. Lengths do not change. At the end of a closed subpath the next segment is the first.
+- Opening and closing move the end without the control point beside it.
+- The dialog shows six decimals, in inches at first. Numbers over the largest coordinate are an error;
+  those not between -2,155,236 and 4,310,472 are ignored.
+- `!Draw` does not update its record of what was picked after most changes, so it can go on to use a
+  stale one. The port picks the end of the segment at the same place instead.
 
 ## Move
 
@@ -405,5 +433,4 @@ box, and a check function. The function at `0xC880` uses it.
 
 ## Open questions
 
-- What the path edit menu entries do in detail, apart from their addresses.
 - Whether 1.46 in ROM differs from 1.47 in any of the above.

@@ -186,12 +186,12 @@ In RISC OS `!Draw` menu syntax, `,` separates sibling items, `|` places a horizo
 Replaced onto the `Select`/`Edit` slot when editing an individual path's nodes/segments:
 1. `Change to curve  ^F8` (converts selected straight segment to cubic Bézier)
 2. `Change to line   ^F9` (converts selected curve segment to straight line)
-3. `Change to move` (replaces segment with subpath Move, splitting path visually)
+3. `Change to move` (takes the segment out, splitting the subpath in two; see `re-draw-binary.md`)
 4. `Add point         F7` (also `^C` or `COPY` per `EDIT3`: subdivides current segment at midpoint)
 5. `Delete segment    ^K` (also `⇧F8`, `DELETE`, `BACKSPACE` per `EDIT4`)
 6. `Flatten join` (co-aligns tangent / collinearizes join between this segment and next)
-7. `Open path` (disconnects closed subpath endpoints)
-8. `Close path` (connects subpath start and end)
+7. `Open path` (separates the ends of a closed subpath, moving the last one)
+8. `Close path` (moves the end of the subpath to its start)
 9. `>Enter coordinate  F5` (opens `NumPoint` exact X/Y coordinate dialog in inches or cm)
 10. `Snap to grid      ^S` (also `⇧F5` per `EDIT9`: snaps all points in current path to nearest grid point)
 
