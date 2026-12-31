@@ -11,9 +11,6 @@ use crate::selection::{Selection, selectable_bbox};
 use crate::transform::{TRANSFORMED_TEXT, field, read_coord, translate, translate_object, union};
 use kurbo::PathEl;
 
-/// Name given to a new group: spaces, which `!Draw` never shows (`0x3ab94`).
-const GROUP_NAME: [u8; 12] = [b' '; 12];
-
 /// Where Justify lines up the objects in a group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Justify {
@@ -75,7 +72,7 @@ pub fn group(doc: &mut Vec<DrawObject>, selection: &mut Selection) {
     }
     let group = DrawObject::Group(GroupObject {
         bbox,
-        name: GROUP_NAME,
+        name: GroupObject::UNNAMED,
         children: take(doc, selection),
     });
     insert_selected(doc, selection, doc.len(), vec![group]);

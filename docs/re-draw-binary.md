@@ -426,7 +426,7 @@ The handler at `0x191B4` serves both this menu and Transform.
 | Edit | `0x115BC`, `0x12514` | Path edit or the text dialog |
 | Snap to grid | `0x28DF0` | See below |
 | Justify | `0x211AC` | See below |
-| Interpolate, Grade | `0x23444` | Not ported |
+| Interpolate, Grade | `0x23444` | See below; `src/blend.rs` |
 | Convert to path | `0x23B90` | Not ported |
 
 `0x18FA4` decides which entries are available, from what `0x18518` finds in the selection:
@@ -446,6 +446,39 @@ Details:
 - **Justify** moves the direct contents of each selected group to an edge or the middle of the group's box
   as it was before. A group inside moves as a whole. The box is then recalculated. Middles are truncated
   before they are subtracted. Clicking Justify itself, or `^J`, repeats the last choice.
+
+### Interpolate and Grade
+
+Implemented in `src/blend.rs`. **Verified** against both commands on open and closed paths, with 7
+gradations: `tests/data/draw147_blend_before.aff` and `_after.aff`. Coordinates, colours, widths and
+styles match exactly. Boxes were only compared for the closed paths, because the open ones have dashes and
+triangle caps, which the port does not measure. The limits on the count are from the code only.
+
+The group must hold exactly two paths with the same elements in the same order (`0x22AE4`). A line matches
+a curve, and is then treated as a curve with both control points at its end (`0x22D04`).
+
+- The count is limited to 255, and nothing happens below 2 (`0x19470`). The menu starts at 8.
+- The old group is replaced by a new one at the front, named with spaces, holding one path for each
+  gradation.
+- **Open paths** become bands, the same for both commands. Band `i` of `n` follows the edge at `i / n`, a
+  line, the edge at `(i + 1) / n` backwards, and a line to the start. It has no close element.
+- **Closed paths, Interpolate:** the same two edges as separate subpaths, which leaves a ring.
+- **Closed paths, Grade:** one solid shape at `i / (n - 1)`, so the last is exactly the second path.
+- Grade swaps the paths if the second's box is strictly around the first's (`0x23338`), so that the larger
+  is behind.
+
+| Value | Calculation |
+|---|---|
+| Coordinates, line width, cap sizes | `(b - a) * i / n + 0.5 + a`, truncated (`0x22BEC`) |
+| Fill and outline, each channel | `a + (i * (b - a) + (n - 1) / 2) / (n - 1)`, in integers (`0x22E20`) |
+| Winding rule, join, cap styles, dashes | From the first path, after any swap |
+
+- If one colour is transparent, white is used for a fill and black for an outline. If both are, the result is.
+- Colours reach the second path's, but line widths and cap sizes stop one step short.
+- Rounding is wrong for negative numbers. A channel that decreases can end one too high.
+- The size of the result is worked out before the swap (`0x234AC`). If only one path has dashes, or they
+  have different numbers of them, the sizes in the group should then be wrong. Not tried; the port does not
+  have this problem.
 
 ## Move
 
@@ -562,7 +595,6 @@ box, and a check function. The function at `0xC880` uses it.
 | Address | Function |
 |---|---|
 | `0xF430`, `0xF64C` | Boxes shown during a rotate or stretch drag, one for each object |
-| `0x23444`, `0x22AE4` | Interpolate and Grade, and the check that a group suits them |
 | `0x23B90` | Convert to path |
 | `0x15FA8`, `0x2B398`, `0x2B34C` | Clipboard: copy, paste, and whether there is anything to paste |
 | `0x105B0`, `0xF0B0` | Users of a second copy of `pat1` at `0x3A7F4`, probably for overlays |

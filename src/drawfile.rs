@@ -183,6 +183,11 @@ pub struct GroupObject {
     pub children: Vec<DrawObject>,
 }
 
+impl GroupObject {
+    /// Name of a new group: spaces, which `!Draw` never shows (`0x3ab94`).
+    pub const UNNAMED: [u8; 12] = [b' '; 12];
+}
+
 /// `!Draw` view and tool settings saved with a document (object type 11).
 ///
 /// Flag words keep their raw values so that files round-trip unchanged.

@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod arrange;
+pub mod blend;
 pub mod drawdefs;
 pub mod drawfile;
 pub mod grid;
