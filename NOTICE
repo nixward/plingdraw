@@ -1,0 +1,21 @@
+plingdraw
+Copyright 2026-2027 Nick Ward
+
+Licensed under the Apache License, Version 2.0. See the LICENSE file.
+
+This program is a port to Rust and Linux of !Draw, the drawing program of
+RISC OS. It has been changed: it is written in another language, for another
+desktop.
+
+!Draw is published by RISC OS Open Ltd under the Apache License, Version 2.0, at
+https://gitlab.riscosopen.org/RiscOS/Sources/Apps/Draw. Its source code has these
+copyright lines:
+
+    Copyright (C) Acorn Computers Limited 1991
+    Copyright 1996 Acorn Computers Ltd
+    Copyright 2019 RISC OS Open Ltd
+    Copyright 2020 RISC OS Open Ltd
+
+plingdraw is not made, endorsed or supported by RISC OS Open Ltd, Acorn
+Computers Ltd or the owners of RISC OS. Those names are used only to say where
+the program comes from and what it is compatible with.

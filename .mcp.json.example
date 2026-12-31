@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "rpcemu": {
+      "command": "/home/nick/.rpcemu-mcp/bin/python",
+      "args": [
+        "/usr/share/rpcemu/mcp/rpcemu_mcp.py"
+      ],
+      "env": {
+        "RPCEMU_HOSTCMD_SOCKET": "/home/nick/RPCEmu/machines/New Machine/hostcmd.sock",
+        "RPCEMU_HOSTFS_DIR": "/home/nick/RPCEmu/machines/New Machine/hostfs",
+        "RPCEMU_VNC_HOST": "127.0.0.1",
+        "RPCEMU_VNC_PORT": "5900",
+        "RPCEMU_VNC_PASSWORD": "<set-to-vnc_password-from-New-Machine.cfg>",
+        "RPCEMU_DEBUG_SOCKET": "/home/nick/RPCEmu/machines/New Machine/rpcemu-debug.sock"
+      }
+    }
+  }
+}
