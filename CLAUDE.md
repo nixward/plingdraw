@@ -63,7 +63,7 @@ Claude Code is wired to **two complementary MCP servers** in this workspace:
 
 ### Stage 1 — Acorn DrawFile (`,aff`) Binary Model & Round-Trip Serialization *(Foundation Implemented — Expand Coverage Next)*
 - Parse and serialize the RISC OS DrawFile (`0xAFF`) binary format (`Draw` header, 256-bit-aligned / 4-byte-aligned object records, Draw units `1/640 pt`, RISC OS Y-up coordinate system, ColourTrans `0xBBGGRR00` / `0xFFFFFFFF` transparent colors):
-  - `0` Font Table, `1` Text, `2` Path (Move `2`, Close `5`, Line `8`, Bézier `6`, End `0`, winding rules, caps/joins/dashes), `5` Sprite, `6` Group, `9` Tagged, `11` `!Draw` Options, `12` Transformed Text, `13` Transformed Sprite.
+  - `0` Font Table, `1` Text, `2` Path (Move `2`, Close `5`, Line `8`, Bézier `6`, End `0`, winding rules, caps/joins/dashes), `5` Sprite, `6` Group, `7` Tagged, `9` Text Area, `11` `!Draw` Options, `12` Transformed Text, `13` Transformed Sprite, `16` JPEG.
 - Convert `Path` objects cleanly to/from `kurbo::BezPath`.
 - **Tests:** `tests/stage1_drawfile.rs` (parses real `Sign,aff` and `Map,aff` from `~/RPCEmu`, validates object counts/bounds/colors/paths, and tests lossless binary round-trip serialization).
 
@@ -72,7 +72,9 @@ Claude Code is wired to **two complementary MCP servers** in this workspace:
 - Capture reference screenshots of `Sign,aff` and `Map,aff` in live RISC OS `!Draw` via `riscos_screenshot()` and compare against `plingdraw`'s offscreen PNG output.
 - **Tests:** `tests/stage2_render.rs` (pixel/structural golden assertions on rendered `tiny-skia::Pixmap` outputs for winding rules, caps/joins, dashed strokes, text baselines, sprites, and `Sign,aff` / `Map,aff`).
 
-### Stage 3 — Reverse-Engineering `!Draw` Resources & Tool Behavior via REA + RPCEmu
+### Stage 3 — Reverse-Engineering `!Draw` Resources & Tool Behavior via REA + RPCEmu *(In progress)*
+- Findings: `docs/re-resources-and-formats.md` (files, menus, templates) and `docs/re-draw-binary.md` (code, constants, algorithms, open questions). Disassemble the RAM dump with `tools/re/annotate.py`.
+- Done: style/grid/paper constants, grid snapping, ellipse construction. Not started: Sprite, Messages and Templates decoders, tool state machines.
 - Parse `!Draw`'s `Messages`, `Sprites,ff9` (extract toolbox icons as RGBA textures for `egui`!), and `Templates,fec` (recover exact dialogs, menus, grid defaults, zoom limits).
 - Inspect live/unsqueezed `!Draw` via `rpcemu` + `rea` to document exact state machines for:
   - Path entry tools: Line, Closed Line, Curve, Closed Curve, Move, Rectangle, Ellipse, Text, Select.
