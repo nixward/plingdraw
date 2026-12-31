@@ -45,6 +45,8 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Style menu: changing selected objects also changes the style of objects drawn later | `0x183AC` | `CurrentStyle::change` in `src/style.rs` | Live | `stage3_new_objects_get_the_last_style_chosen_like_draw` |
 | Style menu: typed numbers that are out of range are ignored, with no error | `0x184C8` | `in_range` in `src/style.rs` | Live | `stage3_typed_styles_out_of_range_are_ignored_like_draw` |
 | Style menu: System Font has no effect on rotated text, although other selected text changes | `0x22014` | `change_transformed_text` in `src/style.rs` | Live | `stage3_style_changes_match_draw` |
+| Transform menu: an empty scale box counts as 0, which flattens the selection to a line | `0x191B4` | `TransformEntry` in `src/transform.rs` | Live | `stage3_an_empty_scale_flattens_the_selection_like_draw` |
+| A scale that is too large: the maximum in the message is worked out from the top of the selection, although the bottom is what moves | `0x28610` | `check_size` in `src/transform.rs` | Code | `stage3_a_stretch_that_is_too_large_changes_nothing` |
 | Typed grid settings: the limits for X use the height of a pixel and of the screen, not the width | `0x1AFF0` | `GridAxis::typed` in `src/grid.rs` | Code | `stage3_typed_grid_spacing_is_limited_by_the_screen` |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here

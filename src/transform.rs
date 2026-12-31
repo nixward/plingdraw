@@ -19,6 +19,8 @@ use kurbo::{Affine, BezPath, Cap, Join, PathEl, Point, Rect, Shape, Stroke, Stro
 
 /// Scale of the fixed-point numbers in a stored matrix.
 const FIXED_ONE: f64 = 65536.0;
+/// To the precision `!Draw` stores (`0x196fc`).
+const RADIANS_PER_DEGREE: f64 = 0.017_453_292_5;
 /// Smallest font size left by a stretch, a sixteenth of a point (`0x282c4`).
 const MIN_FONT_SIZE: i32 = 40;
 /// `!Draw` takes this from rotated path coordinates before truncating them (`0x27608`),
@@ -266,9 +268,73 @@ impl StretchDrag {
 }
 
 /// A stretch would put part of the drawing beyond the largest coordinate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the stretched objects would be too large")]
-pub struct TooLarge;
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+#[error("Scale factor too big for this selection (maximum is {maximum:.2})")]
+pub struct TooLarge {
+    /// The largest factor that fits.
+    pub maximum: f64,
+}
+
+/// A number typed into the Transform menu (`0x191b4`).
+///
+/// Pass 0 for anything that is not a number, as `!Draw` does. For a scale, that flattens
+/// the selected objects: see `docs/quirks.md`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TransformEntry {
+    /// Degrees anticlockwise.
+    Rotate(f64),
+    ScaleX(f64),
+    ScaleY(f64),
+    /// Scales only the line widths of paths. The menu does not accept a minus sign.
+    ScaleLines(f64),
+    /// Scales in both directions, and line widths.
+    Magnify(f64),
+}
+
+/// Applies an entry in the Transform menu to the selected objects.
+///
+/// Turning by 0 and scaling by 1 do nothing at all.
+pub fn transform(
+    objects: &mut [DrawObject],
+    selection: &Selection,
+    entry: TransformEntry,
+    fonts: &dyn FontMetrics,
+) -> Result<(), TooLarge> {
+    let (by, lines) = match entry {
+        TransformEntry::Rotate(degrees) => {
+            if degrees != 0.0 {
+                let (sin, cos) = (degrees * RADIANS_PER_DEGREE).sin_cos();
+                rotate(objects, selection, Rotation { sin, cos }, fonts);
+            }
+            return Ok(());
+        }
+        TransformEntry::ScaleX(x) => (Stretch { x, y: 1.0 }, 1.0),
+        TransformEntry::ScaleY(y) => (Stretch { x: 1.0, y }, 1.0),
+        TransformEntry::ScaleLines(by) => (Stretch { x: 1.0, y: 1.0 }, by),
+        TransformEntry::Magnify(by) => (Stretch { x: by, y: by }, by),
+    };
+    let scales_shape = by != Stretch { x: 1.0, y: 1.0 };
+    if scales_shape {
+        check_size(objects, selection, by)?;
+    }
+    if lines != 1.0 {
+        check_line_widths(objects, selection, lines)?;
+    }
+    // The shape comes first, because its origin is a corner of the box, which includes
+    // the width of the line.
+    if scales_shape {
+        stretch(objects, selection, by, fonts)?;
+    }
+    if lines != 1.0 {
+        for &index in selection.objects() {
+            if let Some(object) = objects.get_mut(index) {
+                scale_line_widths(object, lines);
+                update_bbox(object, fonts);
+            }
+        }
+    }
+    Ok(())
+}
 
 /// Moves the selected objects (`0x271f0`).
 ///
@@ -344,7 +410,59 @@ fn check_size(
         .into_iter()
         .map(|corner| stretch.scale(origin, point(corner)))
         .all(|p| p.x.abs() <= limit && p.y.abs() <= limit);
-    if fits { Ok(()) } else { Err(TooLarge) }
+    if fits {
+        return Ok(());
+    }
+    // The space to the right of and above the top left corner decides the maximum.
+    let room = |start: i32, size: i32| match size {
+        0 => f64::from(i32::MAX),
+        size => (limit - f64::from(start)) / f64::from(size),
+    };
+    let across = room(bounds.x0, bounds.x1 - bounds.x0);
+    let up = room(bounds.y1, bounds.y1 - bounds.y0);
+    Err(TooLarge {
+        maximum: across.min(up).max(1.0),
+    })
+}
+
+/// Checks the widest line in the selection (`0x28720`).
+fn check_line_widths(
+    objects: &[DrawObject],
+    selection: &Selection,
+    by: f64,
+) -> Result<(), TooLarge> {
+    fn widest(object: &DrawObject) -> i32 {
+        match object {
+            DrawObject::Path(path) => path.outline_width,
+            DrawObject::Group(group) => group.children.iter().map(widest).max().unwrap_or(0),
+            _ => 0,
+        }
+    }
+    let selected = selection.objects().iter().filter_map(|&i| objects.get(i));
+    let widest = f64::from(selected.map(widest).max().unwrap_or(0));
+    let limit = f64::from(MAX_COORDINATE);
+    if (widest * by).abs() <= limit {
+        Ok(())
+    } else {
+        Err(TooLarge {
+            maximum: limit / widest,
+        })
+    }
+}
+
+/// Scales the line widths of a path, or of all the paths in a group (`0x27dc4`).
+fn scale_line_widths(object: &mut DrawObject, by: f64) {
+    match object {
+        DrawObject::Path(path) => {
+            path.outline_width = (f64::from(path.outline_width) * by.abs()) as i32;
+        }
+        DrawObject::Group(group) => {
+            for child in &mut group.children {
+                scale_line_widths(child, by);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Converts text and sprites to the object types that have a matrix (`0x23d40`).

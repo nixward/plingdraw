@@ -614,8 +614,8 @@ The handle's object only sets the angle or the scale; both then apply to every s
   before it is snapped to the grid; everything else uses it after.
 - Stretching adds the pointer's X movement to the width and takes its Y movement from the height.
   A size of zero gives a scale of 1.
-- Release is handled at `0x1EF04` and cancelling at `0x8518`. The Transform menu (`0x191B4`) uses the
-  same functions, with degrees multiplied by 0.0174532925.
+- Release is handled at `0x1EF04` and cancelling at `0x8518`. The [Transform menu](#transform-menu)
+  (`0x191B4`) uses the same functions, with degrees multiplied by 0.0174532925.
 
 ### Applying
 
@@ -641,6 +641,36 @@ width only, 1 shape only, 2 both). A stretch drag uses mode 1, so line widths do
 The 1 unit taken from rotated paths looks like a mistake, but the saved files have it, so a path creeps
 down and left each time it is rotated.
 
+### Transform menu
+
+Implemented as `transform` in `src/transform.rs`. **Verified** by typing a number into each entry in the live
+program: `tests/data/draw147_transform_menu_1.aff` to `_6.aff`. Every object matches, apart from boxes that
+depend on real fonts and six numbers that are a unit lower because of
+[RPCEmu floating point](#rpcemu-floating-point). The limit on line widths, the limit on
+height, and boxes keeping their numbers are from the code only.
+
+| Entry | Starts at | Characters | Scale mode |
+|---|---|---|---|
+| Rotate, in degrees anticlockwise | 0.0 | digits, `.` and `-` | |
+| X scale, Y scale | 1.0 | digits, `.` and `-` | 1 |
+| Line scale | 1.0 | digits and `.` | 0 |
+| Magnify | 1.0 | digits, `.` and `-` | 2 |
+
+- Each box takes 5 characters (`0x1A680`), and keeps its number for next time. Clicking the entry itself
+  uses that number.
+- An angle of 0 or a scale of 1 does nothing. Anything that is not a number is 0, so an empty scale box
+  flattens the selection.
+- A negative scale mirrors, and first converts text and sprites as a mirroring drag does.
+- Magnify scales the shape before the line widths (`0x27EF0`). The order matters, because the origin is a
+  corner of the box, which includes the width of the line.
+- Line widths are multiplied by the size of the scale and truncated (`0x27DC4`).
+- Rotate needs something selected that has a rotate handle. Line scale needs a path, which can be in a
+  group. The rest need any selection (`0x19124`).
+
+If the result would be too large, a message gives the largest scale allowed (`0x28610`). For the shape this is
+the smaller of `(7339776 - x0) / width` and `(7339776 - y1) / height`, but at least 1. For line widths it is
+`7339776` over the widest line.
+
 ### Bounding boxes (`0x1E478`)
 
 - Paths are stroked, with a mitre limit of 10. The port does this too, but measures triangle caps as
@@ -656,7 +686,7 @@ RPCEmu's FPA keeps extended precision when an instruction asks for double: (1 + 
 `ADFD` and `SUFD` gives 2⁻⁶⁰, not 0. Values `!Draw` computes there can differ by one unit from
 double arithmetic, when a result lies on a whole number and is then truncated. One coordinate in
 the path entry reference file does, and three in the transform files. A line width typed as 3.3 point is
-stored as 2111 there, not 2112. The port uses double.
+stored as 2111 there, not 2112, and six numbers in the Transform menu files differ too. The port uses double.
 
 ## Object checks
 

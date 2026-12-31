@@ -247,9 +247,11 @@ fn stage3_a_stretch_that_is_too_large_changes_nothing() {
     let before = doc.clone();
     let selection = first_only();
     let scale = |by| Stretch { x: by, y: 1.0 };
+    // Measured from the top of the box, although it is the bottom that moves.
+    let maximum = 72.39776;
     assert_eq!(
         stretch(&mut doc, &selection, scale(80.0), &NoFonts),
-        Err(TooLarge)
+        Err(TooLarge { maximum })
     );
     assert_eq!(doc, before);
     assert_eq!(stretch(&mut doc, &selection, scale(73.0), &NoFonts), Ok(()));
