@@ -211,7 +211,7 @@ Replaced onto the `Select`/`Edit` slot when editing an individual path's nodes/s
 | Select Mode | Click/drag `Adjust` or `Shift + Select` | Marquee capture / toggles individual object membership in selection (`HelpM2`) |
 | Path-Edit | Click `Select` on empty canvas | Leaves Path-Edit mode (`HelpM1`) |
 | Path-Edit | Click `Adjust` on segment/node | Selects path element (`HelpM1`) |
-| Path-Edit | Drag `Shift + Adjust` on Bézier handle | Moves paired control points symmetrically across anchor (`HelpM1`: *"move control points in pairs"*) |
+| Path-Edit | Drag `Shift + Adjust` on Bézier handle | Moves the control points either side of a node together (`HelpM1`: *"move control points in pairs"*). They keep their angle and length ratio, and are not mirrored; see `re-draw-binary.md` |
 
 ### 2.4 Diagnostic, Validation & Error Tokens
 

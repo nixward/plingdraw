@@ -202,6 +202,83 @@ capacity, then object offsets in ascending order.
   without Shift. The rest, including Shift, handle sizes and widening, is from the code only.
 - **Not ported:** double-clicking a text area with several columns selects a column (`0x26C1C`).
 
+## Path edit
+
+Implemented in `src/path_edit.rs`, apart from the menu. **Verified** against a session in the live
+program with ten drags on two paths: `tests/data/draw147_path_edit.aff` is the result, and every point
+matches exactly. The size of the pointer box, zoom, the 256 unit limit and what hides a path are from
+the code only.
+
+View field `+0x18` is 16. The state is a 64 byte block at `+0x1C0`:
+
+| Offset | Contents |
+|---|---|
+| `+0x1C0` | What was hit: 1 the path only, 4 move, 5 line end, 6 and 7 control points, 8 curve end |
+| `+0x1C4`, `+0x1C8` | Path object, or -1 |
+| `+0x1CC`, `+0x1D0`, `+0x1D4` | The subpath's move, the element before, the element picked |
+| `+0x1D8` | The point picked |
+| `+0x1DC` to `+0x1E8` | While dragging: the point, then up to three that go with it |
+| `+0x1F0`, `+0x1F8` | While dragging a pair: ratio of lengths, difference of angles |
+| `+0x200`, `+0x204` | Mode and entry flags to go back to |
+
+### Picking (`0x10884`)
+
+- **Only points are tested, never lines or curves.** The segment picked is the one the point belongs to,
+  and it is drawn in red.
+- A point is hit if it is in a box 16 OS units each way from the pointer (`0xBE1C`), edges included. The
+  box is the same size on screen at any zoom.
+- The search does not stop at a match, so the **last** point in the path wins, not the nearest. In a
+  closed path that is the last segment, not the move under it. Within a curve the order is second
+  control point, first control point, end.
+- With no point hit, the path itself is hit if its bounding box touches the pointer box. The last point
+  picked stays picked, but cannot be dragged from there.
+
+### Actions
+
+| Action | Code | Effect |
+|---|---|---|
+| ADJUST click with a drawing tool | `0x13698` | If nothing is entered, edit the topmost object if it is a path. Otherwise finish the object and edit it |
+| Edit in the Select menu | `0x115BC` | Edit the path, with nothing picked |
+| ADJUST click | `0x10EF8` | Pick a point; off the path, edit the topmost object there, or leave if it is not a path |
+| ADJUST double-click | `0x10F9C` | Edit the topmost *other* path there (`0x10CB0`). Does nothing if editing began in select mode |
+| ADJUST drag | `0x11464` | Pick a point and move it: state 17 |
+| Shift-ADJUST drag | `0x114CC` | The same, with control points in pairs: state 18 or 19 |
+| SELECT click | `0x10E98` | Leave, wherever it is. The path is selected again if editing began in select mode |
+
+- Double-clicking alternates between the top two of a stack of paths and never reaches a third.
+- Bounding boxes are only recalculated on leaving or changing path (`0x10D84`), so picking uses the old
+  box until then.
+
+### Dragging
+
+`0x11138` finds the points that go together, `0x1E894` moves them, and `0x1E948` moves pairs.
+
+- The point jumps to the pointer, snapped if the grid is locked. The pointer is not snapped for picking.
+- An end point takes the control points on both sides with it. If a close follows it, the subpath's move
+  goes to the same place.
+- A control point moves alone, or with Shift takes the one across the node with it. They are **not
+  mirrored**: the angle between them and the ratio of their lengths stay the same. If the dragged one
+  starts under 256 units long, the lengths become equal.
+- Shift has no effect if the segment across the node is a line.
+- The first control point of a subpath is paired with the last one even if the subpath is open
+  (`0x11094`), so the far end of an open path turns too.
+- Cancelling (`0x8518`) leaves the point where it is.
+
+### Menu (`0x18B24`), not ported
+
+| Entry | Code |
+|---|---|
+| Change to curve, line, move | `0x1166C` with 6, 8 or 2 |
+| Add point | `0x117B0` |
+| Delete segment | `0x118EC` |
+| Flatten join | `0x11A6C` |
+| Open path | `0x11E84` |
+| Close path | `0x11F2C` |
+| Enter coordinate | `0x121E0` |
+| Snap to grid | `0x123EC` |
+
+`0x18968` decides which entries are available.
+
 ## Move
 
 Implemented in `src/transform.rs`. **Verified** against two drags made in the live program, one free
@@ -277,7 +354,8 @@ down and left each time it is rotated.
 ### Bounding boxes (`0x1E478`)
 
 - Paths are stroked, with a mitre limit of 10. The port does this too, but measures triangle caps as
-  butt caps and ignores dashes.
+  butt caps and ignores dashes. `!Draw` measures curves flattened to 25 units, so its boxes are slightly
+  smaller than the port's, by up to 15 units in the reference files.
 - Text is measured by the Font Manager through its matrix. The port takes this from a `FontMetrics`
   implementation, which does not exist yet. Without one it uses `!Draw`'s own fallback for missing
   fonts, one font size per character.
@@ -316,7 +394,6 @@ box, and a check function. The function at `0xC880` uses it.
 | Address | Function |
 |---|---|
 | `0xF430`, `0xF64C` | Boxes shown during a rotate or stretch drag, one for each object |
-| `0x11A6C` | Path edit "Flatten join": aligns the control points either side of a node |
 | `0x1AFF0` | Grid menu, including clamping of typed spacing |
 | `0x105B0`, `0xF0B0` | Users of a second copy of `pat1` at `0x3A7F4`, probably for overlays |
 
@@ -328,5 +405,5 @@ box, and a check function. The function at `0xC880` uses it.
 
 ## Open questions
 
-- Hit-testing of nodes and segments in path edit.
+- What the path edit menu entries do in detail, apart from their addresses.
 - Whether 1.46 in ROM differs from 1.47 in any of the above.
