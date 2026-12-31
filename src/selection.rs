@@ -19,7 +19,7 @@ pub struct HitScale {
 
 impl HitScale {
     /// Handles stay the same size on screen, so they shrink in Draw units when zoomed in.
-    fn handle_size(self) -> i32 {
+    pub(crate) fn handle_size(self) -> i32 {
         (HANDLE_SIZE * DRAW_UNITS_PER_OS_UNIT / self.zoom) as i32
     }
 }
@@ -268,11 +268,11 @@ fn widen_axis(low: &mut i32, high: &mut i32, pixel: i32) {
     }
 }
 
-fn contains(bbox: DrawBBox, (x, y): Coord) -> bool {
+pub(crate) fn contains(bbox: DrawBBox, (x, y): Coord) -> bool {
     (bbox.x0..=bbox.x1).contains(&x) && (bbox.y0..=bbox.y1).contains(&y)
 }
 
-fn touches(a: DrawBBox, b: DrawBBox) -> bool {
+pub(crate) fn touches(a: DrawBBox, b: DrawBBox) -> bool {
     a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1
 }
 

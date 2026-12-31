@@ -711,7 +711,7 @@ fn update_bbox(object: &mut DrawObject, fonts: &dyn FontMetrics) {
 /// Bounds of a path, including the width of its outline (`0x1de2c`).
 ///
 /// Triangle caps are measured as butt caps, because `kurbo` does not have them.
-fn path_bbox(path: &PathObject) -> DrawBBox {
+pub(crate) fn path_bbox(path: &PathObject) -> DrawBBox {
     let plain = path.path.bounding_box();
     if path.outline_width <= 0 {
         return nearest_box(plain);
