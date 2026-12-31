@@ -9,7 +9,8 @@
 
 use crate::drawdefs::{MAX_COORDINATE, UNITS_PER_INCH};
 use crate::drawfile::{
-    CapStyle, DrawBBox, DrawObject, JoinStyle, PathObject, TextObject, read_i32, write_object,
+    CapStyle, DrawBBox, DrawObject, JoinStyle, PathObject, TextObject, encode_latin1, pad_to_4,
+    read_i32, write_object,
 };
 use crate::path_entry::Coord;
 use crate::selection::{Selection, selectable_bbox};
@@ -71,6 +72,15 @@ pub trait FontMetrics {
         transform: Affine,
         text: &str,
     ) -> Option<Rect>;
+
+    /// Height of the box that holds any character in the font, in Draw units.
+    ///
+    /// `!Draw` moves down this far for a new line of text. The Font Manager gives it
+    /// in whole OS units, 256 Draw units each. `None` means the font is missing, and
+    /// the font size is used instead.
+    fn line_height(&self, _font_id: u8, _size: (i32, i32)) -> Option<i32> {
+        None
+    }
 }
 
 /// Treats every font as missing.
@@ -659,6 +669,28 @@ fn columns(payload: &[u8]) -> Vec<usize> {
         .collect()
 }
 
+/// Changes the string of a text or transformed text object (`0x22508`).
+///
+/// Returns false, changing nothing, for any other object.
+pub(crate) fn replace_text(object: &mut DrawObject, new: &str, fonts: &dyn FontMetrics) -> bool {
+    match object {
+        DrawObject::Text(text) => text.text = new.to_owned(),
+        DrawObject::Raw {
+            object_type: TRANSFORMED_TEXT,
+            payload,
+            ..
+        } if payload.len() >= field::TEXT_STRING => {
+            payload.truncate(field::TEXT_STRING);
+            encode_latin1(payload, new);
+            payload.push(0);
+            pad_to_4(payload);
+        }
+        _ => return false,
+    }
+    update_bbox(object, fonts);
+    true
+}
+
 /// Recalculates bounding boxes after a change (`0x1e478`).
 fn update_bbox(object: &mut DrawObject, fonts: &dyn FontMetrics) {
     match object {
@@ -742,7 +774,7 @@ pub(crate) fn path_bbox(path: &PathObject) -> DrawBBox {
 }
 
 /// Bounds of a text object (`0x1dc8c`).
-fn text_bbox(text: &TextObject, fonts: &dyn FontMetrics) -> DrawBBox {
+pub(crate) fn text_bbox(text: &TextObject, fonts: &dyn FontMetrics) -> DrawBBox {
     let size = (text.font_size_x, text.font_size_y);
     let (x, y) = (text.baseline_x, text.baseline_y);
     if text.font_id != 0

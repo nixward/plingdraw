@@ -792,11 +792,11 @@ pub(crate) fn decode_latin1(bytes: &[u8]) -> String {
 }
 
 /// Characters outside Latin-1 cannot be stored in a DrawFile and become `?`.
-fn encode_latin1(out: &mut Vec<u8>, text: &str) {
+pub(crate) fn encode_latin1(out: &mut Vec<u8>, text: &str) {
     out.extend(text.chars().map(|c| u8::try_from(c).unwrap_or(b'?')));
 }
 
-fn pad_to_4(out: &mut Vec<u8>) {
+pub(crate) fn pad_to_4(out: &mut Vec<u8>) {
     while out.len() % 4 != 0 {
         out.push(0);
     }
