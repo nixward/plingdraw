@@ -111,9 +111,33 @@ Right and down: Y is negative. With the grid locked, one grid step. Unlocked, a 
 (7856, -4536) when isometric. Used when opening a path (`0x11E84`) and in the selection code at `0x191B4` and
 `0x2C498`.
 
-## Ellipse tool
+## Rectangle and ellipse entry
 
-Implemented in `src/shapes.rs`.
+Implemented in `src/shape_entry.rs`, with the paths in `src/shapes.rs`. **Verified** against six
+rectangles and an ellipse drawn in the live program: `tests/data/draw147_shape_entry.aff`. Every point
+matches exactly.
+
+Shapes are drawn with two clicks, not a drag. View field `+0x1C` is 20 or 22 when nothing is started
+(rectangle, ellipse), and 21 or 23 while a shape follows the pointer.
+
+| Event | Code | Effect |
+|---|---|---|
+| First click | `0x12C48`, `0x12CC4` | Add the whole path with every point at the pointer |
+| Pointer moves | `0x1EBE8`, `0x1EC1C` | Move the points that depend on it |
+| Second click, double-click, Return | `0x12F7C` | Complete the object; the tool stays active |
+| Change tool | `0x8774` | The same, so the shape is kept |
+| ADJUST click | `0x13698` | Complete the object, then edit it with nothing picked |
+| Delete, Escape | `0x8518` | Abandon the shape |
+
+- There is no minimum size. A double-click makes a rectangle with all its points in one place.
+- New shapes have the same style as other new paths.
+
+### Rectangle
+
+A move, four lines and a close. From the first corner it goes across, then up or down, back across, and
+returns to the start, so its direction depends on which way it was drawn.
+
+### Ellipse
 
 - At startup (`0xA5C8`) a circle of radius 541,440 is built around the origin by `0x2A2C0`, as
   four Béziers with nodes at 45° to the axes and κ = 0.55228475.
