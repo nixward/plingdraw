@@ -1,8 +1,8 @@
 # `!Draw` 1.47 binary findings
 
 What the unsqueezed `!RunImage` shows about `!Draw`'s behaviour. File formats, menus and
-templates are in [re-resources-and-formats.md](re-resources-and-formats.md). Mistakes in `!Draw` that the port fixes, or keeps on
-purpose, are in [fixes.md](fixes.md).
+templates are in [re-resources-and-formats.md](re-resources-and-formats.md). Mistakes in `!Draw` that the port
+fixes are in [fixes.md](fixes.md), and odd behaviour that it copies is in [quirks.md](quirks.md).
 
 ## The image
 
@@ -207,7 +207,7 @@ tokens itself (`0x2F008`).
 - The caller can ask for `token:default` (`0x2F108`). The library's own messages are tried next, then the
   default, then the token itself.
 - In `!Draw`, `?` also matches the end of the token asked for, so asking for `CHG` can find `CHG?40`. The
-  port does not do this.
+  port does not do this: see [fixes.md](fixes.md).
 - Menu descriptions are split at `0x35CDC`. Before a name, `!` is a tick, `~` is shaded, `>` is a dialog box
   and `#` sets a fourth flag. Quoted names are allowed, but `!Draw` has none and the port does not read them.
 

@@ -5,6 +5,7 @@
 //! alike with open paths, then two alike with closed ones. In RPCEmu, the first of each
 //! two was interpolated and the second graded, with 7 gradations, in file order.
 
+use kurbo::PathEl;
 use plingdraw::blend::{Blend, MAX_GRADATIONS, blend, can_blend};
 use plingdraw::drawfile::*;
 use plingdraw::selection::Selection;
@@ -168,4 +169,29 @@ fn stage3_grade_swaps_paths_with_different_dashes() {
     document.objects = doc;
     let reloaded = DrawDocument::parse(&document.to_bytes()).unwrap();
     assert_eq!(reloaded, document);
+}
+
+/// Halfway from -10 to -20 should be -15: see `docs/quirks.md`.
+#[test]
+fn stage3_blend_rounds_negative_values_like_draw() {
+    let mut doc = before();
+    for (child, x) in group_mut(&mut doc[0])
+        .children
+        .iter_mut()
+        .zip([-10.0, -20.0])
+    {
+        let DrawObject::Path(path) = child else {
+            panic!("not a path");
+        };
+        path.path = [
+            PathEl::MoveTo((x, 0.0).into()),
+            PathEl::LineTo((x, 99.0).into()),
+        ]
+        .into_iter()
+        .collect();
+    }
+    blend(&mut doc, &mut select([0]), Blend::Interpolate, 2);
+    let second = &group(doc.last().unwrap()).children[1];
+    let start = path(second).path.elements()[0];
+    assert_eq!(start, PathEl::MoveTo((-14.0, 0.0).into()));
 }

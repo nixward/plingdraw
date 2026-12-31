@@ -184,7 +184,8 @@ fn as_curve(element: PathEl) -> [Point; 3] {
 
 /// The value `step / steps` of the way from `a` to `b` (`0x22bec`).
 ///
-/// Truncated after adding a half, so negative results come out up to one unit too high.
+/// Truncated after adding a half, so negative results come out up to one unit too high
+/// (see `docs/quirks.md`).
 fn mix(a: i32, b: i32, step: i32, steps: i32) -> i32 {
     if a == b || step == 0 {
         return a;

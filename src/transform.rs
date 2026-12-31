@@ -21,7 +21,8 @@ use kurbo::{Affine, BezPath, Cap, Join, PathEl, Point, Rect, Shape, Stroke, Stro
 const FIXED_ONE: f64 = 65536.0;
 /// Smallest font size left by a stretch, a sixteenth of a point (`0x282c4`).
 const MIN_FONT_SIZE: i32 = 40;
-/// `!Draw` takes this from rotated path coordinates before truncating them (`0x27608`).
+/// `!Draw` takes this from rotated path coordinates before truncating them (`0x27608`),
+/// which looks like a mistake: see `docs/quirks.md`.
 const PATH_BIAS: Vec2 = Vec2::new(1.0, 1.0);
 /// Mitre limit for all paths (`0xcf34`).
 const MITRE_LIMIT: f64 = 10.0;

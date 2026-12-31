@@ -1,7 +1,7 @@
 # Fixes: where the port differs from `!Draw` on purpose
 
 `plingdraw` copies `!Draw` 1.47, mistakes included, unless a mistake is listed under
-[Fixed](#fixed). Check this file before changing behaviour that looks wrong, and before treating a
+[Fixed](#fixed). The odd behaviour it copies is in [quirks.md](quirks.md). Check both files before changing behaviour that looks wrong, and before treating a
 difference from a reference file as a bug in the port.
 
 How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
@@ -14,7 +14,7 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 - If a reference file saved by `!Draw` contains the mistake, leave the file alone. The test should check
   that the mistake is there, then expect the fixed result.
 - Say how the mistake is known: seen in the live program, or read from the code only.
-- A quirk that is kept needs an entry too, so that nobody fixes it by accident.
+- A quirk that is kept goes in [quirks.md](quirks.md), so that nobody fixes it by accident.
 
 ## Fixed
 
@@ -47,18 +47,13 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 - **Port:** sizes always match the contents. `blend` in `src/blend.rs`.
 - **Test:** `stage3_grade_swaps_paths_with_different_dashes`.
 
-## Kept
+### Message tokens that are too short
 
-These look like mistakes, but the port copies them. Do not fix them without asking the user.
-
-| Quirk | `!Draw` | Port | Known from |
-|---|---|---|---|
-| Rotating a path moves it 1 unit down and left each time | `0x27608` | `src/transform.rs` | Live program |
-| Interpolate and Grade: line widths and cap sizes stop one step short of the second path's | `0x22EFC` | `gradation` in `src/blend.rs` | Live program |
-| Interpolate and Grade: a colour channel that decreases can end one too high | `0x22E20` | `mix_color` in `src/blend.rs` | Live program |
-| Interpolate and Grade: negative values come out up to one unit too high | `0x22BEC` | `mix` in `src/blend.rs` | Code only |
-| Transformed text in a missing font: the box allows for descenders twice | `0x1DFD0` | `transformed_text_bbox` in `src/transform.rs` | Code only |
-| A centimetre is 18144 units, not 18141.7 | `0x120D4` | `src/drawdefs.rs` | Code only |
+- **`!Draw`:** `?` in the `Messages` file matches the end of the token asked for as well as any character, so
+  asking for `CHG` can find the text for `CHG?40` (`0x2F008`).
+- **Known from:** the code only.
+- **Port:** `?` only matches a character. `matches` in `src/messages.rs`.
+- **Test:** `stage3_messages_lookup_follows_draw`.
 
 ## Not covered here
 

@@ -1,0 +1,45 @@
+# Quirks: odd behaviour the port copies from `!Draw` on purpose
+
+Everything here looks wrong or surprising, but `!Draw` 1.47 does it and `plingdraw` copies it. **Do not fix
+any of it without asking the user.** Mistakes that the port does fix are in [fixes.md](fixes.md), and how
+`!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
+
+## Rules
+
+- When you find a quirk, decide between this file and `fixes.md` with the rules in
+  [fixes.md](fixes.md#rules), and add it in the same commit as the code.
+- Give the address in `!Draw`, where the port does it, how it is known, and the test that covers it.
+- "Live" means it was seen in the running program or in a file it saved. "Code" means it was only read from
+  the disassembly, so it is worth trying in the live program before relying on it.
+- If the user decides to fix a quirk, move its entry to `fixes.md`.
+
+## Results that look slightly wrong
+
+Correcting any of these would make files differ from those `!Draw` saves.
+
+| Quirk | `!Draw` | Port | Known from | Test |
+|---|---|---|---|---|
+| Rotating a path also moves it 1 unit down and left, every time | `0x27608` | `src/transform.rs` | Live | `stage3_rotate_matches_draw` |
+| Interpolate and Grade: line widths and cap sizes stop one step short of the second path's, although colours reach it | `0x22EFC` | `gradation` in `src/blend.rs` | Live | `stage3_interpolate_and_grade_match_draw` |
+| Interpolate and Grade: a colour channel that decreases can end one too high | `0x22E20` | `mix_color` in `src/blend.rs` | Live | `stage3_interpolate_and_grade_match_draw` |
+| Interpolate and Grade: negative values come out up to one unit too high | `0x22BEC` | `mix` in `src/blend.rs` | Code | `stage3_blend_rounds_negative_values_like_draw` |
+| Snapping to a rectangular grid pulls negative coordinates towards zero, even those already on the grid | `0x17210` | `snap_rectangular` in `src/grid.rs` | Code | `stage3_rectangular_snap_rounds_to_nearest_and_truncates_below_zero` |
+| A centimetre is 18144 units, not 18141.7 | `0x120D4` | `src/drawdefs.rs` | Code | `stage3_constants_match_the_draw_image` |
+| Transformed text in a missing font: the box allows for descenders twice | `0x1DFD0` | `transformed_text_bbox` in `src/transform.rs` | Code | None |
+
+## Behaviour that may surprise the user
+
+| Quirk | `!Draw` | Port | Known from | Test |
+|---|---|---|---|---|
+| Path edit: where points overlap, the last one in the path is picked, not the nearest | `0x10884` | `src/path_edit.rs` | Code | `stage3_the_last_of_several_points_is_picked` |
+| Path edit: Shift-dragging the first control point of an open path also turns the last one, at the far end | `0x11094` | `preceding` in `src/path_edit.rs` | Live | `stage3_path_edit_session_matches_draw` |
+| Path edit: cancelling a drag leaves the point where it is, not where it started | `0x8518` | `PointDrag` in `src/path_edit.rs` | Code | None |
+| Path edit: double-clicking a stack of paths alternates between the top two and never reaches a third | `0x10CB0` | `src/path_edit.rs` | Code | `stage3_double_click_alternates_between_the_top_two_paths` |
+| Path edit menu: Delete segment and Flatten join can be chosen on a move, but do nothing | `0x18968` | `src/path_menu.rs` | Live that they can be chosen, code that they do nothing | `stage3_path_menu_greys_out_the_same_entries` |
+| Tagged objects can be selected, but not moved | `0x202B8` | `translate` in `src/transform.rs` | Code | `stage3_tagged_objects_do_not_move` |
+| Text entry: Return starts another line, although the `HelpT2` message says it finishes | `0x1CC04` | `new_line` in `src/text_entry.rs` | Live | `stage3_text_session_matches_draw` |
+| Rectangle and ellipse: there is no minimum size, so a double-click leaves a shape with all its points in one place | `0x12F7C` | `src/shape_entry.rs` | Live | `stage3_shape_session_matches_draw` |
+| Typed grid settings: the limits for X use the height of a pixel and of the screen, not the width | `0x1AFF0` | `GridAxis::typed` in `src/grid.rs` | Code | `stage3_typed_grid_spacing_is_limited_by_the_screen` |
+
+Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
+when the part is ported.
