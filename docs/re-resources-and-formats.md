@@ -2,7 +2,7 @@
 
 > **Evidence Scope & Methodology**
 > This document records static reverse-engineering findings from the shipped RISC OS `!Draw` application bundle (`/home/nick/RPCEmu/machines/New Machine/hostfs/!Boot/RO350Hook/Apps/!Draw/`) and Acorn `DrawTutor` sample corpus (`/home/nick/RPCEmu/machines/New Machine/hostfs/Documents/UserGuide/DrawTutor/`) on this machine, inspected via `rea@7.1.0` and deterministic byte-level structural parsers.
-> **Observed Facts** (backed by SHA-256 digests, REA Evidence IDs, and exact hexadecimal file offsets) are strictly separated from **Inferences & Stage-3 RAM Follow-Ups** (section 7).
+> **Observed Facts** (backed by SHA-256 digests, REA Evidence IDs, and exact hexadecimal file offsets) are strictly separated from **Inferences & Follow-Ups** (section 7).
 
 ---
 
@@ -422,7 +422,7 @@ $$\text{width\_px} = \frac{\text{total\_used\_bits\_per\_row}}{\text{bpp}}$$
 ## 5. Acorn DrawFile (`,aff` / `0xAFF`) Binary Format & `DrawTutor` Census
 
 ### 5.1 Coordinate System, Colour Words & File Header (40 Bytes)
-- **Units & Axes:** Signed 32-bit integers (`i32`, little-endian) in **Draw units**, where **`1 pt = 640 Draw units`**, **`1 OS unit = 256 Draw units`**, **`1 inch = 46,080 Draw units`** (`72 × 640`), **`1 cm = 18,141.732 Draw units`**. Origin `(0, 0)` is **bottom-left (Y-up)**!
+- **Units & Axes:** Signed 32-bit integers (`i32`, little-endian) in **Draw units**, where **`1 pt = 640 Draw units`**, **`1 OS unit = 256 Draw units`**, **`1 inch = 46,080 Draw units`** (`72 × 640`), **`1 cm = 18,144 Draw units`** (as `!Draw` rounds it). Origin `(0, 0)` is **bottom-left (Y-up)**!
 - **ColourTrans Words (`u32`):** `0xBBGGRR00` (byte 0 = `0x00` reserved/flag, byte 1 = `R`, byte 2 = `G`, byte 3 = `B`); **`0xFFFFFFFF`** = **Transparent (`None`)**.
 - **40-Byte File Header (`0x00..0x28`):**
   - `+0x00..0x04`: Magic `b"Draw"` (`0x77617244`)
@@ -571,7 +571,7 @@ Every object starts on a **4-byte boundary** with `object_type: u32` (`+0x00`) a
 
 - **Path Feature Distribution across all 355 Paths in `Map,aff`:**
   - **Path style word:** All 355 paths use `0x20100042` (`Bevelled` join, `Butt` start/end caps, `EvenOdd` winding, `dashed = false`, `tri_w = 16`, `tri_l = 32`). Zero dashed paths appear in `Sign,aff` or `Map,aff` (so Stage 1/2 unit tests MUST synthesize dashed `Path` fixtures to test bit 7!).
-  - **Stroke widths (`outline_width`):** `0` / Thin (`62` paths — filled shapes with `outline = 0x00000000` or `0xFFFFFFFF`? Note: `353` paths have `outline_colour = #000000` and `2` have `#00BBFF` — wait: in Acorn DrawFile, an unstroked filled shape sets **`outline_colour = 0xFFFFFFFF`**, whereas **`outline_width = 0` with `outline_colour = 0x00000000` draws a 1-pixel thin black outline**! Verify carefully in Stage 2 golden comparison against RPCEmu `!Draw`!), `256` = `0.4 pt` (`273` paths), `320` = `0.5 pt` (`3`), `384` = `0.6 pt` (`11`), `512` = `0.8 pt` (`5`), `640` = `1.0 pt` (`1`).
+  - **Stroke widths (`outline_width`):** `0` / Thin (`62` paths; a zero width with an opaque outline colour draws a one-pixel line, while an unstroked shape has `outline_colour = 0xFFFFFFFF`), `256` = `0.4 pt` (`273` paths), `320` = `0.5 pt` (`3`), `384` = `0.6 pt` (`11`), `512` = `0.8 pt` (`5`), `640` = `1.0 pt` (`1`).
   - **Fill colours (6 distinct):** `Transparent` (`185`), `#FFFFFF` (`123`), `#BBBBBB` (`37`), `#000000` (`7`), `#777777` (`2`), `#00BBFF` (`0xFFBB0000`, `1` — car park / lake water accent).
   - **Outline colours (2 distinct):** `#000000` (`353`), `#00BBFF` (`0xFFBB0000`, `2` — river `R. Ley`).
 - **Text & TransformedText Styles in `Map,aff`:**
@@ -582,9 +582,7 @@ Every object starts on a **4-byte boundary** with `object_type: u32` (`+0x00`) a
 
 ---
 
-## 7. Inferences vs Unknowns Requiring Live RAM Unsqueeze (Stage 3)
+## 7. Inferences and Follow-Ups
 
-Because `!RunImage,ff8` (`0x00044..0x1A8C0`) is Acorn-Squeezed on disk, the following numeric constants are **not** directly readable in plaintext until `!RunImage` is unsqueezed in RPCEmu guest RAM at `0x8000..0x3D41C`:
-1. **Built-in Dash Pattern Arrays (`pat1..pat4` in Draw units):** While `Sprites,ff9` gives exact 100×10 menu preview bitmaps (`5/4`, `10/8`, `18/18`, `18/5/4/5` px), the exact Draw-unit `(dash_start, dash_elements)` tables emitted into Type `2` `Path` objects for `pat1..pat4` live in `.rodata` inside unsqueezed `!RunImage`.
-2. **Exact Numeric Overflow Thresholds (`DrawO`, `DrawO1`) & Zoom Spinner Clamping:** `choices` restricts startup zoom inputs to 1 character (`1..8`), while `magnifier` allows 3 digits (`buf_len=4`); exact min/max zoom clamp constants (e.g. `1:8`..`8:1` vs wider in `Magnifier`) should be confirmed from unsqueezed `.text` or live RPCEmu interaction.
-3. **Font Mapping on Linux (`cosmic-text`):** RISC OS core outline fonts observed in `DrawTutor` (`Trinity.Medium`, `Trinity.Medium.Italic`, `Trinity.Bold`, `Homerton.Medium`, `Homerton.Bold`, plus `Corpus.Medium` seen in `!RunImage` strings) correspond metric-wise to **Times / Nimbus Roman** (`Trinity`), **Helvetica / Liberation Sans / Nimbus Sans** (`Homerton`), and **Courier / Liberation Mono** (`Corpus`).
+1. **Dash patterns, zoom limits and coordinate limits:** resolved from the unsqueezed image. See [re-draw-binary.md](re-draw-binary.md).
+2. **Font Mapping on Linux (`cosmic-text`):** RISC OS core outline fonts observed in `DrawTutor` (`Trinity.Medium`, `Trinity.Medium.Italic`, `Trinity.Bold`, `Homerton.Medium`, `Homerton.Bold`, plus `Corpus.Medium` seen in `!RunImage` strings) correspond metric-wise to **Times / Nimbus Roman** (`Trinity`), **Helvetica / Liberation Sans / Nimbus Sans** (`Homerton`), and **Courier / Liberation Mono** (`Corpus`).
