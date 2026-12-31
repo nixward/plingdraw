@@ -190,9 +190,127 @@ impl Sprite {
         })
     }
 
+    /// Decodes to unpremultiplied RGBA, `width * height * 4` bytes from the top row down.
+    ///
+    /// Pixels are not stretched to square; see [`SpriteMode::dpi`].
+    pub fn to_rgba8(&self) -> Vec<u8> {
+        let bpp = self.mode.bits_per_pixel;
+        let colours = if bpp <= 8 {
+            colour_table(bpp, &self.palette)
+        } else {
+            Vec::new()
+        };
+        let stride = self.image.len() / self.height;
+        let mut out = Vec::with_capacity(self.width * self.height * 4);
+        for (y, row) in self.image.chunks_exact(stride).enumerate() {
+            for x in 0..self.width {
+                let pixel = read_pixel(row, self.first_bit + x * bpp, bpp);
+                let [r, g, b] = match bpp {
+                    16 => [0, 5, 10].map(|shift| {
+                        let channel = (pixel >> shift & 0x1F) as u8;
+                        channel << 3 | channel >> 2
+                    }),
+                    32 => [0, 8, 16].map(|shift| (pixel >> shift) as u8),
+                    _ => colours[pixel as usize],
+                };
+                out.extend([r, g, b, self.alpha(x, y)]);
+            }
+        }
+        out
+    }
+
+    fn alpha(&self, x: usize, y: usize) -> u8 {
+        let Some(mask) = &self.mask else {
+            return u8::MAX;
+        };
+        let stride = mask.len() / self.height;
+        let row = &mask[y * stride..][..stride];
+        let bpp = self.mode.bits_per_pixel;
+        let opaque = match self.mode.mask {
+            MaskFormat::Alpha => return row[x],
+            MaskFormat::Binary => read_pixel(row, x, 1) != 0,
+            MaskFormat::LikeImage => read_pixel(row, self.first_bit + x * bpp, bpp) != 0,
+        };
+        if opaque { u8::MAX } else { 0 }
+    }
+
     pub const fn has_mask(&self) -> bool {
         self.mask.is_some()
     }
+}
+
+/// Desktop colours for 16-colour sprites without a palette.
+const WIMP_16: [[u8; 3]; 16] = [
+    [0xFF, 0xFF, 0xFF],
+    [0xDD, 0xDD, 0xDD],
+    [0xBB, 0xBB, 0xBB],
+    [0x99, 0x99, 0x99],
+    [0x77, 0x77, 0x77],
+    [0x55, 0x55, 0x55],
+    [0x33, 0x33, 0x33],
+    [0x00, 0x00, 0x00],
+    [0x00, 0x44, 0x99],
+    [0xEE, 0xEE, 0x00],
+    [0x00, 0xCC, 0x00],
+    [0xDD, 0x00, 0x00],
+    [0xEE, 0xEE, 0xBB],
+    [0x55, 0x88, 0x00],
+    [0xFF, 0xBB, 0x00],
+    [0x00, 0xBB, 0xFF],
+];
+
+/// Desktop greys for 4-colour sprites without a palette.
+const WIMP_4: [[u8; 3]; 4] = [WIMP_16[0], WIMP_16[2], WIMP_16[4], WIMP_16[7]];
+
+/// Colours for every pixel value of a sprite with 8 bits per pixel or fewer.
+///
+/// Palettes of an unexpected length are ignored, as the format requires.
+fn colour_table(bits_per_pixel: usize, palette: &[[u8; 3]]) -> Vec<[u8; 3]> {
+    if palette.len() == 1 << bits_per_pixel {
+        return palette.to_vec();
+    }
+    match bits_per_pixel {
+        1 => vec![WIMP_16[0], WIMP_16[7]],
+        2 => WIMP_4.to_vec(),
+        4 => WIMP_16.to_vec(),
+        _ => (0..=255)
+            .map(|value| vidc1_colour(value, palette))
+            .collect(),
+    }
+}
+
+/// Looks up a 256-colour pixel the way the VIDC1 video chip did.
+///
+/// The low four bits select one of 16 programmable colours. The high four bits
+/// replace the top bit of red and blue and the top two bits of green. A 64-entry
+/// palette already includes the effect of bits 4 and 5.
+fn vidc1_colour(value: u8, palette: &[[u8; 3]]) -> [u8; 3] {
+    let bit = |n: u8| (value >> n) & 1;
+    let index = usize::from(value);
+    let base = match palette.len() {
+        64 => palette[index % 64].map(|channel| channel >> 4),
+        16 => palette[index % 16].map(|channel| channel >> 4),
+        _ => {
+            let tint = value & 3;
+            [tint | bit(2) << 2, tint, tint | bit(3) << 2]
+        }
+    };
+    let red = base[0] & 7 | bit(4) << 3;
+    let green = base[1] & 3 | bit(5) << 2 | bit(6) << 3;
+    let blue = base[2] & 7 | bit(7) << 3;
+    [red, green, blue].map(|channel| channel * 0x11)
+}
+
+/// Reads a pixel of 1 to 32 bits from a row packed from the least significant bit up.
+fn read_pixel(row: &[u8], bit: usize, bits_per_pixel: usize) -> u32 {
+    let start = bit / 8;
+    if bits_per_pixel < 8 {
+        return (u32::from(row[start]) >> (bit % 8)) & ((1 << bits_per_pixel) - 1);
+    }
+    row[start..start + bits_per_pixel / 8]
+        .iter()
+        .rev()
+        .fold(0, |value, &byte| value << 8 | u32::from(byte))
 }
 
 /// Parses every sprite in a `,ff9` file, in file order.

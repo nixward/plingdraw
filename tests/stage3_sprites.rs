@@ -1,5 +1,5 @@
 //! Stage 3 Verification Tests:
-//! - Acorn sprite (`,ff9`) parsing
+//! - Acorn sprite (`,ff9`) parsing and RGBA decoding
 
 use plingdraw::drawfile::{DrawDocument, DrawObject};
 use plingdraw::sprite::{MaskFormat, Sprite, SpriteError, SpriteMode, parse_sprite_file};
@@ -89,6 +89,130 @@ fn stage3_mode_words_describe_the_pixel_format() {
             Err(SpriteError::UnsupportedMode(word))
         );
     }
+}
+
+/// Decodes a one-row sprite into RGBA pixels.
+fn pixels(spec: Spec) -> Vec<[u8; 4]> {
+    let rgba = spec.parse().unwrap().to_rgba8();
+    rgba.chunks_exact(4)
+        .map(|p| p.try_into().unwrap())
+        .collect()
+}
+
+fn row(mode: u32, last_bit: u32, image: &[u8]) -> Spec {
+    Spec {
+        mode,
+        words: image.len() as u32 / 4,
+        rows: 1,
+        last_bit,
+        image: image.to_vec(),
+        ..Spec::default()
+    }
+}
+
+const WHITE: [u8; 4] = [255; 4];
+const BLACK: [u8; 4] = [0, 0, 0, 255];
+
+#[test]
+fn stage3_pixels_are_packed_from_the_low_bit() {
+    assert_eq!(
+        pixels(row(25, 3, &[0b0110, 0, 0, 0])),
+        [WHITE, BLACK, BLACK, WHITE]
+    );
+    let grey = |v| [v, v, v, 255];
+    assert_eq!(
+        pixels(row(26, 7, &[0b11_10_01_00, 0, 0, 0])),
+        [WHITE, grey(0xBB), grey(0x77), BLACK]
+    );
+    let dark_blue = [0, 0x44, 0x99, 255];
+    assert_eq!(pixels(row(27, 7, &[0x78, 0, 0, 0])), [dark_blue, BLACK]);
+    // Skipped bits on the left.
+    let wasted = Spec {
+        first_bit: 4,
+        ..row(27, 11, &[0x78, 0x0B, 0, 0])
+    };
+    assert_eq!(pixels(wasted), [BLACK, [0xDD, 0, 0, 255]]);
+}
+
+#[test]
+fn stage3_deep_colour_is_red_first() {
+    let row16 = row(mode_word(5), 31, &[0x1F, 0x00, 0x00, 0x7C]);
+    assert_eq!(pixels(row16), [[255, 0, 0, 255], [0, 0, 255, 255]]);
+    let row32 = row(mode_word(6), 31, &[1, 2, 3, 0]);
+    assert_eq!(pixels(row32), [[1, 2, 3, 255]]);
+}
+
+#[test]
+fn stage3_masks_follow_the_mode_word() {
+    let alphas = |spec| pixels(spec).iter().map(|p| p[3]).collect::<Vec<_>>();
+    let with_mask = |mut spec: Spec, mask: &[u8]| {
+        spec.mask = mask.to_vec();
+        spec
+    };
+    let image = [0; 4];
+    // Same depth as the image, where any non-zero value is opaque.
+    let old = with_mask(row(28, 31, &image), &[0, 255, 41, 0]);
+    assert_eq!(alphas(old), [0, 255, 255, 0]);
+    let binary = with_mask(row(mode_word(4), 31, &image), &[0b0110, 0, 0, 0]);
+    assert_eq!(alphas(binary), [0, 255, 255, 0]);
+    let wide = with_mask(row(1 << 31 | mode_word(4), 31, &image), &[0, 64, 128, 255]);
+    assert_eq!(alphas(wide), [0, 64, 128, 255]);
+}
+
+#[test]
+fn stage3_short_256_colour_palettes_are_expanded() {
+    let decode = |entries: usize| {
+        let spec = Spec {
+            palette: vec![0x3020_1000; entries],
+            ..row(28, 31, &[0x00, 0x40, 0x80, 0xF0])
+        };
+        pixels(spec)
+    };
+    let expected = [
+        [0x11, 0x22, 0x33, 255],
+        [0x11, 0xAA, 0x33, 255],
+        [0x11, 0x22, 0xBB, 255],
+        [0x99, 0xEE, 0xBB, 255],
+    ];
+    assert_eq!(decode(16), expected);
+    // With 64 entries green's second bit comes from the pixel too, so it still agrees.
+    assert_eq!(decode(64), expected);
+    // Any other length is ignored in favour of the default colours.
+    assert_eq!(decode(5)[0], BLACK);
+    assert_eq!(decode(256)[1], [0x10, 0x20, 0x30, 255]);
+}
+
+/// Some Acorn sprites carry the default 256 colours as an explicit palette.
+#[test]
+fn stage3_default_256_colours_match_acorns_palettes() {
+    let all: Vec<u8> = (0..=255).collect();
+    let decoded = pixels(row(28, 31, &all));
+    let defaults: Vec<_> = decoded.iter().map(|&[r, g, b, _]| [r, g, b]).collect();
+    let files = all_sprite_files();
+    let matching = files
+        .iter()
+        .flat_map(|path| parse_sprite_file(&std::fs::read(path).unwrap()).unwrap())
+        .filter(|s| s.palette == defaults)
+        .count();
+    assert!(files.is_empty() || matching >= 1);
+}
+
+#[test]
+fn stage3_select_icon_uses_desktop_colours() {
+    let Some(bytes) = hostfs(DRAW_DIR, "Sprites,ff9") else {
+        return;
+    };
+    let sprites = parse_sprite_file(&bytes).unwrap();
+    let find = |name: &str| sprites.iter().find(|s| s.name == name).unwrap().to_rgba8();
+    let select = find("tb_select");
+    assert_eq!(select.len(), 32 * 30 * 4);
+    for colour in [[0, 0x44, 0x99, 255], [0, 0xBB, 0xFF, 255]] {
+        assert!(select.chunks_exact(4).any(|p| p == colour));
+    }
+    // The dash preview is masked: black dashes with transparent gaps.
+    let dash = find("pat1");
+    assert!(dash.chunks_exact(4).any(|p| p == BLACK));
+    assert!(dash.chunks_exact(4).any(|p| p[3] == 0));
 }
 
 #[test]
@@ -224,11 +348,13 @@ fn all_sprite_files() -> Vec<PathBuf> {
 }
 
 #[test]
-fn stage3_every_sprite_file_on_the_disc_parses() {
+fn stage3_every_sprite_file_on_the_disc_decodes() {
     for path in all_sprite_files() {
         let bytes = std::fs::read(&path).unwrap();
-        if let Err(error) = parse_sprite_file(&bytes) {
-            panic!("{}: {error}", path.display());
+        let sprites =
+            parse_sprite_file(&bytes).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        for sprite in sprites {
+            assert_eq!(sprite.to_rgba8().len(), sprite.width * sprite.height * 4);
         }
     }
 }
