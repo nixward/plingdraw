@@ -9,8 +9,8 @@
 
 use crate::drawdefs::{MAX_COORDINATE, UNITS_PER_INCH};
 use crate::drawfile::{
-    CapStyle, DrawBBox, DrawObject, JoinStyle, PathObject, TextObject, encode_latin1, pad_to_4,
-    read_i32, write_object,
+    CapStyle, DrawBBox, DrawObject, JoinStyle, PathObject, TextObject, decode_latin1,
+    encode_latin1, pad_to_4, read_i32, write_object,
 };
 use crate::path_entry::Coord;
 use crate::selection::{Selection, selectable_bbox};
@@ -35,6 +35,7 @@ pub(crate) mod field {
     pub const MATRIX: usize = 16;
     pub const SPRITE: usize = 16;
 
+    pub const TEXT_FILL: usize = 44;
     pub const TEXT_FONT: usize = 52;
     pub const TEXT_SIZE: usize = 56;
     pub const TEXT_BASELINE: usize = 64;
@@ -80,6 +81,20 @@ pub trait FontMetrics {
     /// in whole OS units, 256 Draw units each. `None` means the font is missing, and
     /// the font size is used instead.
     fn line_height(&self, _font_id: u8, _size: (i32, i32)) -> Option<i32> {
+        None
+    }
+
+    /// Outlines of the text after `transform`, in Draw units, for Convert to path.
+    ///
+    /// There is one path for each character, which is empty if it has no ink. Holes are
+    /// found with the even-odd rule. `None` means the font is missing.
+    fn outlines(
+        &self,
+        _font_id: u8,
+        _size: (i32, i32),
+        _transform: Affine,
+        _text: &str,
+    ) -> Option<Vec<BezPath>> {
         None
     }
 }
@@ -693,7 +708,7 @@ pub(crate) fn replace_text(object: &mut DrawObject, new: &str, fonts: &dyn FontM
 }
 
 /// Recalculates bounding boxes after a change (`0x1e478`).
-fn update_bbox(object: &mut DrawObject, fonts: &dyn FontMetrics) {
+pub(crate) fn update_bbox(object: &mut DrawObject, fonts: &dyn FontMetrics) {
     match object {
         DrawObject::Text(text) => text.bbox = text_bbox(text, fonts),
         DrawObject::Path(path) => path.bbox = path_bbox(path),
@@ -798,17 +813,27 @@ pub(crate) fn text_bbox(text: &TextObject, fonts: &dyn FontMetrics) -> DrawBBox 
     }
 }
 
-/// Bounds of a transformed text object (`0x1e148`).
-fn transformed_text_bbox(payload: &[u8], fonts: &dyn FontMetrics) -> DrawBBox {
+/// Matrix of a transformed text object, with its baseline added.
+pub(crate) fn text_matrix(payload: &[u8]) -> [i32; 6] {
     let mut matrix = read_matrix(payload, field::MATRIX);
     let baseline = read_coord(payload, field::TEXT_BASELINE);
     matrix[4] += baseline.0;
     matrix[5] += baseline.1;
+    matrix
+}
 
-    let size = read_coord(payload, field::TEXT_SIZE);
+/// The string of a transformed text object, as stored.
+pub(crate) fn text_string(payload: &[u8]) -> &[u8] {
     let string = &payload[field::TEXT_STRING..];
-    let string = string.split(|&b| b == 0).next().unwrap_or(string);
-    let text = crate::drawfile::decode_latin1(string);
+    string.split(|&b| b == 0).next().unwrap_or(string)
+}
+
+/// Bounds of a transformed text object (`0x1e148`).
+fn transformed_text_bbox(payload: &[u8], fonts: &dyn FontMetrics) -> DrawBBox {
+    let mut matrix = text_matrix(payload);
+    let size = read_coord(payload, field::TEXT_SIZE);
+    let string = text_string(payload);
+    let text = decode_latin1(string);
     let font_id = payload[field::TEXT_FONT];
     if let Some(ink) = fonts.text_box(font_id, size, affine(matrix), &text) {
         return nearest_box(ink);
@@ -855,7 +880,7 @@ fn apply_matrix(payload: &mut [u8], offset: usize, outer: [i32; 6]) {
 }
 
 /// Converts a stored matrix; its translation is in whole Draw units.
-fn affine(matrix: [i32; 6]) -> Affine {
+pub(crate) fn affine(matrix: [i32; 6]) -> Affine {
     let [a, b, c, d] = [0, 1, 2, 3].map(|i| f64::from(matrix[i]) / FIXED_ONE);
     Affine::new([a, b, c, d, matrix[4].into(), matrix[5].into()])
 }
@@ -927,7 +952,7 @@ fn nearest_box(rect: Rect) -> DrawBBox {
     }
 }
 
-fn point((x, y): Coord) -> Point {
+pub(crate) fn point((x, y): Coord) -> Point {
     Point::new(x.into(), y.into())
 }
 

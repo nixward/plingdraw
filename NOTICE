@@ -25,6 +25,9 @@ published under the same licence, at
 https://gitlab.riscosopen.org/RiscOS/Sources/Apps/Help.
 
 Files in tests/data with names that start with draw147_ were saved by !Draw.
+Some contain shapes of letters from the RISC OS fonts, which are published under
+the same licence, at
+https://gitlab.riscosopen.org/RiscOS/Sources/Video/Render/Fonts/ROMFonts.
 
 plingdraw is not made, endorsed or supported by RISC OS Open Ltd, Acorn
 Computers Ltd or the owners of RISC OS. Those names are used only to say where

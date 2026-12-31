@@ -47,6 +47,15 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 - **Port:** sizes always match the contents. `blend` in `src/blend.rs`.
 - **Test:** `stage3_grade_swaps_paths_with_different_dashes`.
 
+### Convert to path with a missing font
+
+- **`!Draw`:** deletes the text. The rest of the selection is converted, and there is no error.
+- **Cause:** text in a missing font is drawn with the system font instead (`0xD1CC`), which adds nothing to
+  the Font Manager's buffer, so `0x236E4` puts nothing in the text's place.
+- **Known from:** the live program, in `tests/data/draw147_to_path_missing_font.aff`.
+- **Port:** leaves the text as it is. `convert_to_path` in `src/to_path.rs`.
+- **Test:** `stage3_text_in_a_missing_font_is_not_deleted`.
+
 ### Message tokens that are too short
 
 - **`!Draw`:** `?` in the `Messages` file matches the end of the token asked for as well as any character, so

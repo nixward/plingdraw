@@ -39,6 +39,7 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Tagged objects can be selected, but not moved | `0x202B8` | `translate` in `src/transform.rs` | Code | `stage3_tagged_objects_do_not_move` |
 | Text entry: Return starts another line, although the `HelpT2` message says it finishes | `0x1CC04` | `new_line` in `src/text_entry.rs` | Live | `stage3_text_session_matches_draw` |
 | Rectangle and ellipse: there is no minimum size, so a double-click leaves a shape with all its points in one place | `0x12F7C` | `src/shape_entry.rs` | Live | `stage3_shape_session_matches_draw` |
+| Convert to path: text with only spaces becomes an empty group, which can still be selected | `0x236E4` | `outlined` in `src/to_path.rs` | Live | `stage3_converted_spaces_leave_an_empty_group_like_draw` |
 | Typed grid settings: the limits for X use the height of a pixel and of the screen, not the width | `0x1AFF0` | `GridAxis::typed` in `src/grid.rs` | Code | `stage3_typed_grid_spacing_is_limited_by_the_screen` |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here

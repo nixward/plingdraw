@@ -419,7 +419,7 @@ The handler at `0x191B4` serves both this menu and Transform.
 | Snap to grid | `0x28DF0` | See below |
 | Justify | `0x211AC` | See below |
 | Interpolate, Grade | `0x23444` | See below; `src/blend.rs` |
-| Convert to path | `0x23B90` | Not ported |
+| Convert to path | `0x23B90` | See below; `src/to_path.rs` |
 
 `0x18FA4` decides which entries are available, from what `0x18518` finds in the selection:
 
@@ -470,6 +470,27 @@ a curve, and is then treated as a curve with both control points at its end (`0x
 - Rounding is wrong for negative numbers. A channel that decreases can end one too high.
 - The size of the result is worked out before the swap (`0x234AC`), which should go wrong when the dashes
   differ: see [fixes.md](fixes.md).
+
+### Convert to path
+
+Implemented in `src/to_path.rs`. **Verified** against one conversion of a file with plain and transformed
+text, alone and in groups: `tests/data/draw147_to_path_before.aff` and `_after.aff`. Everything matches
+exactly except the boxes of curved letters, for the reason given under [Bounding boxes](#bounding-boxes-0x1e478).
+
+`0x23970` goes through each selected object and the contents of groups. `0x236E4` converts one text object:
+
+- It draws the text at 1:1 with the Font Manager's output sent to a buffer (`Font_SwitchOutputToBuffer`), first
+  to find the size and then for real.
+- The result is a path for each character that has ink, in the text's colour, with no outline and the even-odd
+  winding rule.
+- The paths go in a group named with spaces, which takes the text's place. The group is left out if there is
+  only one path.
+- The converted objects stay selected, and all boxes in the selection are recalculated.
+- System font text, text areas and tagged objects do not change.
+
+The port gets the outlines from `FontMetrics::outlines`, which has no implementation with real fonts yet.
+Until there is one, every font counts as missing. Text in a missing font is not changed, unlike in `!Draw`:
+see [fixes.md](fixes.md).
 
 ## Move
 
@@ -586,7 +607,6 @@ box, and a check function. The function at `0xC880` uses it.
 | Address | Function |
 |---|---|
 | `0xF430`, `0xF64C` | Boxes shown during a rotate or stretch drag, one for each object |
-| `0x23B90` | Convert to path |
 | `0x15FA8`, `0x2B398`, `0x2B34C` | Clipboard: copy, paste, and whether there is anything to paste |
 | `0x105B0`, `0xF0B0` | Users of a second copy of `pat1` at `0x3A7F4`, probably for overlays |
 
