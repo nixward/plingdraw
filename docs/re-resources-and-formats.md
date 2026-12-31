@@ -75,7 +75,7 @@
 ### 2.1 File Format & Character Encoding
 - Line-delimited `Token:Value` dictionary (`\n` LF line endings, 358 lines total), divided into:
   1. **UI, Error & Menu Tokens** (lines `1..158`)
-  2. **`#{HelpTokens}` Interactive Help** (lines `160..352`, using MessageTrans escapes: `\S` = `"Click SELECT to "`, `\A` = `"Click ADJUST to "`, `\R` = `"Move the pointer right to "`, `\T` = `"This is the "`, `\s` = `"SELECT"`, `\a` = `"ADJUST"`, `\d` = `"Drag SELECT to "`, `\w` = `"window"`, `|m` / `|M` = newline, `|!|K` = `"Shift-"`, `^` = `"Ctrl-"`)
+  2. **`#{HelpTokens}` Interactive Help** (lines `160..352`, using escapes that the Help application expands: `\S` = `"Click SELECT to "`, `\A` = `"Click ADJUST to "`, `\R` = `"Move the pointer right to "`, `\T` = `"This is the "`, `\s` = `"SELECT"`, `\a` = `"ADJUST"`, `\d` = `"Drag ADJUST to "`, `\w` = `"window"`, `|m` / `|M` = newline, `|!|K` = character `0x8B`, the Shift arrow, `^` = `"Ctrl-"`)
   3. **`#{DictTokens}` Module Help & Version** (lines `354..358`): `_Version:1.47 (30-Oct-26)`, `*Desktop_Draw`.
 - **Acorn Latin-1 Special Bytes (14 bytes total across file):**
   - `0x8B` (4 occurrences at `0x0E08`, `0x152C`, `0x1554`, `0x1565`): Acorn system-font **Shift up-arrow glyph `⇧`** (e.g. `⇧F1`, `⇧F3`, `^⇧F3`, `^⇧PRINT`).
@@ -206,7 +206,7 @@ Replaced onto the `Select`/`Edit` slot when editing an individual path's nodes/s
 | Zooming | `Shift + Adjust` drag / double-click | Drag zoom marquee box to zoom in; double-click `Shift+Adjust` to zoom out (`D6`, `HelpZ1`) |
 | Paper Limits | `Ctrl + Select` or `Ctrl + Adjust` click/drag | Click to move paper limits; drag to resize outer or inner printable margins (`D03`) |
 | Entry Tools | Click `Adjust` while in Line/Curve/Rect/Ellipse | Immediately enters **Path-Edit mode** on the last/selected path (`HelpP1`, `HelpR1`, `HelpE1`) |
-| Entry Tools | Double-click `Select` / `RETURN` / `ESC` | Finishes final point & completes object (`Select` double-click or `RETURN`); abandons object (`ESC`) (`HelpP3`, `HelpT2`) |
+| Entry Tools | Double-click `Select` / `RETURN` / `ESC` | Finishes final point & completes object (`Select` double-click or `RETURN`); abandons object (`ESC`) (`HelpP3`, `HelpT2`). For text, `RETURN` really starts another line; see `re-draw-binary.md` |
 | Select Mode | Double-click `Select` | Cycles selection downward to overlapping **lower** z-order object (`HelpM2`) |
 | Select Mode | Click/drag `Adjust` or `Shift + Select` | Marquee capture / toggles individual object membership in selection (`HelpM2`) |
 | Path-Edit | Click `Select` on empty canvas | Leaves Path-Edit mode (`HelpM1`) |
@@ -351,8 +351,11 @@ and [Sprite Mode Word](https://riscosopen.org/wiki/documentation/show/Sprite%20M
 ## 4. Acorn Wimp `Templates,fec` Complete Layout (`6,106` Bytes)
 
 ### 4.1 Binary Structure
+
+Implemented in `src/template.rs`, and tested on all 38 template files on the disc.
+
 - **File Header (`0x0000..0x0010`, 16 bytes):**
-  - `+0x00`: `font_data_offset: i32 = -1` (`0xFFFFFFFF`, no outline font table in `Templates,fec`)
+  - `+0x00`: `font_data_offset: i32 = -1` (`0xFFFFFFFF`, no outline font table in `Templates,fec`). Otherwise fonts run from there to the end of the file, 48 bytes each: width and height in sixteenths of a point, then a 40-byte name. Icons number them from 1
   - `+0x04..0x10`: `reserved: [u32; 3] = [0, 0, 0]`
 - **Template Directory (`0x0010..0x014C`, `13 × 24` bytes + 4-byte `0x00000000` terminator at `0x0148`):**
   - Each 24-byte entry: `data_offset: u32`, `data_size: u32`, `entry_type: u32` (`1` = Wimp Window), `identifier: [u8; 12]` (CR `0x0D`-terminated, NUL-padded ASCII).

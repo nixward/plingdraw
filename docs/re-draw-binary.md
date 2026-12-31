@@ -146,6 +146,56 @@ returns to the start, so its direction depends on which way it was drawn.
 - **Verified:** centre (12 cm, 14 cm) dragged by (+4 cm, −4 cm) gives the circle in `Sign,aff`
   exactly, on all 13 points.
 
+## Text entry
+
+Implemented in `src/text_entry.rs`. **Verified** against a session in the live program with system font and
+outline font lines: `tests/data/draw147_text_entry_1.aff` is part-way through and `_2.aff` is the end.
+Every object matches exactly. The Font Manager's measurements were taken from the files, as the port has
+no real `FontMetrics` yet. Editing transformed text is from the code only.
+
+View field `+0x18` is 5. Field `+0x1C` is 5 with no caret, 6 with a caret and no text, and 7 with text.
+
+| Event | Code | Effect |
+|---|---|---|
+| Click | `0x12D70` | Complete the line if it has text, then put the caret at the pointer |
+| Character 32 to 255, except 127 | `0x1CCF4` | Add it at the end. Ignored with no caret |
+| Delete, Backspace | `0x132FC` | Remove the last character; the caret stays |
+| Return | `0x1CC04` | The same as a click one line below the start of this one |
+| Double-click, ADJUST click, change tool | `0x12F7C` | Complete the line and remove the caret |
+| Escape | `0x8518` | Abandon the line |
+
+- **Return does not finish text entry**, although the `HelpT2` message says so.
+- The next line is not snapped to the grid. Return on an empty line moves the caret down.
+- Line spacing (`0x10334`) is the height of the font's bounding box in whole OS units. It is the font size
+  for the system font, or a missing font. Trinity.Medium at 20 point moves 60 OS units.
+- Lines with no text are not kept.
+- With a UTF-8 alphabet, Delete removes a whole character (`0x1D92C`). The port only has Latin-1.
+- New text is black on white, in the system font, 4096 × 8192 units (`0xAE88`).
+- Changing the font, size or colours also changes the line being typed (`0x182BC`).
+
+### Editing text
+
+Edit in the Select menu opens the `text` dialog (`0x12514`) if one text or transformed text object is
+selected. OK is handled at `0x22620`.
+
+- Only the string and the bounding box change.
+- An empty string deletes the object.
+- The dialog holds 254 characters.
+
+## Messages and menus
+
+Implemented in `src/messages.rs`. `!Draw` uses `MessageTrans` only to load the file (`0x2EE90`) and looks up
+tokens itself (`0x2F008`).
+
+- Any control character ends a line. Lines starting with `#` or a space are ignored.
+- `/` separates alternative tokens, `?` matches any character, case matters, and the first match wins.
+- The caller can ask for `token:default` (`0x2F108`). The library's own messages are tried next, then the
+  default, then the token itself.
+- In `!Draw`, `?` also matches the end of the token asked for, so asking for `CHG` can find `CHG?40`. The
+  port does not do this.
+- Menu descriptions are split at `0x35CDC`. Before a name, `!` is a tick, `~` is shaded, `>` is a dialog box
+  and `#` sets a fourth flag. Quoted names are allowed, but `!Draw` has none and the port does not read them.
+
 ## Line and curve entry
 
 Implemented in `src/path_entry.rs`. **Verified** against paths drawn in the live program:
@@ -463,6 +513,7 @@ box, and a check function. The function at `0xC880` uses it.
 - `0x3962C` is taken to be the C library's signed divide, from its position in the stub table
   and how it is called. The code behind it is not in the dump.
 - Type 17's purpose is not known.
+- `####` at the start of some errors is taken to be room for an error number.
 
 ## Open questions
 
