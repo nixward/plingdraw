@@ -2,7 +2,7 @@
 //!
 //! The integer truncation is deliberate: it decides which point a click lands on.
 
-use crate::drawdefs::{UNITS_PER_CM, UNITS_PER_INCH, ZOOM_MAX};
+use crate::drawdefs::{GRID_PRESETS_CM, GRID_PRESETS_INCH, UNITS_PER_CM, UNITS_PER_INCH, ZOOM_MAX};
 
 /// sin 60° to the precision `!Draw` stores (`0x171fc`).
 const SIN_60: f64 = 0.866_025_404;
@@ -41,7 +41,49 @@ pub struct GridAxis {
     pub divisions: i32,
 }
 
+/// Screen measurements that limit a typed grid spacing, in Draw units at 1:1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridScreen {
+    pub pixel_height: i32,
+    pub height: i32,
+}
+
 impl GridAxis {
+    /// One of the ready-made grids in the Inch and cm menus, counting from 0 (`0x1b1e4`).
+    pub fn preset(unit: GridUnit, index: usize) -> Option<Self> {
+        let presets: &[(f64, i32)] = match unit {
+            GridUnit::Inch => &GRID_PRESETS_INCH,
+            GridUnit::Centimetre => &GRID_PRESETS_CM,
+        };
+        presets.get(index).map(|&(spacing, divisions)| Self {
+            unit,
+            spacing,
+            divisions,
+        })
+    }
+
+    /// A grid typed into the Spacing and Subdivisions boxes (`0x1b100`).
+    ///
+    /// The spacing is at most the height of the screen. Neither it nor a subdivision
+    /// may be less than a pixel high at the largest zoom. Both axes use these limits.
+    /// Pass 0 for anything that is not a number.
+    pub fn typed(unit: GridUnit, spacing: f64, divisions: i32, screen: GridScreen) -> Self {
+        let scale = f64::from(unit.draw_units());
+        let min = f64::from(screen.pixel_height) / (scale * f64::from(ZOOM_MAX));
+        let max = f64::from(screen.height) / scale;
+        let spacing = spacing.max(min).min(max);
+        let mut divisions = if divisions == 0 { 1 } else { divisions };
+        // This also catches negative numbers.
+        if spacing / f64::from(divisions) < min {
+            divisions = (spacing / min) as i32;
+        }
+        Self {
+            unit,
+            spacing,
+            divisions,
+        }
+    }
+
     fn resolve(self, auto_adjust: bool, zoom: f64) -> ResolvedAxis {
         let mut spacing = self.spacing * f64::from(self.unit.draw_units());
         let mut divisions = self.divisions.max(1);

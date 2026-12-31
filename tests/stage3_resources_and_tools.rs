@@ -4,7 +4,7 @@
 use kurbo::PathEl;
 use plingdraw::drawdefs::*;
 use plingdraw::drawfile::{DrawDocument, DrawObject};
-use plingdraw::grid::{Grid, GridAxis, GridKind, GridSettings, GridUnit, ResolvedAxis};
+use plingdraw::grid::{Grid, GridAxis, GridKind, GridScreen, GridSettings, GridUnit, ResolvedAxis};
 use plingdraw::shapes::{ellipse, rectangle};
 use std::path::Path;
 
@@ -213,4 +213,35 @@ fn stage3_ellipse_reproduces_the_sign_circle_exactly() {
             .any(|o| matches!(o, DrawObject::Path(obj) if obj.path == path)),
         "generated circle should equal the one stored in Sign,aff"
     );
+}
+
+/// 1920 by 1080 with two OS units to a pixel, as in the RPCEmu sessions.
+const SCREEN: GridScreen = GridScreen {
+    pixel_height: 512,
+    height: 1080 * 512,
+};
+
+/// The first four were typed into `!Draw`, and read from the options it saved.
+#[test]
+fn stage3_typed_grid_spacing_is_limited_by_the_screen() {
+    for (spacing, divisions, expected) in [
+        (100.0, 4, (12.0, 4)),      // The height of the screen
+        (0.0, 4, (1.0 / 720.0, 1)), // A pixel at 8:1
+        (1.0, 50, (1.0, 50)),
+        (0.02, 50, (0.02, 14)),
+        (1.0, 0, (1.0, 1)),
+        (1.0, -1, (1.0, 720)),
+    ] {
+        let axis = GridAxis::typed(GridUnit::Inch, spacing, divisions, SCREEN);
+        assert_eq!((axis.spacing, axis.divisions), expected);
+    }
+}
+
+#[test]
+fn stage3_grid_presets_are_chosen_by_menu_position() {
+    let tenths = GridAxis::preset(GridUnit::Inch, 3).unwrap();
+    assert_eq!((tenths.spacing, tenths.divisions), (1.0, 10));
+    let millimetres = GridAxis::preset(GridUnit::Centimetre, 1).unwrap();
+    assert_eq!((millimetres.spacing, millimetres.divisions), (1.0, 10));
+    assert_eq!(GridAxis::preset(GridUnit::Centimetre, 2), None);
 }
