@@ -1,7 +1,8 @@
-//! Rotating and stretching the selection, ported from `!Draw` 1.47.
+//! Moving, rotating and stretching the selection, ported from `!Draw` 1.47.
 //!
-//! The handle that was dragged only decides the angle or the scale. Each selected
-//! object then turns about its own centre, or stretches away from its own top left.
+//! A move shifts every selected object by the same amount. For the others, the
+//! handle that was dragged only decides the angle or the scale. Each selected object
+//! then turns about its own centre, or stretches away from its own top left.
 //! Contents of a group use the group's centre or corner.
 //!
 //! Coordinates are truncated exactly where `!Draw` truncates them.
@@ -161,6 +162,25 @@ impl Stretch {
     }
 }
 
+/// A drag of a selected object's body (`0x20c40`, `0x1ed48`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MoveDrag {
+    start: Coord,
+}
+
+impl MoveDrag {
+    /// Starts a drag. All pointer positions are snapped if the grid is locked, so an
+    /// object that is off the grid stays off it by the same amount.
+    pub fn new(pointer: Coord) -> Self {
+        Self { start: pointer }
+    }
+
+    /// How far the selection has moved, for [`translate`].
+    pub fn offset(&self, pointer: Coord) -> Coord {
+        (pointer.0 - self.start.0, pointer.1 - self.start.1)
+    }
+}
+
 /// A drag of an object's rotate handle (`0x20c68`, `0x1ed88`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RotateDrag {
@@ -223,6 +243,20 @@ impl StretchDrag {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the stretched objects would be too large")]
 pub struct TooLarge;
+
+/// Moves the selected objects (`0x271f0`).
+///
+/// Tagged objects can be selected, but `!Draw` does not move them.
+///
+/// `!Draw` recalculates bounding boxes afterwards. Shifting them gives the same
+/// result for boxes it calculated itself, and does not need the fonts.
+pub fn translate(objects: &mut [DrawObject], selection: &Selection, by: Coord) {
+    for &index in selection.objects() {
+        if let Some(object) = objects.get_mut(index) {
+            translate_object(object, by);
+        }
+    }
+}
 
 /// Rotates the selected objects, each about its own centre (`0x27988`).
 ///
@@ -358,6 +392,53 @@ fn sprite_size(sprite: &[u8]) -> Option<Vec2> {
         length(sprite.width, sprite.mode.dpi.0),
         length(sprite.height, sprite.mode.dpi.1),
     ))
+}
+
+/// Moves an object, using the functions in the table at `0x3ac60`.
+fn translate_object(object: &mut DrawObject, by: Coord) {
+    match object {
+        DrawObject::Text(text) => {
+            text.bbox = shift_box(text.bbox, by);
+            (text.baseline_x, text.baseline_y) = shift((text.baseline_x, text.baseline_y), by);
+        }
+        DrawObject::Path(path) => {
+            path.bbox = shift_box(path.bbox, by);
+            map_points(&mut path.path, |p| p + point(by).to_vec2());
+        }
+        DrawObject::Group(group) => {
+            group.bbox = shift_box(group.bbox, by);
+            for child in &mut group.children {
+                translate_object(child, by);
+            }
+        }
+        DrawObject::Raw {
+            object_type,
+            bbox,
+            payload,
+        } => {
+            // Where the object holds its position, apart from its bounding box.
+            let position = match *object_type {
+                SPRITE => None,
+                TEXT_AREA => return move_text_area(payload, bbox, by),
+                TRANSFORMED_TEXT if payload.len() >= field::TEXT_STRING => {
+                    Some(field::TEXT_BASELINE)
+                }
+                TRANSFORMED_SPRITE if payload.len() >= field::TRANSFORMED_SPRITE => {
+                    Some(field::MATRIX + 16)
+                }
+                JPEG if payload.len() >= field::JPEG_DATA => Some(field::JPEG_MATRIX + 16),
+                _ => return,
+            };
+            if let Some(at) = position {
+                let moved = shift(read_coord(payload, at), by);
+                write_coord(payload, at, moved);
+            }
+            if let Some(old) = *bbox {
+                set_bbox(payload, bbox, shift_box(old, by));
+            }
+        }
+        DrawObject::FontTable(_) | DrawObject::Options(_) => {}
+    }
 }
 
 /// Rotates about `centre`, or the object's own centre (`0x27354`).
@@ -534,18 +615,12 @@ fn stretch_sprite_box(bbox: DrawBBox, stretch: Stretch, origin: Coord) -> DrawBB
 
 /// Moves a text area and all its columns (`0x27060`).
 fn move_text_area(payload: &mut [u8], stored: &mut Option<DrawBBox>, by: Coord) {
-    let shift = |b: DrawBBox| DrawBBox {
-        x0: b.x0 + by.0,
-        y0: b.y0 + by.1,
-        x1: b.x1 + by.0,
-        y1: b.y1 + by.1,
-    };
     for column in columns(payload) {
-        let bbox = shift(read_box(payload, column));
+        let bbox = shift_box(read_box(payload, column), by);
         write_box(payload, column, bbox);
     }
     if let Some(bbox) = *stored {
-        set_bbox(payload, stored, shift(bbox));
+        set_bbox(payload, stored, shift_box(bbox, by));
     }
 }
 
@@ -780,6 +855,15 @@ fn centre(bbox: DrawBBox) -> Coord {
 
 fn size(bbox: DrawBBox) -> Vec2 {
     bbox.to_kurbo_rect().size().to_vec2()
+}
+
+fn shift((x, y): Coord, by: Coord) -> Coord {
+    (x + by.0, y + by.1)
+}
+
+fn shift_box(bbox: DrawBBox, by: Coord) -> DrawBBox {
+    let ((x0, y0), (x1, y1)) = (shift((bbox.x0, bbox.y0), by), shift((bbox.x1, bbox.y1), by));
+    DrawBBox { x0, y0, x1, y1 }
 }
 
 /// A box with its bottom left at `corner`.
