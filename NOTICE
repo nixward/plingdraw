@@ -19,6 +19,8 @@ copyright lines:
 The documents in docs, and some of the source code and tests, contain text of
 !Draw, such as its menus and messages.
 
+Files in tests/data with names that start with draw147_ were saved by !Draw.
+
 plingdraw is not made, endorsed or supported by RISC OS Open Ltd, Acorn
 Computers Ltd or the owners of RISC OS. Those names are used only to say where
 the program comes from and what it is compatible with.
