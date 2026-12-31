@@ -98,6 +98,20 @@ between `m/2` and `2m`:
 3. Still too dense: halve, rounding down, until 1.
 4. Still too dense: double the major spacing.
 
+### Menu (`0x1AFF0`)
+
+Implemented as `GridAxis::preset` and `GridAxis::typed`. **Verified** by typing spacings and
+subdivisions in inches in the live program; centimetres and the presets are from the code only.
+
+- Inch and cm set both axes. The `(y only)` entries set Y and leave X alone.
+- Each axis keeps a separate spacing and subdivisions for inches and for cm. Choosing Inch or cm itself
+  only changes the unit. Files store one spacing, so the other is lost on saving.
+- Spacing takes up to 5 characters, digits and points; Subdivision takes 2 digits (`0x1AB54`). Clicking
+  either applies both.
+- The spacing is limited to between one pixel at 8:1 and the height of the screen. If a subdivision would
+  be under a pixel at 8:1, there are as many as fit. No subdivisions, or 0, means 1.
+- The limits always use the height of a pixel and of the screen, for X as well as Y.
+
 ### Snapping (`0x17210`, when locked `0x173C4`)
 
 - **Rectangular:** `(v + step/2) / step * step` per axis, with division truncating toward zero.
@@ -390,6 +404,49 @@ Details:
 - **Fix:** `PathEdit::change_to_move` uses the curve's end. The same steps therefore give a different file
   from `!Draw` here. The session test checks that the saved file has the bug, then expects the end.
 
+## Select menu
+
+Implemented in `src/arrange.rs`, except where noted. **Verified** against a session in the live program,
+one file for each step: `tests/data/draw147_arrange_*.aff`, starting from `draw147_transform_0.aff`. Every
+object matches exactly. Text areas, JPEGs, transformed objects, isometric snapping and ungrouping several
+groups at once are from the code only.
+
+The handler at `0x191B4` serves both this menu and Transform.
+
+| Entry | Code | Effect |
+|---|---|---|
+| Select all | `0x209EC` | Not ported as a function |
+| Clear | `0x20E6C` | `Selection::clear` |
+| Duplicate | `0x21938` | Copies to the front, moved by the displacement at `0x17160`; the copies become selected |
+| Cut, Copy, Paste | `0x15FA8`, `0x2B398` | Not ported |
+| Delete | `0x21808` | |
+| Front, Back | `0x21918`, `0x21928` | Moves the selection, keeping its order |
+| Group | `0x21A6C` | New group at the front, in the same order, with 12 spaces for a name |
+| Ungroup | `0x21B88` | Puts the contents where the group was, and selects them. One level only |
+| Edit | `0x115BC`, `0x12514` | Path edit or the text dialog |
+| Snap to grid | `0x28DF0` | See below |
+| Justify | `0x211AC` | See below |
+| Interpolate, Grade | `0x23444` | Not ported |
+| Convert to path | `0x23B90` | Not ported |
+
+`0x18FA4` decides which entries are available, from what `0x18518` finds in the selection:
+
+- Group needs two or more objects. Ungroup and Justify need a group among them.
+- Edit needs exactly one object, a path or text.
+- Snap to grid needs the grid to be shown or locked.
+- Interpolate and Grade need one object that passes the check at `0x22AE4`.
+- Convert to path needs a group, or text that is not in the system font.
+
+Details:
+
+- **Back** stops after the font table, options and type 17 objects, which stay first in the file.
+- **Snap to grid** moves each object as a whole (`0x287F4`). The point put on the grid is the baseline of
+  text, the first point of a path, or the top left of the bounding box for the rest. The contents of a
+  group keep their places within it.
+- **Justify** moves the direct contents of each selected group to an edge or the middle of the group's box
+  as it was before. A group inside moves as a whole. The box is then recalculated. Middles are truncated
+  before they are subtracted. Clicking Justify itself, or `^J`, repeats the last choice.
+
 ## Move
 
 Implemented in `src/transform.rs`. **Verified** against two drags made in the live program, one free
@@ -505,7 +562,9 @@ box, and a check function. The function at `0xC880` uses it.
 | Address | Function |
 |---|---|
 | `0xF430`, `0xF64C` | Boxes shown during a rotate or stretch drag, one for each object |
-| `0x1AFF0` | Grid menu, including clamping of typed spacing |
+| `0x23444`, `0x22AE4` | Interpolate and Grade, and the check that a group suits them |
+| `0x23B90` | Convert to path |
+| `0x15FA8`, `0x2B398`, `0x2B34C` | Clipboard: copy, paste, and whether there is anything to paste |
 | `0x105B0`, `0xF0B0` | Users of a second copy of `pat1` at `0x3A7F4`, probably for overlays |
 
 ## Inferences
