@@ -5,7 +5,7 @@ use kurbo::PathEl;
 use plingdraw::drawdefs::*;
 use plingdraw::drawfile::{DrawDocument, DrawObject};
 use plingdraw::grid::{Grid, GridAxis, GridKind, GridSettings, GridUnit, ResolvedAxis};
-use plingdraw::shapes::ellipse;
+use plingdraw::shapes::{ellipse, rectangle};
 use std::path::Path;
 
 const DRAW_TUTOR_DIR: &str =
@@ -146,6 +146,28 @@ fn stage3_auto_adjust_changes_density_with_zoom() {
     // Degenerate spacing must not hang.
     let zero = settings(GridUnit::Inch, 0.0, 4, true);
     assert_eq!(resolved(zero, 8.0), (0.0, 4));
+}
+
+#[test]
+fn stage3_rectangle_goes_across_first_whichever_way_it_is_dragged() {
+    let p = |x: i32, y: i32| kurbo::Point::new(x.into(), y.into());
+    for (x, y) in [
+        (900, 500),
+        (900, -500),
+        (-900, 500),
+        (-900, -500),
+        (100, 200),
+    ] {
+        let expected = [
+            PathEl::MoveTo(p(100, 200)),
+            PathEl::LineTo(p(x, 200)),
+            PathEl::LineTo(p(x, y)),
+            PathEl::LineTo(p(100, y)),
+            PathEl::LineTo(p(100, 200)),
+            PathEl::ClosePath,
+        ];
+        assert_eq!(rectangle((100, 200), (x, y)).elements(), expected);
+    }
 }
 
 /// Coordinates of the circle in Acorn's `Sign,aff`: centre (12 cm, 14 cm),

@@ -9,6 +9,25 @@ const TEMPLATE_RADIUS: i32 = 541_440;
 #[allow(clippy::approx_constant)]
 const FRAC_1_SQRT_2: f64 = 0.707_106_781;
 
+/// Builds the path the Rectangle tool makes between two opposite corners (`0x1ebe8`).
+///
+/// It starts at `corner` and goes across before it goes up or down, so its direction
+/// depends on which way it was dragged. The last line comes back to the start before
+/// the path closes.
+pub fn rectangle(corner: (i32, i32), drag: (i32, i32)) -> BezPath {
+    let place = |x: i32, y: i32| Point::new(x.into(), y.into());
+    let start = place(corner.0, corner.1);
+
+    let mut path = BezPath::new();
+    path.move_to(start);
+    path.line_to(place(drag.0, corner.1));
+    path.line_to(place(drag.0, drag.1));
+    path.line_to(place(corner.0, drag.1));
+    path.line_to(start);
+    path.close_path();
+    path
+}
+
 /// Builds the path the Ellipse tool makes when dragged from `centre` to `drag`.
 ///
 /// Nodes sit at 45° to the axes, starting in the quadrant dragged towards, and
