@@ -410,7 +410,7 @@ The handler at `0x191B4` serves both this menu and Transform.
 | Select all | `0x209EC` | Not ported as a function |
 | Clear | `0x20E6C` | `Selection::clear` |
 | Duplicate | `0x21938` | Copies to the front, moved by the displacement at `0x17160`; the copies become selected |
-| Cut, Copy, Paste | `0x15FA8`, `0x2B398` | Not ported |
+| Cut, Copy, Paste | `0x15FA8`, `0x2B398` | See below; `src/clipboard.rs` |
 | Delete | `0x21808` | |
 | Front, Back | `0x21918`, `0x21928` | Moves the selection, keeping its order |
 | Group | `0x21A6C` | New group at the front, in the same order, with 12 spaces for a name |
@@ -470,6 +470,30 @@ a curve, and is then treated as a curve with both control points at its end (`0x
 - Rounding is wrong for negative numbers. A channel that decreases can end one too high.
 - The size of the result is worked out before the swap (`0x234AC`), which should go wrong when the dashes
   differ: see [fixes.md](fixes.md).
+
+### Cut, Copy and Paste
+
+Implemented in `src/clipboard.rs`. **Verified** against a session in the live program that used each command,
+with four drawings: `tests/data/draw147_clipboard_*.aff`. Every object matches exactly. Pasting from other
+programs and the locked grid are from the code only.
+
+- **Copy** makes a DrawFile in memory (`0x15E08`), at `0x3AE28` with its size after it: a header, a table of
+  only the fonts used, and the selected objects. It has no options. Nothing changes if nothing is selected.
+- **Cut** is Copy then Delete. `!Draw` does not check that the copy worked, so with no memory left the
+  objects would be lost. The port's copy cannot fail.
+- **Paste** puts the new objects at the front and selects them. Their bottom left goes at:
+  1. the bottom left of the selection, which they replace;
+  2. the pointer if nothing is selected, snapped if the grid is locked. For the menu this is where the menu
+     was opened;
+  3. where they were copied from, if the drawing is otherwise empty (`0x168D4` is skipped).
+- Pasting abandons a path being entered, but the tool does not change. The new objects are selected even
+  if the tool is not Select, and Cut works on them.
+- Fonts are matched by name, ignoring case (`0x19C6C`). `!Draw` numbers fonts across all its drawings, so its
+  numbers can differ from the port's, which numbers them in each drawing.
+- From other programs it takes DrawFiles, sprites, JPEGs and text (`0x2B22C`). The options of a DrawFile are
+  used if the drawing is empty. The port only takes DrawFiles, and ignores their options.
+
+The port does not use the desktop's clipboard yet. That belongs with the GUI in Stage 4.
 
 ### Convert to path
 
@@ -607,7 +631,7 @@ box, and a check function. The function at `0xC880` uses it.
 | Address | Function |
 |---|---|
 | `0xF430`, `0xF64C` | Boxes shown during a rotate or stretch drag, one for each object |
-| `0x15FA8`, `0x2B398`, `0x2B34C` | Clipboard: copy, paste, and whether there is anything to paste |
+| `0x2B1A8`, `0x2B22C`, `0x2B34C` | Clipboard messages: claim it, ask its owner what it holds, and whether Paste is available |
 | `0x105B0`, `0xF0B0` | Users of a second copy of `pat1` at `0x3A7F4`, probably for overlays |
 
 ## Inferences

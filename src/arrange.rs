@@ -165,7 +165,7 @@ fn middle(low: i32, high: i32) -> i32 {
 }
 
 /// Takes the selected objects out of the drawing, leaving nothing selected.
-fn take(doc: &mut Vec<DrawObject>, selection: &mut Selection) -> Vec<DrawObject> {
+pub(crate) fn take(doc: &mut Vec<DrawObject>, selection: &mut Selection) -> Vec<DrawObject> {
     let selected = std::mem::take(selection);
     let (mut taken, mut kept) = (Vec::new(), Vec::new());
     for (index, object) in std::mem::take(doc).into_iter().enumerate() {
@@ -180,7 +180,7 @@ fn take(doc: &mut Vec<DrawObject>, selection: &mut Selection) -> Vec<DrawObject>
 }
 
 /// Inserts objects and selects only them.
-fn insert_selected(
+pub(crate) fn insert_selected(
     doc: &mut Vec<DrawObject>,
     selection: &mut Selection,
     at: usize,
