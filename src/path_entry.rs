@@ -243,10 +243,17 @@ fn fit_thirds(elements: &mut [Element], index: usize) {
         return;
     };
     if let Element::Curve(c1, c2, to) = &mut elements[index] {
-        let third = ((to.0 - from.0) / 3, (to.1 - from.1) / 3);
-        *c1 = (from.0 + third.0, from.1 + third.1);
-        *c2 = (to.0 - third.0, to.1 - third.1);
+        (*c1, *c2) = thirds(from, *to);
     }
+}
+
+/// The control points that make a curve straight.
+pub(crate) fn thirds(from: Coord, to: Coord) -> (Coord, Coord) {
+    let third = ((to.0 - from.0) / 3, (to.1 - from.1) / 3);
+    (
+        (from.0 + third.0, from.1 + third.1),
+        (to.0 - third.0, to.1 - third.1),
+    )
 }
 
 /// Smooths the node where segment `mid` meets segment `next` (`0x13d24`).

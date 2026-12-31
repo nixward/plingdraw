@@ -35,7 +35,7 @@ impl PathPoint {
         Self { element, kind }
     }
 
-    fn get(self, path: &BezPath) -> Option<Point> {
+    pub(crate) fn get(self, path: &BezPath) -> Option<Point> {
         match (*path.elements().get(self.element)?, self.kind) {
             (PathEl::MoveTo(p) | PathEl::LineTo(p), PointKind::End) => Some(p),
             (PathEl::CurveTo(c1, c2, p), kind) => Some(match kind {
@@ -76,8 +76,8 @@ pub fn point_at(path: &BezPath, at: Coord, scale: HitScale) -> Option<PathPoint>
 /// A path being edited, and the point last picked in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathEdit {
-    object: usize,
-    picked: Option<PathPoint>,
+    pub(crate) object: usize,
+    pub(crate) picked: Option<PathPoint>,
     from_select: bool,
 }
 
@@ -158,8 +158,13 @@ impl PathEdit {
         scale: HitScale,
         paired: bool,
     ) -> Option<PointDrag> {
-        let point = self.point_at(doc, at, scale)?;
-        self.picked = Some(point);
+        self.picked = Some(self.point_at(doc, at, scale)?);
+        self.grab(doc, paired)
+    }
+
+    /// Finds what moves with the picked point (`0x11138`).
+    pub(crate) fn grab(&self, doc: &[DrawObject], paired: bool) -> Option<PointDrag> {
+        let point = self.picked?;
         let path = &path_in(doc, self.object)?.path;
         Some(PointDrag {
             object: self.object,
@@ -267,7 +272,7 @@ impl PointDrag {
     }
 }
 
-/// Points that move because another one is being dragged (`0x11138`).
+/// Points that move because another one is being dragged.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Linked {
     Nothing,
@@ -292,7 +297,7 @@ enum Linked {
 impl Linked {
     fn neighbours(path: &BezPath, element: usize) -> Self {
         let start = matches!(path.elements().get(element + 1), Some(PathEl::ClosePath))
-            .then(|| PathPoint::new(subpath_start(path, element), PointKind::End));
+            .then(|| PathPoint::new(subpath_start(path.elements(), element), PointKind::End));
         let own = PathPoint::new(element, PointKind::Control2);
         let next = PathPoint::new(following(path, element), PointKind::Control1);
         Self::Neighbours {
@@ -331,8 +336,8 @@ impl Linked {
 }
 
 /// The move that starts the subpath containing `element`.
-fn subpath_start(path: &BezPath, element: usize) -> usize {
-    path.elements()[..=element]
+pub(crate) fn subpath_start(elements: &[PathEl], element: usize) -> usize {
+    elements[..=element]
         .iter()
         .rposition(|e| matches!(e, PathEl::MoveTo(_)))
         .unwrap_or(0)
@@ -341,7 +346,7 @@ fn subpath_start(path: &BezPath, element: usize) -> usize {
 /// The segment after `element`, going round to the first if the subpath closes here.
 fn following(path: &BezPath, element: usize) -> usize {
     match path.elements().get(element + 1) {
-        Some(PathEl::ClosePath) => subpath_start(path, element) + 1,
+        Some(PathEl::ClosePath) => subpath_start(path.elements(), element) + 1,
         _ => element + 1,
     }
 }
@@ -363,7 +368,7 @@ fn preceding(path: &BezPath, element: usize) -> usize {
     before + segments
 }
 
-fn path_in(doc: &[DrawObject], object: usize) -> Option<&PathObject> {
+pub(crate) fn path_in(doc: &[DrawObject], object: usize) -> Option<&PathObject> {
     match doc.get(object)? {
         DrawObject::Path(path) => Some(path),
         _ => None,
@@ -383,10 +388,10 @@ fn pointer_box((x, y): Coord, scale: HitScale) -> DrawBBox {
     }
 }
 
-fn point((x, y): Coord) -> Point {
+pub(crate) fn point((x, y): Coord) -> Point {
     Point::new(x.into(), y.into())
 }
 
-fn truncate(p: Point) -> Coord {
+pub(crate) fn truncate(p: Point) -> Coord {
     (p.x as i32, p.y as i32)
 }
