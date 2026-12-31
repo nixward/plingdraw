@@ -6,5 +6,6 @@ pub mod drawfile;
 pub mod grid;
 pub mod path_entry;
 pub mod render;
+pub mod selection;
 pub mod shapes;
 pub mod sprite;
