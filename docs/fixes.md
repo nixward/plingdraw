@@ -64,6 +64,19 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 - **Port:** `?` only matches a character. `matches` in `src/messages.rs`.
 - **Test:** `stage3_messages_lookup_follows_draw`.
 
+### Empty scale box in the Transform menu
+
+- **`!Draw`:** an empty X scale, Y scale, Line scale or Magnify box counts as 0, so pressing Return flattens
+  the selection, with no error.
+- **Cause:** when `sscanf` finds no number, `0x191B4` uses 0. That is harmless for Rotate, but the scale that
+  changes nothing is 1.
+- **Known from:** the live program for X scale, in `tests/data/draw147_transform_menu_6.aff`. The code only for
+  the others, and for a box with just `-` or `.`.
+- **Port:** a box with no number does nothing. Typing 0 still flattens the selection.
+  `TransformEntry::typed` in `src/transform.rs`.
+- **Tests:** `stage3_an_empty_scale_does_not_flatten_the_selection`,
+  `stage3_transform_boxes_need_a_number`.
+
 ## Not covered here
 
 Some differences are limits of the port, not decisions: bounding boxes ignore dashes and triangle caps, and

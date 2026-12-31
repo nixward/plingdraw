@@ -659,7 +659,7 @@ height, and boxes keeping their numbers are from the code only.
 - Each box takes 5 characters (`0x1A680`), and keeps its number for next time. Clicking the entry itself
   uses that number.
 - An angle of 0 or a scale of 1 does nothing. Anything that is not a number is 0, so an empty scale box
-  flattens the selection.
+  flattens the selection. The port does nothing instead: see [fixes.md](fixes.md).
 - A negative scale mirrors, and first converts text and sprites as a mirroring drag does.
 - Magnify scales the shape before the line widths (`0x27EF0`). The order matters, because the origin is a
   corner of the box, which includes the width of the line.

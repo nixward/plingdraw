@@ -112,10 +112,36 @@ fn stage3_typed_negative_magnify_matches_draw() {
     );
 }
 
-/// The box was left empty, which `!Draw` takes as 0.
+/// `!Draw` was given an empty box for this file, and used 0. The port does that only if 0
+/// is typed: see `docs/fixes.md`.
 #[test]
-fn stage3_an_empty_scale_flattens_the_selection_like_draw() {
-    assert_eq!(differences(6, TransformEntry::ScaleX(0.0)), []);
+fn stage3_an_empty_scale_does_not_flatten_the_selection() {
+    assert_eq!(TransformEntry::typed(TransformEntry::ScaleX, ""), None);
+    let zero = TransformEntry::typed(TransformEntry::ScaleX, "0").unwrap();
+    assert_eq!(differences(6, zero), []);
+}
+
+#[test]
+fn stage3_transform_boxes_need_a_number() {
+    let typed = |text| TransformEntry::typed(TransformEntry::Magnify, text);
+    for text in ["", " ", "-", ".", "-.", "--1"] {
+        assert_eq!(typed(text), None, "{text:?}");
+    }
+    for (text, number) in [
+        ("1.5", 1.5),
+        ("-.8", -0.8),
+        ("2.", 2.0),
+        ("0", 0.0),
+        // The rest is ignored.
+        ("1.2.3", 1.2),
+        ("3-4", 3.0),
+    ] {
+        assert_eq!(
+            typed(text),
+            Some(TransformEntry::Magnify(number)),
+            "{text:?}"
+        );
+    }
 }
 
 /// `!Draw` refused to magnify by 9999, and gave 13.19 as the maximum.

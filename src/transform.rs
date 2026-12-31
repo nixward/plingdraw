@@ -277,8 +277,7 @@ pub struct TooLarge {
 
 /// A number typed into the Transform menu (`0x191b4`).
 ///
-/// Pass 0 for anything that is not a number, as `!Draw` does. For a scale, that flattens
-/// the selected objects: see `docs/quirks.md`.
+/// Use [`TransformEntry::typed`] to read one. A scale of 0 flattens the selected objects.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TransformEntry {
     /// Degrees anticlockwise.
@@ -289,6 +288,28 @@ pub enum TransformEntry {
     ScaleLines(f64),
     /// Scales in both directions, and line widths.
     Magnify(f64),
+}
+
+impl TransformEntry {
+    /// Reads a number typed into the box for `entry`, such as `TransformEntry::ScaleX`.
+    ///
+    /// Returns `None` if there is no number, and then nothing should change. `!Draw` uses 0,
+    /// which flattens the selection if it is a scale: see `docs/fixes.md`.
+    ///
+    /// As in `!Draw`, anything after the number is ignored.
+    pub fn typed(entry: fn(f64) -> Self, text: &str) -> Option<Self> {
+        let text = text.trim_start();
+        let unsigned = text.strip_prefix('-').unwrap_or(text);
+        let mut points = 0;
+        let len = unsigned
+            .find(|c: char| {
+                points += usize::from(c == '.');
+                !(c.is_ascii_digit() || c == '.' && points == 1)
+            })
+            .unwrap_or(unsigned.len());
+        let sign = text.len() - unsigned.len();
+        text[..sign + len].parse().ok().map(entry)
+    }
 }
 
 /// Applies an entry in the Transform menu to the selected objects.
