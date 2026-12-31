@@ -195,15 +195,16 @@ impl Grid {
 
     /// Offset used when `!Draw` displaces something by one step (`0x17160`).
     ///
+    /// It is to the right and down, so Y is negative.
     /// With grid lock off it is a fixed half centimetre, whatever the grid.
     pub fn nudge(&self, locked: bool) -> (i32, i32) {
         match (locked, self.kind) {
-            (false, GridKind::Rectangular) => (9072, 9072),
-            (false, GridKind::Isometric) => (7856, 4536),
-            (true, GridKind::Rectangular) => (self.x.step(), self.y.step()),
+            (false, GridKind::Rectangular) => (9072, -9072),
+            (false, GridKind::Isometric) => (7856, -4536),
+            (true, GridKind::Rectangular) => (self.x.step(), -self.y.step()),
             (true, GridKind::Isometric) => {
                 let step = self.y.step();
-                ((f64::from(step) * SIN_60) as i32, step / 2)
+                ((f64::from(step) * SIN_60) as i32, -(step / 2))
             }
         }
     }

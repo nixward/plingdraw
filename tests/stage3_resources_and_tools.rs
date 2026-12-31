@@ -110,11 +110,11 @@ fn stage3_zero_step_grids_leave_points_alone() {
 #[test]
 fn stage3_nudge_depends_on_grid_lock() {
     let rect = grid(GridKind::Rectangular, 1000.0, 2);
-    assert_eq!(rect.nudge(false), (9072, 9072));
-    assert_eq!(rect.nudge(true), (500, 500));
+    assert_eq!(rect.nudge(false), (9072, -9072));
+    assert_eq!(rect.nudge(true), (500, -500));
     let iso = grid(GridKind::Isometric, 1000.0, 1);
-    assert_eq!(iso.nudge(false), (7856, 4536));
-    assert_eq!(iso.nudge(true), (866, 500));
+    assert_eq!(iso.nudge(false), (7856, -4536));
+    assert_eq!(iso.nudge(true), (866, -500));
 }
 
 #[test]
