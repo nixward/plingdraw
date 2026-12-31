@@ -1,0 +1,219 @@
+//! Grid spacing, auto-adjust and snapping, ported from `!Draw` 1.47.
+//!
+//! The integer truncation is deliberate: it decides which point a click lands on.
+
+use crate::drawdefs::{UNITS_PER_CM, UNITS_PER_INCH, ZOOM_MAX};
+
+/// sin 60° to the precision `!Draw` stores (`0x171fc`).
+const SIN_60: f64 = 0.866_025_404;
+
+/// Smallest spacing auto-adjust works with, in Draw units (`0x175a0`).
+const MIN_SPACING: f64 = 0.01;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GridUnit {
+    Inch,
+    Centimetre,
+}
+
+impl GridUnit {
+    pub const fn draw_units(self) -> i32 {
+        match self {
+            Self::Inch => UNITS_PER_INCH,
+            Self::Centimetre => UNITS_PER_CM,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GridKind {
+    Rectangular,
+    Isometric,
+}
+
+/// User-visible grid settings for one axis; `!Draw` keeps X and Y separately.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GridAxis {
+    pub unit: GridUnit,
+    /// Major spacing in `unit`s.
+    pub spacing: f64,
+    /// Subdivisions per major interval.
+    pub divisions: i32,
+}
+
+impl GridAxis {
+    fn resolve(self, auto_adjust: bool, zoom: f64) -> ResolvedAxis {
+        let mut spacing = self.spacing * f64::from(self.unit.draw_units());
+        let mut divisions = self.divisions.max(1);
+        // The original would not terminate on a zero or negative spacing.
+        if !auto_adjust || spacing.is_nan() || spacing < MIN_SPACING {
+            return ResolvedAxis { spacing, divisions };
+        }
+
+        let limit = f64::from(ZOOM_MAX);
+        let zoom = zoom.clamp(1.0 / limit, limit);
+        let minor = spacing / f64::from(divisions);
+        let (finest, coarsest) = (minor / 2.0, minor * 2.0);
+        let zoomed = zoom * spacing;
+        let on_screen = |d: i32| zoomed / f64::from(d);
+
+        while on_screen(divisions) > coarsest {
+            divisions *= 2;
+        }
+
+        // Too dense: drop subdivisions by 2 where they divide evenly, else by 5.
+        while divisions > 1 && on_screen(divisions) < finest {
+            if divisions % 2 == 0 {
+                divisions /= 2;
+            } else if divisions % 5 == 0 {
+                divisions /= 5;
+            } else {
+                break;
+            }
+        }
+        while divisions > 1 && on_screen(divisions) < finest {
+            divisions /= 2;
+        }
+
+        // Still too dense with no subdivisions left: widen the major spacing.
+        if on_screen(divisions) < finest {
+            divisions = 1;
+            while zoom * spacing < finest {
+                spacing *= 2.0;
+            }
+        }
+        ResolvedAxis { spacing, divisions }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GridSettings {
+    pub kind: GridKind,
+    pub x: GridAxis,
+    pub y: GridAxis,
+    pub auto_adjust: bool,
+}
+
+impl Default for GridSettings {
+    /// `!Draw`'s built-in startup grid: 1 cm with 2 subdivisions (`0x39d60`).
+    fn default() -> Self {
+        let axis = GridAxis {
+            unit: GridUnit::Centimetre,
+            spacing: 1.0,
+            divisions: 2,
+        };
+        Self {
+            kind: GridKind::Rectangular,
+            x: axis,
+            y: axis,
+            auto_adjust: false,
+        }
+    }
+}
+
+impl GridSettings {
+    /// Works out the grid actually drawn and snapped to at `zoom` (`0x173d4`).
+    pub fn resolve(&self, zoom: f64) -> Grid {
+        Grid {
+            kind: self.kind,
+            x: self.x.resolve(self.auto_adjust, zoom),
+            y: self.y.resolve(self.auto_adjust, zoom),
+        }
+    }
+}
+
+/// One axis of a resolved grid, in Draw units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ResolvedAxis {
+    pub spacing: f64,
+    pub divisions: i32,
+}
+
+impl ResolvedAxis {
+    /// Distance between neighbouring grid points, truncated to whole Draw units.
+    pub fn step(self) -> i32 {
+        (self.spacing / f64::from(self.divisions)) as i32
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grid {
+    pub kind: GridKind,
+    pub x: ResolvedAxis,
+    pub y: ResolvedAxis,
+}
+
+impl Grid {
+    /// Moves a point to its grid point (`0x17210`).
+    pub fn snap(&self, x: i32, y: i32) -> (i32, i32) {
+        match self.kind {
+            GridKind::Rectangular => (
+                snap_rectangular(x, self.x.step()),
+                snap_rectangular(y, self.y.step()),
+            ),
+            GridKind::Isometric => self.snap_isometric(x, y),
+        }
+    }
+
+    /// Compares one lattice point in each of the two columns around `x`.
+    ///
+    /// Columns are `sin 60° * step` apart and alternate columns are offset by
+    /// half a step. Only the Y axis settings matter for an isometric grid.
+    fn snap_isometric(&self, x: i32, y: i32) -> (i32, i32) {
+        let step = self.y.step();
+        let column = (f64::from(step) * SIN_60) as i32;
+        let row = (step + 1) / 2;
+
+        let (column_index, left, right) = if column == 0 {
+            (x, x, x)
+        } else {
+            let index = x / column;
+            (index, index * column, index * column + column)
+        };
+        let (left_y, right_y) = if row == 0 {
+            (y, y)
+        } else {
+            let index = y / row;
+            let base = index * row;
+            if (index ^ column_index) & 1 == 0 {
+                (base, base + row)
+            } else {
+                (base + row, base)
+            }
+        };
+
+        let distance = |px: i32, py: i32| {
+            let (dx, dy) = (f64::from(px) - f64::from(x), f64::from(py) - f64::from(y));
+            dx * dx + dy * dy
+        };
+        if distance(left, left_y) < distance(right, right_y) {
+            (left, left_y)
+        } else {
+            (right, right_y)
+        }
+    }
+
+    /// Offset used when `!Draw` displaces something by one step (`0x17160`).
+    ///
+    /// With grid lock off it is a fixed half centimetre, whatever the grid.
+    pub fn nudge(&self, locked: bool) -> (i32, i32) {
+        match (locked, self.kind) {
+            (false, GridKind::Rectangular) => (9072, 9072),
+            (false, GridKind::Isometric) => (7856, 4536),
+            (true, GridKind::Rectangular) => (self.x.step(), self.y.step()),
+            (true, GridKind::Isometric) => {
+                let step = self.y.step();
+                ((f64::from(step) * SIN_60) as i32, step / 2)
+            }
+        }
+    }
+}
+
+/// Division truncates toward zero, so halfway behaviour differs below zero.
+fn snap_rectangular(value: i32, step: i32) -> i32 {
+    if step == 0 {
+        value
+    } else {
+        (value + (step >> 1)) / step * step
+    }
+}
