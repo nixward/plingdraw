@@ -1,5 +1,4 @@
 /target
 /.mcp.json
 /.claude/settings.local.json
-/artifacts/*.bin
-/artifacts/*.png
+/artifacts/
