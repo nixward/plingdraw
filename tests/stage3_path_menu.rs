@@ -23,6 +23,7 @@ const SCALE: HitScale = HitScale {
 
 /// The paths follow the options and type 17 objects.
 const FIRST: usize = 2;
+const CURVE_TO_MOVE: usize = 5;
 const ADD_TO_CURVE: usize = 9;
 
 use MenuEntry::*;
@@ -144,7 +145,19 @@ fn lines(points: &[(f64, f64)], closed: bool) -> BezPath {
 #[test]
 fn stage3_path_menu_session_matches_draw() {
     let mut doc = load(BEFORE);
-    let expected = load(AFTER);
+    let mut expected = load(AFTER);
+
+    // The one deliberate difference: `!Draw` puts the move at the curve's first control
+    // point, and the port at its end.
+    let PathEl::CurveTo(control, _, end) = elements(&doc[FIRST + CURVE_TO_MOVE])[2] else {
+        panic!("not a curve");
+    };
+    let DrawObject::Path(theirs) = &mut expected[FIRST + CURVE_TO_MOVE] else {
+        panic!("not a path");
+    };
+    let moved = &mut theirs.path.elements_mut()[2];
+    assert_eq!(*moved, PathEl::MoveTo(control));
+    *moved = PathEl::MoveTo(end);
 
     for (case, &(element, entry, _)) in CASES.iter().enumerate() {
         let mut edit = pick(&mut doc, FIRST + case, element, End);
@@ -188,6 +201,22 @@ fn stage3_path_menu_session_matches_draw() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn stage3_splitting_at_a_curve_leaves_the_other_segments_in_place() {
+    let mut path = lines(&[(0.0, 0.0), (20_000.0, 0.0)], false);
+    path.curve_to((20_000.0, 30_000.0), (60_000.0, 30_000.0), (60_000.0, 0.0));
+    path.line_to((90_000.0, 0.0));
+    let mut doc = single(path);
+    let mut edit = pick(&mut doc, 0, 2, End);
+    edit.change_to_move(&mut doc);
+
+    let mut expected = lines(&[(0.0, 0.0), (20_000.0, 0.0)], false);
+    expected.move_to((60_000.0, 0.0));
+    expected.line_to((90_000.0, 0.0));
+    assert_eq!(elements(&doc[0]), expected.elements());
+    assert_eq!(edit.coordinate(&doc), Some((60_000, 0)));
 }
 
 #[test]

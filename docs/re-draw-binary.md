@@ -268,7 +268,7 @@ View field `+0x18` is 16. The state is a 64 byte block at `+0x1C0`:
 
 Implemented in `src/path_menu.rs`. **Verified** by choosing every entry in the live program, on 25
 paths: `tests/data/draw147_path_menu_before.aff` and `_after.aff`. Every point matches exactly, except
-that dividing a curve can differ by one unit. The greyed out entries match too. The limits on coordinates,
+that dividing a curve can differ by one unit, and for the bug fixed below. The greyed out entries match too. The limits on coordinates,
 centimetres, and snapping to an isometric grid are from the code only.
 
 | Entry | Code | Effect |
@@ -294,8 +294,6 @@ Details:
 
 - **Change to move on a closed subpath** makes two closed subpaths, both from the original start. A curve
   becomes a line.
-- **Change to move on a curve in an open subpath** starts the second half at the curve's *first control
-  point*, not its end: the code deletes the wrong 16 bytes. The port does the same.
 - **Deleting the last segment of a closed subpath** moves the start to where that segment began. A subpath
   with one segment is removed, and a path with nothing left is deleted, which leaves path edit with nothing
   selected.
@@ -306,6 +304,17 @@ Details:
   those not between -2,155,236 and 4,310,472 are ignored.
 - `!Draw` does not update its record of what was picked after most changes, so it can go on to use a
   stale one. The port picks the end of the segment at the same place instead.
+
+#### Bug in `!Draw`, fixed in the port: Change to move on a curve
+
+- **Symptom:** in an open subpath, the second half starts at the curve's *first control point* instead of
+  its end, so the next segment changes shape. Lines and closed subpaths are not affected.
+- **Cause:** `0x13950` changes the curve's tag to a move, then `0x1395C` deletes the 16 bytes at `+12`.
+  Those are the second control point and the end, which leaves the first control point at `+4` as the
+  move's position. Change to line (`0x13840`) makes the same deletion, but copies the end to `+4` first.
+- **Seen live:** path 6 of `draw147_path_menu_after.aff`.
+- **Fix:** `PathEdit::change_to_move` uses the curve's end. The same steps therefore give a different file
+  from `!Draw` here. The session test checks that the saved file has the bug, then expects the end.
 
 ## Move
 
