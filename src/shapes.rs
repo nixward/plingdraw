@@ -5,7 +5,8 @@ use kurbo::{BezPath, Point};
 
 /// Radius of the circle `!Draw` builds at startup and scales for each ellipse (`0xa5a4`).
 const TEMPLATE_RADIUS: i32 = 541_440;
-/// 1/√2 to the precision `!Draw` stores (`0x2a2b8`).
+/// 1/√2 to the precision `!Draw` stores (`0x2a2b8`), so not the more exact std constant.
+#[allow(clippy::approx_constant)]
 const FRAC_1_SQRT_2: f64 = 0.707_106_781;
 
 /// Builds the path the Ellipse tool makes when dragged from `centre` to `drag`.
