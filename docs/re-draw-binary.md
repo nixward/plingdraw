@@ -202,6 +202,31 @@ capacity, then object offsets in ascending order.
   without Shift. The rest, including Shift, handle sizes and widening, is from the code only.
 - **Not ported:** double-clicking a text area with several columns selects a column (`0x26C1C`).
 
+## Move
+
+Implemented in `src/transform.rs`. **Verified** against two drags made in the live program, one free
+and one with the grid locked: `tests/data/draw147_move_1.aff` to `_3.aff`. Every object matches
+exactly, bounding boxes included. Text areas, JPEGs, tagged objects and dropping on another window
+are from the code only.
+
+| Event | Code | Effect |
+|---|---|---|
+| Start | `0x20C40` | State 13; clear the offset at `0x3A248` |
+| Pointer moves | `0x1ED48` | Add the pointer's movement to the offset |
+| Release | `0x1F01C` | Apply the offset with `0x27248`, which also records it for undo |
+| Cancel | `0x8518` | Drop the state; the objects have not changed yet |
+
+- With the grid locked, the start and all later positions are snapped, so the offset is a whole number
+  of grid steps. Objects off the grid stay off it by the same amount.
+- While dragging, each selected object is shown as its bounding box (`0xF37C`).
+- The window does not scroll during a move, unlike other drags in select mode (`0x88F0`).
+- Releasing over another drawing's window copies the selection there instead (`0x2C498`). Not ported.
+- The table at `0x3AC60` has a function for each object type. All of them add the offset to the bounding
+  box and to every position in the object. There is no size limit.
+- The dispatcher at `0x202B8` ignores tagged objects, so they can be selected but not moved.
+- `0x1E478` recalculates the bounding boxes afterwards. The port shifts them instead, which was the
+  same for every object tried. It would differ for a file whose boxes were wrong to begin with.
+
 ## Rotate and stretch
 
 Implemented in `src/transform.rs`. **Verified** against five drags made in the live program, with
