@@ -141,3 +141,31 @@ fn stage3_blend_limits_the_number_of_gradations() {
         assert_eq!(group(doc.last().unwrap()).children.len(), made);
     }
 }
+
+/// `!Draw` would write the wrong sizes here: see `docs/fixes.md`.
+#[test]
+fn stage3_grade_swaps_paths_with_different_dashes() {
+    let mut doc = before();
+    let dash = DashPattern {
+        offset: 0,
+        elements: vec![2000, 1000],
+    };
+    // The second path surrounds the first, so they are swapped.
+    let DrawObject::Path(larger) = &mut group_mut(&mut doc[2]).children[1] else {
+        panic!("not a path");
+    };
+    larger.style.dash = Some(dash.clone());
+    blend(&mut doc, &mut select([2]), Blend::Grade, 7);
+
+    let children = &group(doc.last().unwrap()).children;
+    assert!(
+        children
+            .iter()
+            .all(|child| path(child).style.dash.as_ref() == Some(&dash))
+    );
+    let mut document =
+        DrawDocument::parse(include_bytes!("data/draw147_blend_before.aff")).unwrap();
+    document.objects = doc;
+    let reloaded = DrawDocument::parse(&document.to_bytes()).unwrap();
+    assert_eq!(reloaded, document);
+}

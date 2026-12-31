@@ -15,6 +15,9 @@
    - **Undo / Redo History:** `undo` crate (`Record` / `Edit` command history; do not invent custom undo stacks).
    - **Native File Dialogs & Image Codecs:** `rfd` (`xdg-portal` feature on Xubuntu so no GTK `-dev` C headers are required) and `png` / `image`.
    - **What WE own and write:** RISC OS DrawFile (`,aff`) & Sprite/Template/Messages parsers and serializers, `!Draw` coordinate/unit fidelity (1 Draw unit = 1/640 pt = 1/46080 inch), `!Draw` editing tool state machines, and the `egui` desktop UX.
+3. **Copy `!Draw`'s behaviour, and record every exception in [`docs/fixes.md`](docs/fixes.md).**
+   - Read it before porting or changing behaviour, and before treating a mismatch with a reference file as a bug. It lists the `!Draw` mistakes the port fixes, the ones it keeps on purpose, and the rules for choosing.
+   - When you find a mistake in `!Draw`, add it there in the same commit as the code, whether you fix it or keep it.
 
 ---
 

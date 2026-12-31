@@ -4,8 +4,9 @@ Copyright 2026-2027 Nick Ward
 Licensed under the Apache License, Version 2.0. See the LICENSE file.
 
 This program is a port to Rust and Linux of !Draw, the drawing program of
-RISC OS. It has been changed: it is written in another language, for another
-desktop.
+RISC OS. Much of it was worked out from the compiled program of !Draw 1.47, and
+it has been changed: it is written in another language, for another desktop, and
+some behaviour is different on purpose (see docs/fixes.md in the source code).
 
 !Draw is published by RISC OS Open Ltd under the Apache License, Version 2.0, at
 https://gitlab.riscosopen.org/RiscOS/Sources/Apps/Draw. Its source code has these

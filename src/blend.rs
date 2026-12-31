@@ -39,6 +39,8 @@ pub fn blend(doc: &mut Vec<DrawObject>, selection: &mut Selection, kind: Blend, 
         return;
     };
     // Graded shapes hide the ones behind them, so the larger goes at the back (`0x2339c`).
+    // `!Draw` sizes the result before this, which is wrong if the dashes differ: see
+    // `docs/fixes.md`.
     if kind == Blend::Grade && encloses(to, from) {
         std::mem::swap(&mut from, &mut to);
     }

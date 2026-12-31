@@ -94,7 +94,7 @@ impl PathEdit {
     /// Splitting a closed subpath makes two closed ones, both from the same start.
     /// Splitting an open one starts the second half at the end of the segment.
     ///
-    /// This differs from `!Draw` on purpose. For a curve in an open subpath, it starts
+    /// This differs from `!Draw` on purpose (see `docs/fixes.md`). For a curve in an open subpath, it starts
     /// the second half at the curve's first control point, which moves the next segment.
     pub fn change_to_move(&mut self, doc: &mut [DrawObject]) {
         self.edit(doc, MenuEntry::ChangeToMove, |elements, index| {
