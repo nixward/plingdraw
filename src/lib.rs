@@ -6,3 +6,4 @@ pub mod drawfile;
 pub mod grid;
 pub mod render;
 pub mod shapes;
+pub mod sprite;

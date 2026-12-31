@@ -787,7 +787,7 @@ fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
 /// Maps each byte to the code point of the same value, so any string round-trips.
 ///
 /// RISC OS puts extra glyphs in 0x80..=0x9F, which come through as C1 controls.
-fn decode_latin1(bytes: &[u8]) -> String {
+pub(crate) fn decode_latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| char::from(b)).collect()
 }
 
@@ -802,7 +802,7 @@ fn pad_to_4(out: &mut Vec<u8>) {
     }
 }
 
-fn read_u32(bytes: &[u8], offset: usize) -> u32 {
+pub(crate) fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
 
