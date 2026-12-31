@@ -19,6 +19,10 @@ copyright lines:
 The documents in docs, and some of the source code and tests, contain text of
 !Draw, such as its menus and messages.
 
+src/messages.rs contains phrases from the Help application of RISC OS, which is
+published under the same licence, at
+https://gitlab.riscosopen.org/RiscOS/Sources/Apps/Help.
+
 Files in tests/data with names that start with draw147_ were saved by !Draw.
 
 plingdraw is not made, endorsed or supported by RISC OS Open Ltd, Acorn
