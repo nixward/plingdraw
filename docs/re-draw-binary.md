@@ -122,6 +122,93 @@ Implemented in `src/shapes.rs`.
 - **Verified:** centre (12 cm, 14 cm) dragged by (+4 cm, −4 cm) gives the circle in `Sign,aff`
   exactly, on all 13 points.
 
+## Line and curve entry
+
+Implemented in `src/path_entry.rs`. **Verified** against paths drawn in the live program:
+`tests/data/draw147_path_entry.aff` holds an open, a closed and a mixed line/curve path, one
+with a deleted point and one with two subpaths. The tests replay the clicks.
+
+The last segment of the path follows the pointer. View field `+0x1C` is the state:
+
+| State | Meaning |
+|---:|---|
+| 0 | Nothing entered |
+| 1 | Between subpaths; the next click is a move |
+| 2, 3, 4 | One, two, or more segments in this subpath, counting the one being dragged |
+
+Fields `+0x94` to `+0xA0` are the offsets of the last four elements, `+0x8C` the subpath's move
+and `+0x90` its first segment. `+0x20` bit 0 is curved and bit 1 is closed.
+
+### Control points
+
+- **Fit** (`0x13DC0`): control points one third of the way along the chord, by integer division.
+- **Smooth** (`0x13D24`): adjusts the two control points beside the node where segments A–N and
+  N–B meet. All results are truncated.
+  - Two curves (`0x13AD8`): reflect A through N to distance |NB|, giving R. The handle on N–B is
+    N + (B − R) · |NB| / 3|RB|. The handle on A–N is found the same way from the other side.
+    Lengths under 0.1 count as zero.
+  - Line then curve (`0x13C50`): the handle continues the line, N + (N − A) · |NB| / 3|AN|.
+  - Two lines: nothing.
+
+### Events
+
+| Event | Code | Effect |
+|---|---|---|
+| Pointer moves | `0x1EB64` | Move the last segment's end, fit it, then smooth its first node |
+| Click | `0x128CC` | Add an empty segment, then smooth the new node |
+| Change tool | `0x139F4` | Convert the last segment, fit and smooth |
+| Delete | `0x13288` | Remove the last fixed point; between subpaths, reopen the previous one (`0x13140`) |
+| Move | `0x13760` | From state 3 up, end the subpath |
+| Double-click, Return | `0x12F7C` | End the subpath and complete the object |
+
+Ending an open subpath removes the last segment. Ending a closed one (`0x12EB4`) moves its end to
+the start, adds a close and smooths both its nodes without fitting it again.
+
+New paths have no fill, a black outline of width 0, bevelled joins, even-odd winding and a
+16 × 32 triangle cap size (style word `0x20100042`).
+
+## Selection
+
+Implemented in `src/selection.rs`. The selection block pointer is at `0x3ABE0`: view, count,
+capacity, then object offsets in ascending order.
+
+### Hit testing
+
+- Objects are hit by **bounding box**, edges included, never by outline. Types 1, 2, 5, 6, 9, 10,
+  12, 13 and 16 can be hit. A tagged object uses the box of the object inside it.
+- `0x1E810` widens thin boxes, separately in X and Y. Under a pixel, the low edge moves out by a
+  pixel. If the size is then exactly a pixel, the high edge does too. The pixel size is not
+  scaled by the zoom.
+- `0x2033C` tests selected objects, topmost first: box (1), rotate handle (2), stretch handle (3).
+  Handles are 16 OS units square on screen, outside the top right and bottom right corners.
+- `0x1F360` decides which objects can rotate. System font text, text areas and tagged objects
+  cannot; a group can if anything in it can.
+- `0x1F15C` finds the next object below a given one, wrapping to the topmost.
+
+### Actions
+
+| Action | Code | Effect |
+|---|---|---|
+| SELECT click | `0x20A3C` | On a selected object or its handles, nothing. Otherwise select only the topmost object, or nothing |
+| ADJUST click | `0x20D44` | Remove a selected object, or add the topmost. Handles do nothing |
+| SELECT double-click | `0x20AD4` | Replace the object with the next one below |
+| SELECT drag | `0x20B68` | Move, rotate or stretch from a selected object, otherwise pull out a box |
+| ADJUST drag | `0x20DEC` | Pull out a box, only if something is selected and the pointer is not on it |
+| End of box | `0x20E94` | Add every object the box touches, or with Shift, only those inside it |
+
+- A box never removes objects. A SELECT box starts empty because the click before it cleared the
+  selection.
+- **Verified** live: box picking, topmost first, double-click, ADJUST adding, both kinds of box
+  without Shift. The rest, including Shift, handle sizes and widening, is from the code only.
+- **Not ported:** double-clicking a text area with several columns selects a column (`0x26C1C`).
+
+## RPCEmu floating point
+
+RPCEmu's FPA keeps extended precision when an instruction asks for double: (1 + 2⁻⁶⁰) − 1 with
+`ADFD` and `SUFD` gives 2⁻⁶⁰, not 0. Values `!Draw` computes there can differ by one unit from
+double arithmetic, when a result lies on a whole number and is then truncated. One coordinate in
+the reference file does. The port uses double.
+
 ## Object checks
 
 The table at `0x3A4D4` holds type, minimum size, maximum size, whether to check the bounding
@@ -161,6 +248,6 @@ box, and a check function. The function at `0xC880` uses it.
 
 ## Open questions
 
-- How curve entry chooses control points.
-- Hit-test tolerances, and how stretch and rotate are applied to objects.
+- How stretch and rotate are applied to objects.
+- Hit-testing of nodes and segments in path edit.
 - Whether 1.46 in ROM differs from 1.47 in any of the above.
