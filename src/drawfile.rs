@@ -183,13 +183,77 @@ pub struct GroupObject {
     pub children: Vec<DrawObject>,
 }
 
+/// `!Draw` view and tool settings saved with a document (object type 11).
+///
+/// Flag words keep their raw values so that files round-trip unchanged.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OptionsObject {
+    /// Always zero in files written by `!Draw`; not part of the document bounds.
+    pub bbox: DrawBBox,
+    /// `(n + 1) << 8` for paper size An, so 0x500 is A4.
+    pub paper_size: u32,
+    /// Bit 0 shows the limits, bit 4 is landscape, bit 8 uses printer margins.
+    pub paper_options: u32,
+    /// Major grid spacing in inches or centimetres.
+    pub grid_spacing: f64,
+    pub grid_divisions: u32,
+    pub grid_isometric: u32,
+    pub grid_auto_adjust: u32,
+    pub grid_shown: u32,
+    pub grid_locked: u32,
+    /// 0 for inches, 1 for centimetres.
+    pub grid_centimetres: u32,
+    pub zoom_multiplier: u32,
+    pub zoom_divider: u32,
+    pub zoom_locked: u32,
+    pub toolbox_shown: u32,
+    /// One bit per tool, from bit 0 (line) to bit 7 (select).
+    pub entry_mode: u32,
+    pub undo_buffer_bytes: u32,
+}
+
+impl OptionsObject {
+    /// Body length after the type and size words; the object is always 88 bytes.
+    const BODY_LEN: usize = 80;
+}
+
+impl Default for OptionsObject {
+    /// `!Draw`'s built-in defaults, used when there is no Choices file (`0x39d60`).
+    fn default() -> Self {
+        Self {
+            bbox: DrawBBox {
+                x0: 0,
+                y0: 0,
+                x1: 0,
+                y1: 0,
+            },
+            paper_size: 0x500,
+            paper_options: 0,
+            grid_spacing: 1.0,
+            grid_divisions: 2,
+            grid_isometric: 0,
+            grid_auto_adjust: 0,
+            grid_shown: 0,
+            grid_locked: 0,
+            grid_centimetres: 1,
+            zoom_multiplier: 1,
+            zoom_divider: 1,
+            zoom_locked: 0,
+            toolbox_shown: 1,
+            entry_mode: 1 << 1,
+            undo_buffer_bytes: 8192,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawObject {
     FontTable(Vec<FontEntry>),
     Text(TextObject),
     Path(PathObject),
     Group(GroupObject),
-    /// Preserves raw payload bytes for object types not yet decoded in detail (e.g. Options=11, Sprite=5)
+    Options(OptionsObject),
+    /// Preserves raw payload bytes for object types not yet decoded in detail (e.g. Sprite=5)
     /// so round-trip serialization stays lossless across stages.
     Raw {
         object_type: u32,
@@ -323,7 +387,7 @@ fn parse_single_object(
                 while i < body.len() && body[i] != 0 {
                     i += 1;
                 }
-                let name = String::from_utf8_lossy(&body[start..i]).into_owned();
+                let name = decode_latin1(&body[start..i]);
                 if i < body.len() {
                     i += 1; // skip NUL terminator
                 }
@@ -346,7 +410,7 @@ fn parse_single_object(
                 .iter()
                 .position(|&b| b == 0)
                 .unwrap_or(raw_str.len());
-            let text = String::from_utf8_lossy(&raw_str[..nul_pos]).into_owned();
+            let text = decode_latin1(&raw_str[..nul_pos]);
             Ok(DrawObject::Text(TextObject {
                 bbox,
                 fill,
@@ -445,7 +509,26 @@ fn parse_single_object(
                 children,
             }))
         }
-        // Other objects (e.g. 11 = Options, 5 = Sprite, etc.): preserve lossless raw payload
+        // 11: !Draw options
+        11 if body.len() == OptionsObject::BODY_LEN => Ok(DrawObject::Options(OptionsObject {
+            bbox: read_bbox(body, 0),
+            paper_size: read_u32(body, 16),
+            paper_options: read_u32(body, 20),
+            grid_spacing: read_fpa_double(body, 24),
+            grid_divisions: read_u32(body, 32),
+            grid_isometric: read_u32(body, 36),
+            grid_auto_adjust: read_u32(body, 40),
+            grid_shown: read_u32(body, 44),
+            grid_locked: read_u32(body, 48),
+            grid_centimetres: read_u32(body, 52),
+            zoom_multiplier: read_u32(body, 56),
+            zoom_divider: read_u32(body, 60),
+            zoom_locked: read_u32(body, 64),
+            toolbox_shown: read_u32(body, 68),
+            entry_mode: read_u32(body, 72),
+            undo_buffer_bytes: read_u32(body, 76),
+        })),
+        // Other objects (e.g. 5 = Sprite): preserve lossless raw payload
         _ => {
             let bbox = if object_type != 0 && body.len() >= 16 {
                 Some(read_bbox(body, 0))
@@ -560,7 +643,7 @@ fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
             write_u32(out, 0); // size placeholder
             for entry in entries {
                 out.push(entry.id);
-                out.extend_from_slice(entry.name.as_bytes());
+                encode_latin1(out, &entry.name);
                 out.push(0);
             }
             pad_to_4(out);
@@ -576,7 +659,7 @@ fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
             write_i32(out, t.font_size_y);
             write_i32(out, t.baseline_x);
             write_i32(out, t.baseline_y);
-            out.extend_from_slice(t.text.as_bytes());
+            encode_latin1(out, &t.text);
             out.push(0);
             pad_to_4(out);
         }
@@ -662,6 +745,30 @@ fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
                 write_object(out, child);
             }
         }
+        DrawObject::Options(o) => {
+            write_u32(out, 11);
+            write_u32(out, 0);
+            write_bbox(out, o.bbox);
+            write_u32(out, o.paper_size);
+            write_u32(out, o.paper_options);
+            write_fpa_double(out, o.grid_spacing);
+            for word in [
+                o.grid_divisions,
+                o.grid_isometric,
+                o.grid_auto_adjust,
+                o.grid_shown,
+                o.grid_locked,
+                o.grid_centimetres,
+                o.zoom_multiplier,
+                o.zoom_divider,
+                o.zoom_locked,
+                o.toolbox_shown,
+                o.entry_mode,
+                o.undo_buffer_bytes,
+            ] {
+                write_u32(out, word);
+            }
+        }
         DrawObject::Raw {
             object_type,
             payload,
@@ -677,6 +784,18 @@ fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
     out[start + 4..start + 8].copy_from_slice(&size.to_le_bytes());
 }
 
+/// Maps each byte to the code point of the same value, so any string round-trips.
+///
+/// RISC OS puts extra glyphs in 0x80..=0x9F, which come through as C1 controls.
+fn decode_latin1(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| char::from(b)).collect()
+}
+
+/// Characters outside Latin-1 cannot be stored in a DrawFile and become `?`.
+fn encode_latin1(out: &mut Vec<u8>, text: &str) {
+    out.extend(text.chars().map(|c| u8::try_from(c).unwrap_or(b'?')));
+}
+
 fn pad_to_4(out: &mut Vec<u8>) {
     while out.len() % 4 != 0 {
         out.push(0);
@@ -689,6 +808,13 @@ fn read_u32(bytes: &[u8], offset: usize) -> u32 {
 
 fn read_i32(bytes: &[u8], offset: usize) -> i32 {
     i32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+}
+
+/// ARM FPA doubles store the most significant word first.
+fn read_fpa_double(bytes: &[u8], offset: usize) -> f64 {
+    let high = u64::from(read_u32(bytes, offset));
+    let low = u64::from(read_u32(bytes, offset + 4));
+    f64::from_bits(high << 32 | low)
 }
 
 fn read_bbox(bytes: &[u8], offset: usize) -> DrawBBox {
@@ -706,6 +832,12 @@ fn write_u32(out: &mut Vec<u8>, v: u32) {
 
 fn write_i32(out: &mut Vec<u8>, v: i32) {
     out.extend_from_slice(&v.to_le_bytes());
+}
+
+fn write_fpa_double(out: &mut Vec<u8>, v: f64) {
+    let bits = v.to_bits();
+    write_u32(out, (bits >> 32) as u32);
+    write_u32(out, bits as u32);
 }
 
 fn write_bbox(out: &mut Vec<u8>, bbox: DrawBBox) {

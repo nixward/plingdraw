@@ -5,7 +5,7 @@
 use kurbo::{BezPath, Point};
 use plingdraw::drawfile::{
     CapStyle, DRAW_MAJOR_VERSION, DashPattern, DrawBBox, DrawColor, DrawDocument, DrawObject,
-    FontEntry, JoinStyle, PathObject, PathStyle, TextObject, WindingRule,
+    FontEntry, JoinStyle, OptionsObject, PathObject, PathStyle, TextObject, WindingRule,
 };
 use plingdraw::render::{ViewTransform, render_document_to_pixmap};
 use std::path::Path;
@@ -109,15 +109,32 @@ fn stage1_real_acorn_sign_and_map_drawfiles_parse_roundtrip_and_render() {
     assert_eq!(sign_doc.objects.len(), 5);
 
     let reencoded_sign = sign_doc.to_bytes();
+    assert_eq!(reencoded_sign, sign_bytes, "Sign,aff must be byte-exact");
     let reparsed_sign = DrawDocument::parse(&reencoded_sign).expect("reparse Sign,aff");
     assert_eq!(
         reparsed_sign, sign_doc,
         "Sign,aff round-trip must be lossless"
     );
 
+    let options = sign_doc.objects.iter().find_map(|o| match o {
+        DrawObject::Options(options) => Some(options),
+        _ => None,
+    });
+    assert_eq!(
+        options,
+        Some(&OptionsObject {
+            paper_options: 0x110,
+            zoom_divider: 2,
+            entry_mode: 1 << 7,
+            undo_buffer_bytes: 5000,
+            ..OptionsObject::default()
+        })
+    );
+
     let bounds = sign_doc
         .drawable_bounds()
         .expect("Sign,aff drawable bounds");
+    assert_eq!(DrawBBox::from_kurbo_rect(bounds), sign_doc.bbox);
     let view = ViewTransform::fit_bounds(bounds, 256, 256, 16.0);
     let pixmap = render_document_to_pixmap(&sign_doc, 256, 256, [255, 255, 255, 255], view)
         .expect("render Sign,aff");
@@ -138,6 +155,73 @@ fn stage1_real_acorn_sign_and_map_drawfiles_parse_roundtrip_and_render() {
     assert!(!map_doc.objects.is_empty());
 
     let reencoded_map = map_doc.to_bytes();
+    assert_eq!(reencoded_map, map_bytes, "Map,aff must be byte-exact");
     let reparsed_map = DrawDocument::parse(&reencoded_map).expect("reparse Map,aff");
     assert_eq!(reparsed_map, map_doc, "Map,aff round-trip must be lossless");
+}
+
+#[test]
+fn stage1_options_round_trip_and_do_not_affect_bounds() {
+    let options = DrawObject::Options(OptionsObject {
+        grid_spacing: 2.54,
+        ..OptionsObject::default()
+    });
+    let bbox = DrawBBox {
+        x0: 1000,
+        y0: 1000,
+        x1: 2000,
+        y1: 2000,
+    };
+    let doc = DrawDocument {
+        major_version: DRAW_MAJOR_VERSION,
+        minor_version: 0,
+        creator: *b"plingdraw   ",
+        bbox,
+        objects: vec![options, text_object(bbox, "x")],
+    };
+    let bytes = doc.to_bytes();
+    assert_eq!(bytes[40 + 4..40 + 8], 88u32.to_le_bytes());
+    assert_eq!(DrawDocument::parse(&bytes).expect("reparse"), doc);
+    assert_eq!(doc.drawable_bounds(), Some(bbox.to_kurbo_rect()));
+}
+
+#[test]
+fn stage1_text_is_latin1_not_utf8() {
+    let bbox = DrawBBox {
+        x0: 0,
+        y0: 0,
+        x1: 1,
+        y1: 1,
+    };
+    let encode = |text: &str| {
+        let doc = DrawDocument {
+            major_version: DRAW_MAJOR_VERSION,
+            minor_version: 0,
+            creator: *b"plingdraw   ",
+            bbox,
+            objects: vec![text_object(bbox, text)],
+        };
+        doc.to_bytes()
+    };
+
+    let bytes = encode("\u{a9} caf\u{e9} \u{8c}");
+    let text_start = 40 + 52;
+    assert_eq!(bytes[text_start..text_start + 9], *b"\xa9 caf\xe9 \x8c\0");
+    let reparsed = DrawDocument::parse(&bytes).expect("reparse");
+    assert_eq!(reparsed.to_bytes(), bytes);
+    assert_eq!(encode("\u{20ac}")[text_start], b'?');
+}
+
+fn text_object(bbox: DrawBBox, text: &str) -> DrawObject {
+    DrawObject::Text(TextObject {
+        bbox,
+        fill: DrawColor::BLACK,
+        background_hint: DrawColor::WHITE,
+        font_id: 0,
+        font_size_x: 7680,
+        font_size_y: 7680,
+        baseline_x: 0,
+        baseline_y: 0,
+        text: text.to_owned(),
+    })
 }
