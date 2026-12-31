@@ -1,6 +1,7 @@
 //! Native Linux Rust vector drawing library compatible with RISC OS !Draw.
 
 pub mod app;
+pub mod arrange;
 pub mod drawdefs;
 pub mod drawfile;
 pub mod grid;

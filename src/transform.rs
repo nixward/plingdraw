@@ -29,7 +29,7 @@ const MITRE_LIMIT: f64 = 10.0;
 const BOUNDS_TOLERANCE: f64 = 1.0;
 
 /// Where the fields of undecoded objects are, as offsets into their payloads.
-mod field {
+pub(crate) mod field {
     pub const BBOX: usize = 0;
     pub const MATRIX: usize = 16;
     pub const SPRITE: usize = 16;
@@ -51,7 +51,7 @@ mod field {
 
 const TEXT_AREA: u32 = 9;
 const TEXT_COLUMN: u32 = 10;
-const TRANSFORMED_TEXT: u32 = 12;
+pub(crate) const TRANSFORMED_TEXT: u32 = 12;
 const TRANSFORMED_SPRITE: u32 = 13;
 const SPRITE: u32 = 5;
 const JPEG: u32 = 16;
@@ -405,7 +405,7 @@ fn sprite_size(sprite: &[u8]) -> Option<Vec2> {
 }
 
 /// Moves an object, using the functions in the table at `0x3ac60`.
-fn translate_object(object: &mut DrawObject, by: Coord) {
+pub(crate) fn translate_object(object: &mut DrawObject, by: Coord) {
     match object {
         DrawObject::Text(text) => {
             text.bbox = shift_box(text.bbox, by);
@@ -908,7 +908,7 @@ fn place((x, y): Coord, size: Vec2) -> DrawBBox {
     }
 }
 
-fn union(boxes: impl Iterator<Item = DrawBBox>) -> Option<DrawBBox> {
+pub(crate) fn union(boxes: impl Iterator<Item = DrawBBox>) -> Option<DrawBBox> {
     boxes.reduce(|a, b| DrawBBox {
         x0: a.x0.min(b.x0),
         y0: a.y0.min(b.y0),
@@ -955,7 +955,7 @@ fn read_matrix(payload: &[u8], offset: usize) -> [i32; 6] {
     std::array::from_fn(|i| read_i32(payload, offset + i * 4))
 }
 
-fn read_coord(payload: &[u8], offset: usize) -> Coord {
+pub(crate) fn read_coord(payload: &[u8], offset: usize) -> Coord {
     (read_i32(payload, offset), read_i32(payload, offset + 4))
 }
 
