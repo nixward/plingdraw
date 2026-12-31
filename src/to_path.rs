@@ -3,14 +3,14 @@
 
 use crate::drawfile::{
     DrawBBox, DrawColor, DrawObject, GroupObject, PathObject, PathStyle, WindingRule,
-    decode_latin1, read_u32,
+    cubic_elements, decode_latin1, read_u32,
 };
 use crate::selection::Selection;
 use crate::transform::{
     FontMetrics, TRANSFORMED_TEXT, affine, field, path_bbox, point, read_coord, text_matrix,
     text_string, update_bbox,
 };
-use kurbo::{Affine, BezPath, PathEl, Point, QuadBez};
+use kurbo::{Affine, BezPath, PathEl};
 
 /// Whether Convert to path can be chosen (`0x18fa4`).
 ///
@@ -119,33 +119,21 @@ fn letter_path(letter: BezPath, fill: DrawColor) -> DrawObject {
             winding: WindingRule::EvenOdd,
             ..PathStyle::default()
         },
-        path: storable(letter),
+        path: storable(&letter),
     };
     path.bbox = path_bbox(&path);
     DrawObject::Path(path)
 }
 
 /// Makes a path that a DrawFile can hold: whole units, and only cubic curves.
-///
-/// TrueType fonts have quadratic curves, which have exact cubic equivalents.
-fn storable(path: BezPath) -> BezPath {
-    let (mut start, mut last) = (Point::ORIGIN, Point::ORIGIN);
-    let mut stored = BezPath::new();
-    for element in path {
-        match element {
-            PathEl::MoveTo(p) => {
-                stored.move_to(p.round());
-                start = p;
-            }
-            PathEl::LineTo(p) => stored.line_to(p.round()),
-            PathEl::QuadTo(c, p) => {
-                let curve = QuadBez::new(last, c, p).raise();
-                stored.curve_to(curve.p1.round(), curve.p2.round(), p.round());
-            }
-            PathEl::CurveTo(c1, c2, p) => stored.curve_to(c1.round(), c2.round(), p.round()),
-            PathEl::ClosePath => stored.close_path(),
-        }
-        last = element.end_point().unwrap_or(start);
-    }
-    stored
+fn storable(path: &BezPath) -> BezPath {
+    cubic_elements(path)
+        .map(|element| match element {
+            PathEl::MoveTo(p) => PathEl::MoveTo(p.round()),
+            PathEl::LineTo(p) => PathEl::LineTo(p.round()),
+            PathEl::QuadTo(c, p) => PathEl::QuadTo(c.round(), p.round()),
+            PathEl::CurveTo(c1, c2, p) => PathEl::CurveTo(c1.round(), c2.round(), p.round()),
+            PathEl::ClosePath => PathEl::ClosePath,
+        })
+        .collect()
 }

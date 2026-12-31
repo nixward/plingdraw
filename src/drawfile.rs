@@ -5,7 +5,7 @@
 //! - 1 inch  = 72 * 640 = 46,080 Draw units (180 OS units * 256)
 //! - Origin `(0, 0)` is bottom-left (Y increases upwards).
 
-use kurbo::{BezPath, Point, Rect};
+use kurbo::{BezPath, PathEl, Point, QuadBez, Rect};
 use thiserror::Error;
 
 /// Draw units per typographic point (1/72 inch).
@@ -640,6 +640,27 @@ fn encode_cap(cap: CapStyle) -> u32 {
     }
 }
 
+/// The elements of a path, with quadratic curves as the same cubic ones.
+///
+/// DrawFiles only have cubic curves, but TrueType fonts have quadratic ones.
+pub(crate) fn cubic_elements(path: &BezPath) -> impl Iterator<Item = PathEl> + '_ {
+    let (mut start, mut last) = (Point::ORIGIN, Point::ORIGIN);
+    path.iter().map(move |element| {
+        let cubic = match element {
+            PathEl::QuadTo(c, p) => {
+                let curve = QuadBez::new(last, c, p).raise();
+                PathEl::CurveTo(curve.p1, curve.p2, p)
+            }
+            other => other,
+        };
+        if let PathEl::MoveTo(p) = element {
+            start = p;
+        }
+        last = element.end_point().unwrap_or(start);
+        cubic
+    })
+}
+
 pub(crate) fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
     let start = out.len();
     match obj {
@@ -703,19 +724,19 @@ pub(crate) fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
                 }
             }
 
-            for el in p.path.elements() {
-                match *el {
-                    kurbo::PathEl::MoveTo(pt) => {
+            for el in cubic_elements(&p.path) {
+                match el {
+                    PathEl::MoveTo(pt) => {
                         write_u32(out, 2);
                         write_i32(out, pt.x.round() as i32);
                         write_i32(out, pt.y.round() as i32);
                     }
-                    kurbo::PathEl::LineTo(pt) => {
+                    PathEl::LineTo(pt) => {
                         write_u32(out, 8);
                         write_i32(out, pt.x.round() as i32);
                         write_i32(out, pt.y.round() as i32);
                     }
-                    kurbo::PathEl::CurveTo(c1, c2, pt) => {
+                    PathEl::CurveTo(c1, c2, pt) => {
                         write_u32(out, 6);
                         write_i32(out, c1.x.round() as i32);
                         write_i32(out, c1.y.round() as i32);
@@ -724,17 +745,8 @@ pub(crate) fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
                         write_i32(out, pt.x.round() as i32);
                         write_i32(out, pt.y.round() as i32);
                     }
-                    kurbo::PathEl::QuadTo(c, pt) => {
-                        // Elevate quadratic to cubic if ever constructed in memory
-                        write_u32(out, 6);
-                        write_i32(out, c.x.round() as i32);
-                        write_i32(out, c.y.round() as i32);
-                        write_i32(out, c.x.round() as i32);
-                        write_i32(out, c.y.round() as i32);
-                        write_i32(out, pt.x.round() as i32);
-                        write_i32(out, pt.y.round() as i32);
-                    }
-                    kurbo::PathEl::ClosePath => {
+                    PathEl::QuadTo(..) => unreachable!("cubic_elements has none"),
+                    PathEl::ClosePath => {
                         write_u32(out, 5);
                     }
                 }

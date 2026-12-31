@@ -225,3 +225,35 @@ fn text_object(bbox: DrawBBox, text: &str) -> DrawObject {
         text: text.to_owned(),
     })
 }
+
+#[test]
+fn stage1_quadratic_curves_are_saved_with_the_same_shape() {
+    use kurbo::{BezPath, Shape};
+    // The second curve starts where the closed subpath did, not at the last point.
+    let path =
+        BezPath::from_svg("M0 0 Q3000 6000 6000 0 L6000 -3000 Z Q-3000 -6000 -6000 0").unwrap();
+    let bbox = DrawBBox::from_kurbo_rect(path.bounding_box());
+    let doc = DrawDocument {
+        major_version: 201,
+        minor_version: 0,
+        creator: *b"plingdraw   ",
+        bbox,
+        objects: vec![DrawObject::Path(PathObject {
+            bbox,
+            fill: DrawColor::BLACK,
+            outline: DrawColor::TRANSPARENT,
+            outline_width: 0,
+            style: PathStyle::default(),
+            path,
+        })],
+    };
+    let saved = DrawDocument::parse(&doc.to_bytes()).unwrap();
+    let DrawObject::Path(saved) = &saved.objects[0] else {
+        panic!("not a path");
+    };
+    let expected = BezPath::from_svg(
+        "M0 0 C2000 4000 4000 4000 6000 0 L6000 -3000 Z C-2000 -4000 -4000 -4000 -6000 0",
+    )
+    .unwrap();
+    assert_eq!(saved.path, expected);
+}
