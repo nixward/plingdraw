@@ -1,0 +1,853 @@
+//! Rotating and stretching the selection, ported from `!Draw` 1.47.
+//!
+//! The handle that was dragged only decides the angle or the scale. Each selected
+//! object then turns about its own centre, or stretches away from its own top left.
+//! Contents of a group use the group's centre or corner.
+//!
+//! Coordinates are truncated exactly where `!Draw` truncates them.
+
+use crate::drawdefs::{MAX_COORDINATE, UNITS_PER_INCH};
+use crate::drawfile::{
+    CapStyle, DrawBBox, DrawObject, JoinStyle, PathObject, TextObject, read_i32, write_object,
+};
+use crate::path_entry::Coord;
+use crate::selection::{Selection, selectable_bbox};
+use crate::sprite::Sprite;
+use kurbo::{Affine, BezPath, Cap, Join, PathEl, Point, Rect, Shape, Stroke, StrokeOpts, Vec2};
+
+/// Scale of the fixed-point numbers in a stored matrix.
+const FIXED_ONE: f64 = 65536.0;
+/// Smallest font size left by a stretch, a sixteenth of a point (`0x282c4`).
+const MIN_FONT_SIZE: i32 = 40;
+/// `!Draw` takes this from rotated path coordinates before truncating them (`0x27608`).
+const PATH_BIAS: Vec2 = Vec2::new(1.0, 1.0);
+/// Mitre limit for all paths (`0xcf34`).
+const MITRE_LIMIT: f64 = 10.0;
+/// Flattening tolerance for measuring outlines, in Draw units.
+const BOUNDS_TOLERANCE: f64 = 1.0;
+
+/// Where the fields of undecoded objects are, as offsets into their payloads.
+mod field {
+    pub const BBOX: usize = 0;
+    pub const MATRIX: usize = 16;
+    pub const SPRITE: usize = 16;
+
+    pub const TEXT_FONT: usize = 52;
+    pub const TEXT_SIZE: usize = 56;
+    pub const TEXT_BASELINE: usize = 64;
+    pub const TEXT_STRING: usize = 72;
+
+    pub const TRANSFORMED_SPRITE: usize = 40;
+
+    pub const JPEG_SIZE: usize = 16;
+    pub const JPEG_MATRIX: usize = 32;
+    pub const JPEG_DATA: usize = 60;
+
+    pub const FIRST_COLUMN: usize = 16;
+    pub const COLUMN_LEN: usize = 24;
+}
+
+const TEXT_AREA: u32 = 9;
+const TEXT_COLUMN: u32 = 10;
+const TRANSFORMED_TEXT: u32 = 12;
+const TRANSFORMED_SPRITE: u32 = 13;
+const SPRITE: u32 = 5;
+const JPEG: u32 = 16;
+
+/// Measures text, which needs the fonts the drawing uses.
+pub trait FontMetrics {
+    /// Box around the inked text after `transform`, in Draw units.
+    ///
+    /// Text starts at the origin before it is transformed. Measure the transformed
+    /// outlines, as `!Draw` does; a transformed upright box is too big.
+    ///
+    /// `None` means the font is missing. `!Draw` then assumes each character is as
+    /// wide as the font size.
+    fn text_box(
+        &self,
+        font_id: u8,
+        size: (i32, i32),
+        transform: Affine,
+        text: &str,
+    ) -> Option<Rect>;
+}
+
+/// Treats every font as missing.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoFonts;
+
+impl FontMetrics for NoFonts {
+    fn text_box(&self, _: u8, _: (i32, i32), _: Affine, _: &str) -> Option<Rect> {
+        None
+    }
+}
+
+/// An anticlockwise turn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rotation {
+    pub sin: f64,
+    pub cos: f64,
+}
+
+impl Rotation {
+    pub const NONE: Self = Self { sin: 0.0, cos: 1.0 };
+
+    fn turn(self, centre: Coord, p: Point) -> Point {
+        let (cx, cy) = (f64::from(centre.0), f64::from(centre.1));
+        let (dx, dy) = (p.x - cx, p.y - cy);
+        Point::new(
+            cx + self.cos * dx - dy * self.sin,
+            cy + dy * self.cos + dx * self.sin,
+        )
+    }
+
+    /// The same turn as a stored matrix (`0x272b4`).
+    fn matrix(self, centre: Coord) -> [i32; 6] {
+        let (cx, cy) = (f64::from(centre.0), f64::from(centre.1));
+        let cos = (self.cos * FIXED_ONE) as i32;
+        let sin = (self.sin * FIXED_ONE) as i32;
+        [
+            cos,
+            sin,
+            -sin,
+            cos,
+            (cx * (1.0 - self.cos) + cy * self.sin) as i32,
+            (cy * (1.0 - self.cos) - cx * self.sin) as i32,
+        ]
+    }
+}
+
+/// Scale factors for a stretch. Negative ones mirror.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stretch {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Stretch {
+    fn mirrors(self) -> bool {
+        self.x < 0.0 || self.y < 0.0
+    }
+
+    fn abs(self) -> Self {
+        Self {
+            x: self.x.abs(),
+            y: self.y.abs(),
+        }
+    }
+
+    /// Scales a point, leaving `origin` where it is (`0x27b38`).
+    fn scale(self, origin: Coord, p: Point) -> Point {
+        Point::new(
+            (1.0 - self.x) * f64::from(origin.0) + self.x * p.x,
+            (1.0 - self.y) * f64::from(origin.1) + self.y * p.y,
+        )
+    }
+
+    fn scale_coord(self, origin: Coord, p: Coord) -> Coord {
+        truncate(self.scale(origin, point(p)))
+    }
+
+    /// The same stretch as a stored matrix (`0x27a40`).
+    fn matrix(self, origin: Coord) -> [i32; 6] {
+        [
+            (self.x * FIXED_ONE) as i32,
+            0,
+            0,
+            (self.y * FIXED_ONE) as i32,
+            (f64::from(origin.0) * (1.0 - self.x)) as i32,
+            (f64::from(origin.1) * (1.0 - self.y)) as i32,
+        ]
+    }
+}
+
+/// A drag of an object's rotate handle (`0x20c68`, `0x1ed88`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RotateDrag {
+    centre: Coord,
+    start: Rotation,
+}
+
+impl RotateDrag {
+    /// Starts a drag. `pointer` must not be snapped to the grid, unlike later positions.
+    ///
+    /// Returns `None` if the object has no bounding box or its centre is at `pointer`.
+    pub fn new(object: &DrawObject, pointer: Coord) -> Option<Self> {
+        let centre = centre(selectable_bbox(object)?);
+        let start = direction(centre, pointer)?;
+        Some(Self { centre, start })
+    }
+
+    /// The turn from the start of the drag to `pointer`.
+    ///
+    /// Returns `None` at the centre, which has no direction.
+    pub fn rotation(&self, pointer: Coord) -> Option<Rotation> {
+        let now = direction(self.centre, pointer)?;
+        Some(Rotation {
+            sin: self.start.cos * now.sin - self.start.sin * now.cos,
+            cos: self.start.cos * now.cos + self.start.sin * now.sin,
+        })
+    }
+}
+
+/// A drag of an object's stretch handle (`0x20c04`, `0x1ee3c`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StretchDrag {
+    size: Vec2,
+    start: Coord,
+}
+
+impl StretchDrag {
+    /// Starts a drag. All pointer positions are snapped if the grid is locked.
+    ///
+    /// Returns `None` if the object has no bounding box.
+    pub fn new(object: &DrawObject, pointer: Coord) -> Option<Self> {
+        Some(Self {
+            size: size(selectable_bbox(object)?),
+            start: pointer,
+        })
+    }
+
+    pub fn stretch(&self, pointer: Coord) -> Stretch {
+        let moved = point(pointer) - point(self.start);
+        // Something with no width cannot be made wider.
+        let ratio = |old: f64, new: f64| if old == 0.0 { 1.0 } else { new / old };
+        Stretch {
+            x: ratio(self.size.x, self.size.x + moved.x),
+            y: ratio(self.size.y, self.size.y - moved.y),
+        }
+    }
+}
+
+/// A stretch would put part of the drawing beyond the largest coordinate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the stretched objects would be too large")]
+pub struct TooLarge;
+
+/// Rotates the selected objects, each about its own centre (`0x27988`).
+///
+/// Text and sprites first become their transformed equivalents. System font text
+/// and text areas stay upright, and only move if they are in a group.
+pub fn rotate(
+    objects: &mut [DrawObject],
+    selection: &Selection,
+    rotation: Rotation,
+    fonts: &dyn FontMetrics,
+) {
+    for &index in selection.objects() {
+        if let Some(object) = objects.get_mut(index) {
+            make_transformable(object);
+            rotate_object(object, rotation, None);
+            update_bbox(object, fonts);
+        }
+    }
+}
+
+/// Stretches the selected objects, each away from its own top left (`0x2853c`).
+///
+/// Line widths do not change. Nothing changes if the result would be too large.
+pub fn stretch(
+    objects: &mut [DrawObject],
+    selection: &Selection,
+    stretch: Stretch,
+    fonts: &dyn FontMetrics,
+) -> Result<(), TooLarge> {
+    check_size(objects, selection, stretch)?;
+    for &index in selection.objects() {
+        if let Some(object) = objects.get_mut(index) {
+            if stretch.mirrors() {
+                make_transformable(object);
+            }
+            stretch_object(object, stretch, None);
+            update_bbox(object, fonts);
+        }
+    }
+    Ok(())
+}
+
+/// Scales the whole selection's box to see if it still fits (`0x28610`).
+fn check_size(
+    objects: &[DrawObject],
+    selection: &Selection,
+    stretch: Stretch,
+) -> Result<(), TooLarge> {
+    if stretch.x.max(stretch.y).abs() <= 1.0 {
+        return Ok(());
+    }
+    let boxes = selection.objects().iter().filter_map(|&i| objects.get(i));
+    let Some(bounds) = union(boxes.filter_map(selectable_bbox)) else {
+        return Ok(());
+    };
+    let origin = (bounds.x0, bounds.y1);
+    let limit = f64::from(MAX_COORDINATE);
+    let fits = [(bounds.x0, bounds.y0), (bounds.x1, bounds.y1)]
+        .into_iter()
+        .map(|corner| stretch.scale(origin, point(corner)))
+        .all(|p| p.x.abs() <= limit && p.y.abs() <= limit);
+    if fits { Ok(()) } else { Err(TooLarge) }
+}
+
+/// Converts text and sprites to the object types that have a matrix (`0x23d40`).
+fn make_transformable(object: &mut DrawObject) {
+    match object {
+        DrawObject::Text(text) if text.font_id != 0 => *object = transformed_text(text),
+        DrawObject::Group(group) => group.children.iter_mut().for_each(make_transformable),
+        DrawObject::Raw {
+            object_type: SPRITE,
+            bbox: Some(bbox),
+            payload,
+        } => {
+            // Leave a sprite that cannot be understood as it is.
+            if payload.len() >= field::SPRITE
+                && let Some(matrix) = sprite_matrix(*bbox, &payload[field::SPRITE..])
+            {
+                let mut new = payload[..field::MATRIX].to_vec();
+                new.extend(matrix.iter().flat_map(|word| word.to_le_bytes()));
+                new.extend_from_slice(&payload[field::SPRITE..]);
+                *object = DrawObject::Raw {
+                    object_type: TRANSFORMED_SPRITE,
+                    bbox: Some(*bbox),
+                    payload: new,
+                };
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Inserts an identity matrix and a word of font flags after the bounding box.
+fn transformed_text(text: &TextObject) -> DrawObject {
+    let mut bytes = Vec::new();
+    write_object(&mut bytes, &DrawObject::Text(text.clone()));
+    let body = &bytes[8..];
+    let one = FIXED_ONE as i32;
+    let mut payload = body[..field::MATRIX].to_vec();
+    payload.extend(
+        [one, 0, 0, one, 0, 0, 0]
+            .iter()
+            .flat_map(|w| w.to_le_bytes()),
+    );
+    payload.extend_from_slice(&body[field::MATRIX..]);
+    DrawObject::Raw {
+        object_type: TRANSFORMED_TEXT,
+        bbox: Some(text.bbox),
+        payload,
+    }
+}
+
+/// Matrix that draws a sprite at its natural size into `bbox`.
+fn sprite_matrix(bbox: DrawBBox, sprite: &[u8]) -> Option<[i32; 6]> {
+    let natural = sprite_size(sprite)?;
+    let size = size(bbox);
+    Some([
+        (size.x * FIXED_ONE / natural.x) as i32,
+        0,
+        0,
+        (size.y * FIXED_ONE / natural.y) as i32,
+        bbox.x0,
+        bbox.y0,
+    ])
+}
+
+/// Size of a sprite in Draw units when its pixels are drawn one to one.
+fn sprite_size(sprite: &[u8]) -> Option<Vec2> {
+    let sprite = Sprite::parse(sprite).ok()?;
+    let length =
+        |pixels: usize, dpi: u32| pixels as f64 * f64::from(UNITS_PER_INCH) / f64::from(dpi);
+    Some(Vec2::new(
+        length(sprite.width, sprite.mode.dpi.0),
+        length(sprite.height, sprite.mode.dpi.1),
+    ))
+}
+
+/// Rotates about `centre`, or the object's own centre (`0x27354`).
+fn rotate_object(object: &mut DrawObject, rotation: Rotation, about: Option<Coord>) {
+    let Some(bbox) = selectable_bbox(object) else {
+        return;
+    };
+    let centre = about.unwrap_or_else(|| centre(bbox));
+    // Something that stays upright moves with its own middle.
+    let middle = bbox.to_kurbo_rect().center();
+    let turned = rotation.turn(centre, middle);
+
+    match object {
+        DrawObject::Text(text) => {
+            let baseline = Point::new(text.baseline_x.into(), text.baseline_y.into());
+            (text.baseline_x, text.baseline_y) = truncate(turned - (middle - baseline));
+        }
+        DrawObject::Path(path) => {
+            map_points(&mut path.path, |p| rotation.turn(centre, p) - PATH_BIAS)
+        }
+        DrawObject::Group(group) => {
+            for child in &mut group.children {
+                rotate_object(child, rotation, Some(centre));
+            }
+        }
+        DrawObject::Raw {
+            object_type,
+            bbox: stored,
+            payload,
+        } => match *object_type {
+            SPRITE => {
+                let corner = truncate(turned - size(bbox) / 2.0);
+                set_bbox(payload, stored, place(corner, size(bbox)));
+            }
+            TEXT_AREA => {
+                let moved = truncate((turned - middle).to_point());
+                move_text_area(payload, stored, moved);
+            }
+            TRANSFORMED_TEXT if payload.len() >= field::TEXT_STRING => {
+                let baseline = point(read_coord(payload, field::TEXT_BASELINE));
+                let baseline = truncate(rotation.turn(centre, baseline));
+                write_coord(payload, field::TEXT_BASELINE, baseline);
+                apply_matrix(payload, field::MATRIX, rotation.matrix(centre));
+                // The baseline holds the position, so the matrix must not move it.
+                write_coord(payload, field::MATRIX + 16, (0, 0));
+            }
+            TRANSFORMED_SPRITE if payload.len() >= field::TRANSFORMED_SPRITE => {
+                apply_matrix(payload, field::MATRIX, rotation.matrix(centre));
+            }
+            JPEG if payload.len() >= field::JPEG_DATA => {
+                apply_matrix(payload, field::JPEG_MATRIX, rotation.matrix(centre));
+            }
+            _ => {}
+        },
+        DrawObject::FontTable(_) | DrawObject::Options(_) => {}
+    }
+}
+
+/// Stretches away from `about`, or the object's own top left (`0x27ab4`).
+fn stretch_object(object: &mut DrawObject, stretch: Stretch, about: Option<Coord>) {
+    let Some(bbox) = selectable_bbox(object) else {
+        return;
+    };
+    let origin = about.unwrap_or((bbox.x0, bbox.y1));
+
+    match object {
+        DrawObject::Text(text) => stretch_text(text, stretch, origin),
+        DrawObject::Path(path) => {
+            map_points(&mut path.path, |p| stretch.scale(origin, p));
+        }
+        DrawObject::Group(group) => {
+            for child in &mut group.children {
+                stretch_object(child, stretch, Some(origin));
+            }
+        }
+        DrawObject::Raw {
+            object_type,
+            bbox: stored,
+            payload,
+        } => match *object_type {
+            SPRITE => set_bbox(payload, stored, stretch_sprite_box(bbox, stretch, origin)),
+            TEXT_AREA => stretch_text_area(payload, stored, stretch, origin),
+            TRANSFORMED_TEXT if payload.len() >= field::TEXT_STRING => {
+                stretch_transformed_text(payload, stretch, origin);
+            }
+            TRANSFORMED_SPRITE if payload.len() >= field::TRANSFORMED_SPRITE => {
+                apply_matrix(payload, field::MATRIX, stretch.matrix(origin));
+            }
+            JPEG if payload.len() >= field::JPEG_DATA => {
+                apply_matrix(payload, field::JPEG_MATRIX, stretch.matrix(origin));
+            }
+            _ => {}
+        },
+        DrawObject::FontTable(_) | DrawObject::Options(_) => {}
+    }
+}
+
+/// Text that is still a plain text object never mirrors; only its box does (`0x27c98`).
+fn stretch_text(text: &mut TextObject, stretch: Stretch, origin: Coord) {
+    let bbox = text.bbox;
+    if stretch.x < 0.0 {
+        text.baseline_x -= bbox.x1 + bbox.x0 - 2 * origin.0;
+    }
+    if stretch.y < 0.0 {
+        text.baseline_y -= bbox.y1 + bbox.y0 - 2 * origin.1;
+    }
+    let stretch = stretch.abs();
+    text.font_size_x = (f64::from(text.font_size_x) * stretch.x) as i32;
+    text.font_size_y = (f64::from(text.font_size_y) * stretch.y) as i32;
+    (text.baseline_x, text.baseline_y) =
+        stretch.scale_coord(origin, (text.baseline_x, text.baseline_y));
+}
+
+/// Moves the change of size into the font size, and leaves the rest in the matrix (`0x281b0`).
+fn stretch_transformed_text(payload: &mut [u8], stretch: Stretch, origin: Coord) {
+    let Stretch { x: sx, y: sy } = stretch;
+    let matrix = read_matrix(payload, field::MATRIX);
+    let [a, b, c, d] = [0, 1, 2, 3].map(|i| f64::from(matrix[i]) / FIXED_ONE);
+
+    let mut along = ((sx * a).powi(2) + (sy * b).powi(2)).sqrt();
+    let mut across = if along == 0.0 {
+        0.0
+    } else {
+        ((c * c + d * d).sqrt() * sx * sy * (a * d - b * c) / along).abs()
+    };
+    let (size_x, size_y) = read_coord(payload, field::TEXT_SIZE);
+    let size_x = scale_font_size(size_x, &mut along);
+    let size_y = scale_font_size(size_y, &mut across);
+    write_coord(payload, field::TEXT_SIZE, (size_x, size_y));
+
+    let baseline = read_coord(payload, field::TEXT_BASELINE);
+    let baseline = stretch.scale_coord(origin, baseline);
+    write_coord(payload, field::TEXT_BASELINE, baseline);
+
+    for (index, scale, length) in [
+        (0, sx, along),
+        (1, sy, along),
+        (2, sx, across),
+        (3, sy, across),
+    ] {
+        let value = (f64::from(matrix[index]) * scale / length) as i32;
+        write_i32_at(payload, field::MATRIX + index * 4, value);
+    }
+}
+
+/// Below the minimum size, the scale is left to the matrix instead.
+fn scale_font_size(size: i32, scale: &mut f64) -> i32 {
+    let scaled = (f64::from(size) * *scale) as i32;
+    if scaled < MIN_FONT_SIZE {
+        *scale = 1.0;
+    }
+    scaled.max(MIN_FONT_SIZE)
+}
+
+/// The opposite corner is worked out from the size, so rounding can move it (`0x27f30`).
+///
+/// Only a sprite that could not be converted gets here mirrored. Its box moves, but
+/// `!Draw` would also flip the image.
+fn stretch_sprite_box(bbox: DrawBBox, stretch: Stretch, origin: Coord) -> DrawBBox {
+    let mut corner = (bbox.x0, bbox.y0);
+    if stretch.x < 0.0 {
+        corner.0 = 2 * origin.0 - bbox.x1;
+    }
+    if stretch.y < 0.0 {
+        corner.1 = 2 * origin.1 - bbox.y1;
+    }
+    let stretch = stretch.abs();
+    let size = size(bbox);
+    place(
+        stretch.scale_coord(origin, corner),
+        Vec2::new(size.x * stretch.x, size.y * stretch.y),
+    )
+}
+
+/// Moves a text area and all its columns (`0x27060`).
+fn move_text_area(payload: &mut [u8], stored: &mut Option<DrawBBox>, by: Coord) {
+    let shift = |b: DrawBBox| DrawBBox {
+        x0: b.x0 + by.0,
+        y0: b.y0 + by.1,
+        x1: b.x1 + by.0,
+        y1: b.y1 + by.1,
+    };
+    for column in columns(payload) {
+        let bbox = shift(read_box(payload, column));
+        write_box(payload, column, bbox);
+    }
+    if let Some(bbox) = *stored {
+        set_bbox(payload, stored, shift(bbox));
+    }
+}
+
+/// Stretches a text area, unless it has several columns (`0x28104`).
+fn stretch_text_area(
+    payload: &mut [u8],
+    stored: &mut Option<DrawBBox>,
+    stretch: Stretch,
+    origin: Coord,
+) {
+    let [column] = columns(payload)[..] else {
+        return;
+    };
+    let bbox = read_box(payload, column);
+    let size = size(bbox);
+    let (x, y) = stretch.scale_coord(origin, (bbox.x0, bbox.y0));
+    let (width, height) = ((size.x * stretch.x) as i32, (size.y * stretch.y) as i32);
+    let bbox = DrawBBox {
+        x0: x.min(x + width),
+        y0: y.min(y + height),
+        x1: x.max(x + width),
+        y1: y.max(y + height),
+    };
+    write_box(payload, column, bbox);
+    set_bbox(payload, stored, bbox);
+}
+
+/// Offsets of the bounding boxes of a text area's columns.
+fn columns(payload: &[u8]) -> Vec<usize> {
+    (field::FIRST_COLUMN..)
+        .step_by(field::COLUMN_LEN)
+        .take_while(|&at| {
+            payload.len() >= at + field::COLUMN_LEN && read_i32(payload, at) == TEXT_COLUMN as i32
+        })
+        .map(|at| at + 8)
+        .collect()
+}
+
+/// Recalculates bounding boxes after a change (`0x1e478`).
+fn update_bbox(object: &mut DrawObject, fonts: &dyn FontMetrics) {
+    match object {
+        DrawObject::Text(text) => text.bbox = text_bbox(text, fonts),
+        DrawObject::Path(path) => path.bbox = path_bbox(path),
+        DrawObject::Group(group) => {
+            for child in &mut group.children {
+                update_bbox(child, fonts);
+            }
+            if let Some(bbox) = union(group.children.iter().filter_map(selectable_bbox)) {
+                group.bbox = bbox;
+            }
+        }
+        DrawObject::Raw {
+            object_type,
+            bbox,
+            payload,
+        } => {
+            let new = match *object_type {
+                TRANSFORMED_TEXT if payload.len() >= field::TEXT_STRING => {
+                    Some(transformed_text_bbox(payload, fonts))
+                }
+                TRANSFORMED_SPRITE if payload.len() >= field::TRANSFORMED_SPRITE => {
+                    sprite_size(&payload[field::TRANSFORMED_SPRITE..]).map(|size| {
+                        let matrix = read_matrix(payload, field::MATRIX);
+                        transformed_box(
+                            Rect::from_origin_size(Point::ORIGIN, size.to_size()),
+                            matrix,
+                        )
+                    })
+                }
+                JPEG if payload.len() >= field::JPEG_DATA => {
+                    let size = point(read_coord(payload, field::JPEG_SIZE));
+                    let matrix = read_matrix(payload, field::JPEG_MATRIX);
+                    Some(transformed_box(
+                        Rect::from_points(Point::ORIGIN, size),
+                        matrix,
+                    ))
+                }
+                _ => None,
+            };
+            if let Some(new) = new {
+                set_bbox(payload, bbox, new);
+            }
+        }
+        DrawObject::FontTable(_) | DrawObject::Options(_) => {}
+    }
+}
+
+/// Bounds of a path, including the width of its outline (`0x1de2c`).
+///
+/// Triangle caps are measured as butt caps, because `kurbo` does not have them.
+fn path_bbox(path: &PathObject) -> DrawBBox {
+    let plain = path.path.bounding_box();
+    if path.outline_width <= 0 {
+        return nearest_box(plain);
+    }
+    let cap = |cap| match cap {
+        CapStyle::Butt | CapStyle::Triangle => Cap::Butt,
+        CapStyle::Round => Cap::Round,
+        CapStyle::Square => Cap::Square,
+    };
+    let join = match path.style.join {
+        JoinStyle::Mitred => Join::Miter,
+        JoinStyle::Round => Join::Round,
+        JoinStyle::Bevelled => Join::Bevel,
+    };
+    let stroke = Stroke::new(path.outline_width.into())
+        .with_start_cap(cap(path.style.start_cap))
+        .with_end_cap(cap(path.style.end_cap))
+        .with_join(join)
+        .with_miter_limit(MITRE_LIMIT);
+    let options = StrokeOpts::default();
+    let outline = kurbo::stroke(path.path.iter(), &stroke, &options, BOUNDS_TOLERANCE);
+    // The path's own box stands in if there was nothing to stroke.
+    if outline.is_empty() {
+        nearest_box(plain)
+    } else {
+        nearest_box(outline.bounding_box())
+    }
+}
+
+/// Bounds of a text object (`0x1dc8c`).
+fn text_bbox(text: &TextObject, fonts: &dyn FontMetrics) -> DrawBBox {
+    let size = (text.font_size_x, text.font_size_y);
+    let (x, y) = (text.baseline_x, text.baseline_y);
+    if text.font_id != 0
+        && let Some(ink) = fonts.text_box(
+            text.font_id,
+            size,
+            Affine::translate(point((x, y)).to_vec2()),
+            &text.text,
+        )
+    {
+        return nearest_box(ink);
+    }
+    let length = text.text.chars().count() as f64;
+    let y1 = y + (f64::from(size.1) * 7.0 / 8.0) as i32;
+    DrawBBox {
+        x0: x,
+        y0: y1 - size.1,
+        x1: x + (length * f64::from(size.0)) as i32,
+        y1,
+    }
+}
+
+/// Bounds of a transformed text object (`0x1e148`).
+fn transformed_text_bbox(payload: &[u8], fonts: &dyn FontMetrics) -> DrawBBox {
+    let mut matrix = read_matrix(payload, field::MATRIX);
+    let baseline = read_coord(payload, field::TEXT_BASELINE);
+    matrix[4] += baseline.0;
+    matrix[5] += baseline.1;
+
+    let size = read_coord(payload, field::TEXT_SIZE);
+    let string = &payload[field::TEXT_STRING..];
+    let string = string.split(|&b| b == 0).next().unwrap_or(string);
+    let text = crate::drawfile::decode_latin1(string);
+    let font_id = payload[field::TEXT_FONT];
+    if let Some(ink) = fonts.text_box(font_id, size, affine(matrix), &text) {
+        return nearest_box(ink);
+    }
+    let length = string.len() as f64 * f64::from(size.0);
+    let eighth = size.1 / 8;
+    // `!Draw` allows for the descenders twice here (`0x1dfd0`).
+    matrix[5] -= eighth;
+    let cell = Rect::new(
+        0.0,
+        (-eighth).into(),
+        length,
+        (f64::from(size.1) * 7.0 / 8.0).trunc(),
+    );
+    transformed_box(cell, matrix)
+}
+
+/// Bounds of a transformed rectangle, with truncated corners (`0x1df3c`).
+fn transformed_box(rect: Rect, matrix: [i32; 6]) -> DrawBBox {
+    let affine = affine(matrix);
+    let corners = [
+        (rect.x0, rect.y0),
+        (rect.x1, rect.y0),
+        (rect.x1, rect.y1),
+        (rect.x0, rect.y1),
+    ]
+    .map(|corner| truncate(affine * Point::from(corner)));
+    let (xs, ys) = (corners.map(|c| c.0), corners.map(|c| c.1));
+    DrawBBox {
+        x0: xs.into_iter().min().unwrap_or_default(),
+        y0: ys.into_iter().min().unwrap_or_default(),
+        x1: xs.into_iter().max().unwrap_or_default(),
+        y1: ys.into_iter().max().unwrap_or_default(),
+    }
+}
+
+/// Applies `outer` after the matrix stored at `offset` (`0x26cc8`).
+fn apply_matrix(payload: &mut [u8], offset: usize, outer: [i32; 6]) {
+    let product = affine(outer) * affine(read_matrix(payload, offset));
+    for (index, value) in product.as_coeffs().into_iter().enumerate() {
+        let scale = if index < 4 { FIXED_ONE } else { 1.0 };
+        write_i32_at(payload, offset + index * 4, (value * scale) as i32);
+    }
+}
+
+/// Converts a stored matrix; its translation is in whole Draw units.
+fn affine(matrix: [i32; 6]) -> Affine {
+    let [a, b, c, d] = [0, 1, 2, 3].map(|i| f64::from(matrix[i]) / FIXED_ONE);
+    Affine::new([a, b, c, d, matrix[4].into(), matrix[5].into()])
+}
+
+fn map_points(path: &mut BezPath, map: impl Fn(Point) -> Point) {
+    let map = |p| point(truncate(map(p)));
+    for element in path.elements_mut() {
+        *element = match *element {
+            PathEl::MoveTo(p) => PathEl::MoveTo(map(p)),
+            PathEl::LineTo(p) => PathEl::LineTo(map(p)),
+            PathEl::QuadTo(c, p) => PathEl::QuadTo(map(c), map(p)),
+            PathEl::CurveTo(c1, c2, p) => PathEl::CurveTo(map(c1), map(c2), map(p)),
+            PathEl::ClosePath => PathEl::ClosePath,
+        };
+    }
+}
+
+fn direction(centre: Coord, pointer: Coord) -> Option<Rotation> {
+    let offset = point(pointer) - point(centre);
+    let length = (offset.x * offset.x + offset.y * offset.y).sqrt();
+    (length > 0.0).then(|| Rotation {
+        sin: offset.y / length,
+        cos: offset.x / length,
+    })
+}
+
+fn centre(bbox: DrawBBox) -> Coord {
+    truncate(bbox.to_kurbo_rect().center())
+}
+
+fn size(bbox: DrawBBox) -> Vec2 {
+    bbox.to_kurbo_rect().size().to_vec2()
+}
+
+/// A box with its bottom left at `corner`.
+fn place((x, y): Coord, size: Vec2) -> DrawBBox {
+    DrawBBox {
+        x0: x,
+        y0: y,
+        x1: (f64::from(x) + size.x) as i32,
+        y1: (f64::from(y) + size.y) as i32,
+    }
+}
+
+fn union(boxes: impl Iterator<Item = DrawBBox>) -> Option<DrawBBox> {
+    boxes.reduce(|a, b| DrawBBox {
+        x0: a.x0.min(b.x0),
+        y0: a.y0.min(b.y0),
+        x1: a.x1.max(b.x1),
+        y1: a.y1.max(b.y1),
+    })
+}
+
+fn nearest_box(rect: Rect) -> DrawBBox {
+    DrawBBox {
+        x0: rect.x0.round() as i32,
+        y0: rect.y0.round() as i32,
+        x1: rect.x1.round() as i32,
+        y1: rect.y1.round() as i32,
+    }
+}
+
+fn point((x, y): Coord) -> Point {
+    Point::new(x.into(), y.into())
+}
+
+fn truncate(p: Point) -> Coord {
+    (p.x as i32, p.y as i32)
+}
+
+fn set_bbox(payload: &mut [u8], stored: &mut Option<DrawBBox>, bbox: DrawBBox) {
+    if payload.len() >= field::BBOX + 16 {
+        write_box(payload, field::BBOX, bbox);
+        *stored = Some(bbox);
+    }
+}
+
+fn read_box(payload: &[u8], offset: usize) -> DrawBBox {
+    let ((x0, y0), (x1, y1)) = (read_coord(payload, offset), read_coord(payload, offset + 8));
+    DrawBBox { x0, y0, x1, y1 }
+}
+
+fn write_box(payload: &mut [u8], offset: usize, bbox: DrawBBox) {
+    write_coord(payload, offset, (bbox.x0, bbox.y0));
+    write_coord(payload, offset + 8, (bbox.x1, bbox.y1));
+}
+
+fn read_matrix(payload: &[u8], offset: usize) -> [i32; 6] {
+    std::array::from_fn(|i| read_i32(payload, offset + i * 4))
+}
+
+fn read_coord(payload: &[u8], offset: usize) -> Coord {
+    (read_i32(payload, offset), read_i32(payload, offset + 4))
+}
+
+fn write_coord(payload: &mut [u8], offset: usize, (x, y): Coord) {
+    write_i32_at(payload, offset, x);
+    write_i32_at(payload, offset + 4, y);
+}
+
+fn write_i32_at(payload: &mut [u8], offset: usize, value: i32) {
+    payload[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+}

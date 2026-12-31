@@ -209,7 +209,7 @@ fn part_at(object: &DrawObject, at: Coord, scale: HitScale) -> Option<Part> {
 /// Bounding box of an object that can be selected (`0x1f15c`, `0xcc80`).
 ///
 /// A tagged object is picked by the object inside it.
-fn selectable_bbox(object: &DrawObject) -> Option<DrawBBox> {
+pub(crate) fn selectable_bbox(object: &DrawObject) -> Option<DrawBBox> {
     match object {
         DrawObject::FontTable(_) | DrawObject::Options(_) => None,
         DrawObject::Text(o) => Some(o.bbox),

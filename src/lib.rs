@@ -9,3 +9,4 @@ pub mod render;
 pub mod selection;
 pub mod shapes;
 pub mod sprite;
+pub mod transform;

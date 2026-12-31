@@ -635,7 +635,7 @@ fn encode_cap(cap: CapStyle) -> u32 {
     }
 }
 
-fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
+pub(crate) fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
     let start = out.len();
     match obj {
         DrawObject::FontTable(entries) => {
@@ -806,7 +806,7 @@ pub(crate) fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
 
-fn read_i32(bytes: &[u8], offset: usize) -> i32 {
+pub(crate) fn read_i32(bytes: &[u8], offset: usize) -> i32 {
     i32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
 
