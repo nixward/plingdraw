@@ -9,6 +9,7 @@ pub mod path_entry;
 pub mod path_menu;
 pub mod render;
 pub mod selection;
+pub mod shape_entry;
 pub mod shapes;
 pub mod sprite;
 pub mod transform;

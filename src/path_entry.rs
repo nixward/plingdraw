@@ -157,21 +157,7 @@ impl PathEntry {
         if self.elements.is_empty() {
             return None;
         }
-        let path = to_bez_path(&self.elements);
-        Some(PathObject {
-            bbox: DrawBBox::from_kurbo_rect(path.bounding_box()),
-            fill: DrawColor::TRANSPARENT,
-            outline: DrawColor::BLACK,
-            outline_width: 0,
-            style: PathStyle {
-                join: JoinStyle::Bevelled,
-                winding: WindingRule::EvenOdd,
-                cap_width: 16,
-                cap_length: 32,
-                ..PathStyle::default()
-            },
-            path,
-        })
+        Some(new_path_object(to_bez_path(&self.elements)))
     }
 
     /// Elements in the current subpath: the move, fixed segments and the last one.
@@ -234,6 +220,24 @@ impl PathEntry {
         self.start = Some(start);
         self.convert_last();
         self.pointer_moved(self.pointer);
+    }
+}
+
+/// A path with the style that `!Draw` starts with: a thin black outline and no fill.
+pub(crate) fn new_path_object(path: BezPath) -> PathObject {
+    PathObject {
+        bbox: DrawBBox::from_kurbo_rect(path.bounding_box()),
+        fill: DrawColor::TRANSPARENT,
+        outline: DrawColor::BLACK,
+        outline_width: 0,
+        style: PathStyle {
+            join: JoinStyle::Bevelled,
+            winding: WindingRule::EvenOdd,
+            cap_width: 16,
+            cap_length: 32,
+            ..PathStyle::default()
+        },
+        path,
     }
 }
 
