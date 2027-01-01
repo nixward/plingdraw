@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=plingdraw
+GenericName=Vector Drawing Editor
+Comment=View and edit RISC OS DrawFiles
+Exec=plingdraw %f
+Icon=plingdraw
+Terminal=false
+Categories=Graphics;VectorGraphics;2DGraphics;
+MimeType=image/x-drawfile;
+Keywords=draw;drawfile;vector;RISC OS;
+StartupWMClass=plingdraw

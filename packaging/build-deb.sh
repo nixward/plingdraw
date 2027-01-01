@@ -1,0 +1,65 @@
+#!/bin/bash
+# Builds target/debian/plingdraw_<version>_amd64.deb.
+#
+# The program is compiled in a Debian 11 container, as one compiled on the host needs a glibc
+# at least as new as the host's. This one runs on Ubuntu 22.04 and later. Needs Docker.
+set -euo pipefail
+umask 022
+cd "$(dirname "$0")/.."
+
+image=rust:1.93.1-bullseye
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+maintainer=${DEB_MAINTAINER:-plingdraw <plingdraw@localhost>}
+build=target/deb-build
+root=$build/root
+deb=target/debian/plingdraw_${version}_amd64.deb
+
+mkdir -p "$build/cargo" target/debian
+docker run --rm --user "$(id -u):$(id -g)" \
+    -v "$PWD:/src:ro" -v "$PWD/$build:/build" -w /src \
+    -e CARGO_HOME=/build/cargo -e CARGO_TARGET_DIR=/build/target \
+    "$image" sh -ec '
+        cargo build --release --locked
+        cargo tree --locked --edges normal --prefix none --target x86_64-unknown-linux-gnu \
+            --format "{p}: {l}" | sed "s/ (proc-macro)//; s/ (\*)$//; s| (/src)||" | sort -u > /build/crates.txt
+    '
+
+rm -rf "$root"
+install -Dm755 "$build/target/release/plingdraw" "$root/usr/bin/plingdraw"
+strip "$root/usr/bin/plingdraw"
+install -Dm644 packaging/plingdraw.desktop -t "$root/usr/share/applications"
+install -Dm644 packaging/plingdraw.xml -t "$root/usr/share/mime/packages"
+install -Dm644 packaging/plingdraw.svg -t "$root/usr/share/icons/hicolor/scalable/apps"
+install -d "$root/usr/share/doc/plingdraw" "$root/DEBIAN"
+install -m644 LICENSE NOTICE -t "$root/usr/share/doc/plingdraw"
+{
+    echo "plingdraw is licensed under Apache-2.0, and comes with the LICENSE and NOTICE files in this directory."
+    echo "The Apache licence is in /usr/share/common-licenses/Apache-2.0."
+    echo
+    echo "The program contains these Rust crates:"
+    echo
+    grep -v '^plingdraw ' "$build/crates.txt"
+} > "$root/usr/share/doc/plingdraw/copyright"
+
+# Apart from libc6 and libgcc-s1, the libraries are loaded while the program runs, so
+# dpkg-shlibdeps cannot find them.
+cat > "$root/DEBIAN/control" <<CONTROL
+Package: plingdraw
+Version: $version
+Architecture: amd64
+Maintainer: $maintainer
+Installed-Size: $(du -sk "$root/usr" | cut -f1)
+Depends: libc6 (>= 2.31), libgcc-s1, libegl1, libgl1, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libxrender1
+Recommends: fonts-dejavu-core, fonts-urw-base35, xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-backend
+Section: graphics
+Priority: optional
+Description: vector drawing editor for RISC OS DrawFiles
+ Opens, edits and saves the drawings made by !Draw on RISC OS. It can also insert
+ sprites, JPEGs and text files.
+ .
+ This is an early version. Objects can be selected, moved, scaled, rotated and
+ styled, and text can be added, but there are no tools for new lines, curves,
+ rectangles or ellipses yet.
+CONTROL
+
+dpkg-deb --root-owner-group --build "$root" "$deb"

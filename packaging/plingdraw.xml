@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="image/x-drawfile">
+    <comment>RISC OS DrawFile</comment>
+    <!-- "Draw", then the format's major version, 201. There is no glob for *.aff, because
+         spelling dictionaries use that name too. -->
+    <magic priority="60">
+      <match type="string" offset="0" value="Draw">
+        <match type="little32" offset="4" value="201"/>
+      </match>
+    </magic>
+    <glob pattern="*,aff"/>
+  </mime-type>
+</mime-info>
