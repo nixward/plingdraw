@@ -790,7 +790,9 @@ the smaller of `(7339776 - x0) / width` and `(7339776 - y1) / height`, but at le
 
 ## Undo and redo
 
-Implemented in `src/history.rs`, for the Select tool so far. All of this is from the code only.
+Implemented in `src/history.rs`, for the Select tool so far. Tried in the live program: undoing a rotation, a move
+and a click that added to the selection, and that undoing, making a change and undoing that needs no extra `F8`. The
+rest is from the code only.
 
 Each drawing has a ring buffer at `+0x14`, whose size comes from the Choices when the drawing is made (`0x28F08`).
 `0x296BC` starts a step, and `0x291EC` adds an entry to it. `0x29D18` undoes the entries back to the start of the
@@ -864,6 +866,4 @@ box, and a check function. The function at `0xC880` uses it.
 
 ## Open questions
 
-- Whether an extra `F8` that seems to do nothing is needed after undoing, making a change and undoing that. Undo adds
-  entries to the step that it undoes, and nothing was found that removes them. The port does not do this.
 - Whether 1.46 in ROM differs from 1.47 in any of the above.

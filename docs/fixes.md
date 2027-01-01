@@ -99,11 +99,12 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 
 - **`!Draw`:** records only the angle of a rotation, and undoes it by turning the objects back (`0x29A18`). It turns
   them about the middle of their box as it is then (`0x27354`), which for most shapes is not the point they were
-  turned about, so they end up in a different place. A right-angled triangle turned by 45° should come back more than a
-  quarter of its width away. Paths also move another unit down and left. Redo turns the objects again.
-- **Known from:** the code only. It has not been tried in the live program.
+  turned about, so they end up in a different place. A right-angled triangle turned by 45° comes back a quarter of
+  its width to the right and a tenth of its height down. Paths also move another unit down and left. Redo turns the objects again.
+- **Known from:** the live program for undo, in `tests/data/draw147_undo_rotation_after.aff`. The code only for redo.
 - **Port:** undo and redo put back the objects exactly. `Step::change` in `src/history.rs`.
-- **Test:** `stage4_undoing_a_rotation_or_stretch_is_exact`.
+- **Tests:** `stage4_undoing_a_rotation_does_not_move_objects_like_draw`,
+  `stage4_undoing_a_rotation_or_stretch_is_exact`.
 
 ### Size of the undo buffer
 

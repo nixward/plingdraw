@@ -13,8 +13,11 @@ use plingdraw::drawfile::{
     DrawBBox, DrawColor, DrawDocument, DrawObject, OptionsObject, PathObject, PathStyle,
 };
 use plingdraw::grid::{Grid, GridAxes, GridAxis, GridKind, GridUnit, ResolvedAxis};
+use plingdraw::history::{History, Step};
 use plingdraw::paper::{PaperSize, Printer};
 use plingdraw::render::{ViewTransform, render_grid, render_paper_limits};
+use plingdraw::selection::Selection;
+use plingdraw::transform::{NoFonts, TransformEntry, transform};
 use plingdraw::view::{NewDrawing, View, ViewCommand};
 use plingdraw::zoom::ZoomFactor;
 use tiny_skia::{Color, Pixmap};
@@ -941,4 +944,55 @@ fn stage4_large_changes_can_be_undone() {
     assert_ne!(driver.app.objects(), original);
     undo(&mut driver);
     assert_eq!(driver.app.objects(), original);
+}
+
+/// A triangle and a square that were turned by 45° and then undone with `F8`. `!Draw`
+/// leaves the triangle in the wrong place: see `docs/fixes.md`.
+#[test]
+fn stage4_undoing_a_rotation_does_not_move_objects_like_draw() {
+    let paths = |bytes: &[u8]| -> Vec<DrawObject> {
+        let objects = DrawDocument::parse(bytes).unwrap().objects;
+        let is_path = |object: &DrawObject| matches!(object, DrawObject::Path(_));
+        objects.into_iter().filter(is_path).collect()
+    };
+    let boxes = |objects: &[DrawObject]| -> Vec<[i32; 4]> {
+        let bbox = |object: &DrawObject| match object {
+            DrawObject::Path(path) => [path.bbox.x0, path.bbox.y0, path.bbox.x1, path.bbox.y1],
+            other => panic!("not a path: {other:?}"),
+        };
+        objects.iter().map(bbox).collect()
+    };
+    let before = paths(include_bytes!("data/draw147_undo_rotation_before.aff"));
+    let after = boxes(&paths(include_bytes!(
+        "data/draw147_undo_rotation_after.aff"
+    )));
+    let mut selection = Selection::default();
+    selection.add(0);
+    selection.add(1);
+
+    let mut objects = before.clone();
+    let step = Step::change(&objects, &selection);
+    transform(
+        &mut objects,
+        &selection,
+        TransformEntry::Rotate(45.0),
+        &NoFonts,
+    )
+    .unwrap();
+
+    // Turning back gives what `!Draw` saved, with the triangle a quarter of its width away.
+    let mut turned_back = objects.clone();
+    let back = TransformEntry::Rotate(-45.0);
+    transform(&mut turned_back, &selection, back, &NoFonts).unwrap();
+    for (ours, draw) in boxes(&turned_back).iter().zip(&after) {
+        for (ours, draw) in ours.iter().zip(draw) {
+            assert!((ours - draw).abs() <= 2, "{ours} is not {draw}");
+        }
+    }
+    assert!(after[0][0] - boxes(&before)[0][0] > 23_000);
+
+    let mut history = History::default();
+    history.push(step);
+    history.undo(&mut objects, &mut selection);
+    assert_eq!(objects, before);
 }
