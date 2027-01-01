@@ -141,8 +141,9 @@ pub struct PathStyle {
     pub end_cap: CapStyle,
     pub start_cap: CapStyle,
     pub winding: WindingRule,
-    pub cap_width: u16,
-    pub cap_length: u16,
+    /// Size of triangle caps, in sixteenths of the line width.
+    pub cap_width: u8,
+    pub cap_length: u8,
     pub dash: Option<DashPattern>,
 }
 
@@ -465,8 +466,8 @@ fn parse_single_object(
                 WindingRule::NonZero
             };
             let has_dash = (style_word & (1 << 7)) != 0;
-            let cap_width = ((style_word >> 16) & 0xFF) as u16;
-            let cap_length = ((style_word >> 24) & 0xFF) as u16;
+            let cap_width = (style_word >> 16) as u8;
+            let cap_length = (style_word >> 24) as u8;
 
             let mut cursor = 32;
             let dash = if has_dash {
@@ -782,8 +783,8 @@ pub(crate) fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
                 | (encode_cap(p.style.start_cap) << 4)
                 | winding_bit
                 | dash_bit
-                | ((p.style.cap_width as u32 & 0xFF) << 16)
-                | ((p.style.cap_length as u32 & 0xFF) << 24);
+                | (u32::from(p.style.cap_width) << 16)
+                | (u32::from(p.style.cap_length) << 24);
             write_u32(out, style_word);
 
             if let Some(dash) = &p.style.dash {

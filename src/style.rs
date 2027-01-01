@@ -166,8 +166,8 @@ impl PathLook {
             StyleChange::Join(join) => style.join = *join,
             StyleChange::StartCap(cap) => style.start_cap = *cap,
             StyleChange::EndCap(cap) => style.end_cap = *cap,
-            StyleChange::CapWidth(width) => style.cap_width = (*width).into(),
-            StyleChange::CapHeight(height) => style.cap_length = (*height).into(),
+            StyleChange::CapWidth(width) => style.cap_width = *width,
+            StyleChange::CapHeight(height) => style.cap_length = *height,
             StyleChange::Winding(winding) => style.winding = *winding,
             StyleChange::Font(_)
             | StyleChange::FontSize(_)

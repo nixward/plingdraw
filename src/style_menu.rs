@@ -312,7 +312,7 @@ impl<'a> Menu<'a> {
             self.entry(ui, now == cap, text, [change(cap)]);
         }
         let triangle = change(CapStyle::Triangle);
-        type Size = (&'static str, u16, fn(u8) -> StyleChange, Typed);
+        type Size = (&'static str, u8, fn(u8) -> StyleChange, Typed);
         let sizes: [Size; 2] = [
             (
                 "Triangle width",
@@ -332,7 +332,7 @@ impl<'a> Menu<'a> {
                 for size in CAP_SIZES {
                     let text = format!("×{}", f64::from(size) / CAP_UNITS);
                     let changes = [triangle.clone(), change(size)];
-                    self.entry(ui, now == u16::from(size), &text, changes);
+                    self.entry(ui, now == size, &text, changes);
                 }
                 if let Some(number) = number_box(ui, f64::from(now) / CAP_UNITS) {
                     self.choose([triangle.clone(), typed(number)]);

@@ -62,7 +62,7 @@ pub(crate) fn outline(path: &BezPath, style: &PathStyle, width: f64, tolerance: 
 
     let (start, end) = (style.start_cap, style.end_cap);
     if start == CapStyle::Triangle || end == CapStyle::Triangle {
-        let size = |sixteenths: u16| width * f64::from(sixteenths) / 16.0;
+        let size = |sixteenths: u8| width * f64::from(sixteenths) / 16.0;
         let (side, length) = (size(style.cap_width), size(style.cap_length));
         for (from, to) in open_ends(path) {
             if start == CapStyle::Triangle {

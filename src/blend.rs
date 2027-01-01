@@ -102,8 +102,8 @@ fn encloses(outer: &PathObject, inner: &PathObject) -> bool {
 fn gradation(from: &PathObject, to: &PathObject, kind: Blend, step: i32, count: i32) -> PathObject {
     let mix = |a, b| mix(a, b, step, count);
     let mut style = from.style.clone();
-    style.cap_width = mix(from.style.cap_width.into(), to.style.cap_width.into()) as u16;
-    style.cap_length = mix(from.style.cap_length.into(), to.style.cap_length.into()) as u16;
+    style.cap_width = mix(from.style.cap_width.into(), to.style.cap_width.into()) as u8;
+    style.cap_length = mix(from.style.cap_length.into(), to.style.cap_length.into()) as u8;
 
     let color = |a, b, if_transparent| mix_color(a, b, if_transparent, step, count);
     let mut path = PathObject {
