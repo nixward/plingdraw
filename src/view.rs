@@ -339,16 +339,35 @@ impl View {
     }
 
     fn change_zoom(&mut self, defaults: &mut NewDrawing, change: impl FnOnce(&mut Zoom)) {
-        let from = self.zoom.factor();
         // The middle of what can be seen of the sheet stays in place.
         let (width, height) = self.sheet_size();
-        let seen = Viewport {
-            width: self.window.width.min(width),
-            height: self.window.height.min(height),
-            ..self.window
+        let middle = (
+            self.window.width.min(width) / 2,
+            self.window.height.min(height) / 2,
+        );
+        self.change_zoom_about(middle, defaults, change);
+    }
+
+    /// Zooms in or out one step, and keeps what is this far right and down from the top left of
+    /// the window, in OS units, in place.
+    pub fn zoom_step_at(&mut self, at: (i32, i32), zoom_in: bool, defaults: &mut NewDrawing) {
+        let step = if zoom_in {
+            Zoom::zoom_in
+        } else {
+            Zoom::zoom_out
         };
+        self.change_zoom_about(at, defaults, step);
+    }
+
+    fn change_zoom_about(
+        &mut self,
+        at: (i32, i32),
+        defaults: &mut NewDrawing,
+        change: impl FnOnce(&mut Zoom),
+    ) {
+        let from = self.zoom.factor();
         change(&mut self.zoom);
-        let moved = seen.rezoomed(from, self.zoom.factor());
+        let moved = self.window.rezoomed_about(at, from, self.zoom.factor());
         self.window.scroll_x = moved.scroll_x;
         self.window.scroll_y = moved.scroll_y;
         defaults.zoom = self.zoom.factor();

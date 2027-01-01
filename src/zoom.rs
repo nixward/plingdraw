@@ -110,13 +110,18 @@ pub struct Viewport {
 impl Viewport {
     /// Keeps the middle of the window in place when the zoom changes (`0xbb48`).
     pub fn rezoomed(self, from: ZoomFactor, to: ZoomFactor) -> Self {
-        let scroll = |scroll: i32, to_middle: i32| {
-            let middle = f64::from(scroll) + f64::from(to_middle);
-            (middle * to.value() / from.value() - f64::from(to_middle)) as i32
+        self.rezoomed_about((self.width / 2, self.height / 2), from, to)
+    }
+
+    /// Keeps the point this far right and down from the top left in place when the zoom changes.
+    pub fn rezoomed_about(self, (x, y): (i32, i32), from: ZoomFactor, to: ZoomFactor) -> Self {
+        let scroll = |scroll: i32, to_point: i32| {
+            let point = f64::from(scroll) + f64::from(to_point);
+            (point * to.value() / from.value() - f64::from(to_point)) as i32
         };
         Self {
-            scroll_x: scroll(self.scroll_x, self.width / 2),
-            scroll_y: scroll(self.scroll_y, -(self.height / 2)),
+            scroll_x: scroll(self.scroll_x, x),
+            scroll_y: scroll(self.scroll_y, -y),
             ..self
         }
     }

@@ -228,6 +228,9 @@ impl PlingDrawApp {
 
     pub(super) fn mouse(&mut self, ui: &Ui, rect: egui::Rect, response: &egui::Response) {
         let (modifiers, origin) = ui.input(|input| (input.modifiers, input.pointer.press_origin()));
+        if let Some(at) = response.hover_pos() {
+            self.wheel_zoom(ui, at - rect.min);
+        }
         let view = self.window.view;
         let pointer = |position: Pos2| pointer_in(&view, rect, position);
         let scale = HitScale::new(view.zoom().factor().value());
@@ -315,6 +318,26 @@ impl PlingDrawApp {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// Zooms around the pointer with Ctrl and the wheel, or a pinch on a touchpad. `!Draw` has
+    /// nothing like it: see `docs/fixes.md`.
+    fn wheel_zoom(&mut self, ui: &Ui, at: Vec2) {
+        // One notch is spread over several frames, and its parts may not add up to it exactly.
+        const ENOUGH: f32 = 0.95 * WHEEL_NOTCH;
+        let by = ui.input(egui::InputState::zoom_delta).ln();
+        if by.is_finite() {
+            self.window.wheel_zoom += by;
+        }
+        let at = at * OS_UNITS_PER_POINT;
+        while self.window.wheel_zoom.abs() >= ENOUGH {
+            let zoom_in = self.window.wheel_zoom > 0.0;
+            self.window.wheel_zoom -= WHEEL_NOTCH.copysign(self.window.wheel_zoom);
+            let at = (at.x as i32, at.y as i32);
+            self.window
+                .view
+                .zoom_step_at(at, zoom_in, &mut self.new_drawing);
         }
     }
 

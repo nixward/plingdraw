@@ -594,6 +594,51 @@ fn stage4_the_wheel_scrolls() {
     assert!((after.1 - before.1 + 60).abs() <= 4, "{before:?} {after:?}");
 }
 
+/// Turns the wheel by a number of notches, and waits until `egui` has used all of it.
+fn turn_wheel(driver: &mut Driver, at: Pos2, notches: f32, modifiers: Modifiers) {
+    let wheel = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        phase: egui::TouchPhase::Move,
+        delta: egui::vec2(0.0, notches),
+        modifiers,
+    };
+    driver.frame(modifiers, vec![Event::PointerMoved(at), wheel]);
+    for _ in 0..40 {
+        driver.frame(modifiers, vec![]);
+    }
+}
+
+#[test]
+fn stage4_ctrl_and_the_wheel_zoom_around_the_pointer() {
+    let mut driver = with_squares();
+    let at = middle(&driver, LEFT);
+    let there = |driver: &Driver| {
+        let offset = (at - driver.origin) * 2.0;
+        driver
+            .app
+            .view()
+            .to_drawing(offset.x.into(), offset.y.into())
+    };
+    let before = there(&driver);
+    for zoom in [(2, 1), (3, 1), (4, 1)] {
+        turn_wheel(&mut driver, at, 1.0, Modifiers::CTRL);
+        assert_eq!(numbers(driver.app.view()), zoom);
+        let now = there(&driver);
+        assert!((now.0 - before.0).abs() <= 1024, "{before:?} {now:?}");
+        assert!((now.1 - before.1).abs() <= 1024, "{before:?} {now:?}");
+    }
+    turn_wheel(&mut driver, at, -3.0, Modifiers::CTRL);
+    assert_eq!(numbers(driver.app.view()), (1, 1));
+    // Zoom lock works as with the keys.
+    driver.key(Key::L);
+    turn_wheel(&mut driver, at, 2.0, Modifiers::CTRL);
+    assert_eq!(numbers(driver.app.view()), (4, 1));
+    // Without Ctrl, or over something else, it does not zoom.
+    turn_wheel(&mut driver, at, 1.0, Modifiers::NONE);
+    turn_wheel(&mut driver, pos2(5.0, 200.0), 1.0, Modifiers::CTRL);
+    assert_eq!(numbers(driver.app.view()), (4, 1));
+}
+
 /// The pointer position for a point in the drawing.
 fn on_screen(driver: &Driver, x: i32, y: i32) -> Pos2 {
     let point = driver.app.view().transform(0.5);

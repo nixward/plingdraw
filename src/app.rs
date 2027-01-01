@@ -120,6 +120,10 @@ const TRANSFORMS: [(&str, MakeEntry, &str, &str); 5] = [
     ("Magnify", TransformEntry::Magnify, "×", "1.0"),
 ];
 
+/// How much `egui` zooms for one notch of the wheel with Ctrl, as a natural logarithm: 40 points at
+/// 200 for each factor of e.
+const WHEEL_NOTCH: f32 = 0.2;
+
 /// What a drag with the mouse will do.
 #[derive(Debug, Clone, Copy)]
 enum Drag {
@@ -258,6 +262,8 @@ struct Window {
     last_press: Option<Press>,
     /// What the next drag pulls out a box for, once that is chosen in a menu.
     next_box: Option<BoxDrag>,
+    /// How far the wheel has been turned with Ctrl since the last step of the zoom.
+    wheel_zoom: f32,
     canvas: Option<(RenderKey, TextureHandle)>,
     dropped: Option<Dropped>,
     toolbox_shown: bool,
@@ -278,6 +284,7 @@ impl Window {
             context_menu: None,
             last_press: None,
             next_box: None,
+            wheel_zoom: 0.0,
             canvas: None,
             dropped: None,
             toolbox_shown: true,

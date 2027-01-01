@@ -546,15 +546,18 @@ desktop. What the buttons do here follows KDE programs. There is no setting for 
 | `!Draw` | Port |
 |---|---|
 | A drag with Shift and Adjust zooms to a box (`0xB7D4`) | Zoom to box in View, then a drag |
-| A double-click with Shift and Adjust zooms out (`0xB9F4`) | `^-` |
+| A double-click with Shift and Adjust zooms out (`0xB9F4`) | `^-`, or the wheel with Ctrl |
 | A drag with Ctrl sets the limits of the paper (`0x8B78`, `0x8BD4`) | Set paper edges and Set area inside margins in View, Paper, then a drag |
 | A click with Ctrl moves the limits (`0x8AA0`) | Not in the app. The two entries above can put them anywhere |
 
+- **Ctrl and the wheel:** in the app this zooms, a step for each notch, and keeps what is at the pointer in place. So does a
+  pinch on a touchpad. `PlingDrawApp::wheel_zoom` in `src/app/input.rs`.
 - **Boxes chosen in a menu:** the next drag is for the box, whatever the tool, and the status bar says so. Escape goes back to
   the tool. Points that are being edited stay so, but in `!Draw` setting the limits finishes that (`0x921C`).
   `Window::next_box` in `src/app.rs`.
 - **Tests:** `stage4_zoom_to_box_waits_for_a_drag`, `stage4_the_paper_menu_sets_the_limits`,
-  `stage4_ctrl_and_shift_with_the_mouse_leave_the_paper_and_zoom_alone`.
+  `stage4_ctrl_and_shift_with_the_mouse_leave_the_paper_and_zoom_alone`,
+  `stage4_ctrl_and_the_wheel_zoom_around_the_pointer`.
 
 ## Hints added to the window
 
