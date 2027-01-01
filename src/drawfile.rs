@@ -18,6 +18,8 @@ pub const DRAW_MAJOR_VERSION: u32 = 201;
 
 /// Object type of the grid settings that `!Draw` 1.47 saves after the options.
 pub(crate) const VIEW_SETTINGS: u32 = 17;
+/// Groups are handled recursively, so a damaged file could otherwise use up the stack.
+const MAX_GROUP_DEPTH: usize = 100;
 
 #[derive(Debug, Error)]
 pub enum DrawError {
@@ -37,6 +39,10 @@ pub enum DrawError {
     InvalidObjectSize { offset: usize, size: usize },
     #[error("malformed path stream at offset {offset}: unknown tag {tag}")]
     InvalidPathTag { offset: usize, tag: u32 },
+    #[error("path at offset {offset} does not start with a move")]
+    PathWithoutMove { offset: usize },
+    #[error("group at offset {offset} is inside more than {MAX_GROUP_DEPTH} others")]
+    GroupsTooDeep { offset: usize },
 }
 
 /// RISC OS ColourTrans word (`0xBBGGRR00`, or `0xFFFFFFFF` for transparent).
@@ -296,7 +302,7 @@ impl DrawDocument {
         let creator: [u8; 12] = bytes[12..24].try_into().unwrap();
         let bbox = read_bbox(bytes, 24);
 
-        let objects = parse_object_sequence(bytes, 40, bytes.len())?;
+        let objects = parse_object_sequence(bytes, 40, bytes.len(), 0)?;
         Ok(Self {
             major_version,
             minor_version,
@@ -345,6 +351,7 @@ fn parse_object_sequence(
     bytes: &[u8],
     mut offset: usize,
     end: usize,
+    depth: usize,
 ) -> Result<Vec<DrawObject>, DrawError> {
     let mut objects = Vec::new();
     while offset < end {
@@ -368,7 +375,7 @@ fn parse_object_sequence(
             });
         }
         let body = &bytes[offset + 8..offset + size];
-        let obj = parse_single_object(object_type, body, offset)?;
+        let obj = parse_single_object(object_type, body, offset, depth)?;
         objects.push(obj);
         offset += size;
     }
@@ -379,6 +386,7 @@ fn parse_single_object(
     object_type: u32,
     body: &[u8],
     obj_offset: usize,
+    depth: usize,
 ) -> Result<DrawObject, DrawError> {
     match object_type {
         // 0: Font Table (no bbox)
@@ -510,7 +518,10 @@ fn parse_single_object(
         6 if body.len() >= 28 => {
             let bbox = read_bbox(body, 0);
             let name: [u8; 12] = body[16..28].try_into().unwrap();
-            let children = parse_object_sequence(body, 28, body.len())?;
+            if depth > MAX_GROUP_DEPTH {
+                return Err(DrawError::GroupsTooDeep { offset: obj_offset });
+            }
+            let children = parse_object_sequence(body, 28, body.len(), depth + 1)?;
             Ok(DrawObject::Group(GroupObject {
                 bbox,
                 name,
@@ -562,6 +573,10 @@ fn parse_bez_path(
         let tag = read_u32(body, cursor);
         let tag_offset = base_offset + cursor;
         cursor += 4;
+        // `!Draw` refuses these files too (`0xc46c`).
+        if path.elements().is_empty() && matches!(tag, 5 | 6 | 8) {
+            return Err(DrawError::PathWithoutMove { offset: tag_offset });
+        }
         match tag {
             // 0: End of path
             0 => break,

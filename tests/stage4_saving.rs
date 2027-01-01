@@ -511,3 +511,54 @@ fn stage4_open_waits_for_another_prompt() {
     driver.choose("Discard");
     assert!(has_text(&driver, "other"));
 }
+
+/// An object, or a group around the objects in `body`.
+fn object(object_type: u32, body: &[u32]) -> Vec<u32> {
+    let size = 4 * (body.len() as u32 + 2);
+    [&[object_type, size], body].concat()
+}
+
+fn write_drawing(file: &Path, objects: &[u32]) {
+    let header = [0x7761_7244, 201, 0, 0, 0, 0, 0, 0, 0, 0];
+    let words = header.iter().chain(objects);
+    let bytes: Vec<u8> = words.flat_map(|word| word.to_le_bytes()).collect();
+    fs::write(file, bytes).unwrap();
+}
+
+#[test]
+fn stage4_damaged_files_are_refused_or_shown() {
+    let folder = Folder::new("damaged");
+    let file = folder.0.join("damaged.aff");
+    let mut driver = Driver::new(None);
+
+    // Paths that start with a line, a curve or a close.
+    for tag in [8, 6, 5] {
+        let mut path = vec![0, 0, 640, 640, 0, 0, 0, 0, tag];
+        path.extend([0; 7]);
+        write_drawing(&file, &object(2, &path));
+        driver.app.load_file(&file);
+        assert!(driver.app.objects().is_empty(), "{tag}");
+    }
+
+    let nested = |depth: usize| {
+        (0..depth).fold(Vec::new(), |inside, _| {
+            object(6, &[&[0, 0, 640, 640, 0, 0, 0], &inside[..]].concat())
+        })
+    };
+    write_drawing(&file, &nested(5000));
+    driver.app.load_file(&file);
+    assert!(driver.app.objects().is_empty());
+    write_drawing(&file, &nested(100));
+    driver.app.load_file(&file);
+    assert_eq!(driver.app.objects().len(), 1);
+    driver.frames();
+
+    // Transformed text whose position is too large to add up.
+    let most = i32::MAX as u32;
+    let mut text = vec![0, 0, 640, 640, 1 << 16, 0, 0, 1 << 16, most, most];
+    text.extend([0, 0, 0, 0, 6400, 6400, most, most, 0x41]);
+    write_drawing(&file, &object(12, &text));
+    driver.app.load_file(&file);
+    assert_eq!(driver.app.objects().len(), 1);
+    driver.frames();
+}

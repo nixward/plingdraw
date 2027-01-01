@@ -1019,8 +1019,9 @@ pub(crate) fn text_bbox(text: &TextObject, fonts: &dyn FontMetrics) -> DrawBBox 
 pub(crate) fn text_matrix(payload: &[u8]) -> [i32; 6] {
     let mut matrix = read_matrix(payload, field::MATRIX);
     let baseline = read_coord(payload, field::TEXT_BASELINE);
-    matrix[4] += baseline.0;
-    matrix[5] += baseline.1;
+    // Only a damaged file has numbers that are too large for this.
+    matrix[4] = matrix[4].wrapping_add(baseline.0);
+    matrix[5] = matrix[5].wrapping_add(baseline.1);
     matrix
 }
 
@@ -1044,7 +1045,7 @@ fn transformed_text_bbox(payload: &[u8], fonts: &dyn FontMetrics) -> DrawBBox {
     let length = string.len() as f64 * f64::from(size.0);
     let eighth = size.1 / 8;
     // `!Draw` allows for the descenders twice here (`0x1dfd0`).
-    matrix[5] -= eighth;
+    matrix[5] = matrix[5].wrapping_sub(eighth);
     let cell = Rect::new(
         0.0,
         (-eighth).into(),

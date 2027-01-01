@@ -954,7 +954,9 @@ On RISC OS a drawing is opened from the Filer, so `!Draw` has no command for it.
 - Open in the menu bar, or `^O`, asks for a file with the desktop's own window. `!Draw` does not use `^O`.
 - There is only one window, so the file replaces the drawing. If that has changes that are not saved, the app asks
   first, but only after a file is chosen.
-- If the file cannot be opened, the drawing stays as it was.
+- If the file cannot be opened, the drawing stays as it was. Like `!Draw`, the port refuses the whole file if it finds a
+  mistake in it, such as a path that does not start with a move (`0xC46C`), but it does not make all the checks.
+- It also refuses groups inside more than 100 others, which could use up the stack.
 - The window lists all files, because the library can only filter by what follows a dot, and not by `,aff`.
 
 ## Undo and redo
