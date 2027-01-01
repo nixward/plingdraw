@@ -136,11 +136,33 @@ impl PlingDrawApp {
         ctx.request_repaint();
     }
 
+    /// Shows something that did not work.
+    pub(super) fn failure_prompt(&mut self, ctx: &egui::Context) {
+        let Some(failure) = &self.failure else {
+            return;
+        };
+        let prompt = Modal::new("failure".into()).show(ctx, |ui| {
+            ui.set_max_width(TEXT_WINDOW_WIDTH);
+            ui.label(failure);
+            let button = ui.button("OK");
+            if ui.memory(|memory| memory.focused().is_none()) {
+                button.request_focus();
+            }
+            button.clicked()
+        });
+        if prompt.inner || prompt.should_close() {
+            self.failure = None;
+            release_keys(ctx);
+            ctx.request_repaint();
+        }
+    }
+
     /// Whether a window is open that the user has to answer first.
     pub(super) fn has_prompt(&self) -> bool {
         self.backup.found.is_some()
             || self.unsaved_prompt.is_some()
             || self.changed_prompt
+            || self.failure.is_some()
             || self.coordinate.is_some()
             || self.edited_text.is_some()
     }

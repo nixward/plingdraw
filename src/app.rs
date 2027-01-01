@@ -301,7 +301,7 @@ struct Files {
     save_as: Option<Answer>,
     export: Option<(Exporting, Answer)>,
     /// Gets what to tell the user once a picture has been exported.
-    exporting: Option<Receiver<String>>,
+    exporting: Option<Receiver<Result<String, String>>>,
     print: Arc<Print>,
     /// Gets the result while the user is being asked how to print.
     printing: Option<Receiver<Result<bool, PrintError>>>,
@@ -368,6 +368,8 @@ pub struct PlingDrawApp {
     unsaved_prompt: Option<Leaving>,
     /// Whether the user has to say what to do about a file that another program changed.
     changed_prompt: bool,
+    /// Something that did not work, until the user has seen it.
+    failure: Option<String>,
     quitting: bool,
     new_drawing: NewDrawing,
     printer: Printer,
@@ -433,6 +435,7 @@ impl Default for PlingDrawApp {
             after_saving: None,
             unsaved_prompt: None,
             changed_prompt: false,
+            failure: None,
             quitting: false,
             new_drawing,
             printer,
@@ -531,6 +534,7 @@ impl PlingDrawApp {
         self.after_saving = None;
         self.unsaved_prompt = None;
         self.changed_prompt = false;
+        self.failure = None;
         self.tool = Tool::default();
         self.select = SelectTool::default();
         self.text = TextEntry::default();
@@ -707,6 +711,7 @@ impl PlingDrawApp {
             self.recovery_prompt(ctx);
             self.unsaved_prompt(ctx);
             self.changed_prompt(ctx);
+            self.failure_prompt(ctx);
             self.coordinate_prompt(ctx);
             self.text_prompt(ctx);
         } else {

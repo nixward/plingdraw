@@ -331,7 +331,7 @@ impl PlingDrawApp {
                 true
             }
             Err(error) => {
-                self.status_message = format!("Cannot save {}: {error}", path.display());
+                self.fail(format!("Cannot save {}: {error}", path.display()));
                 false
             }
         }
@@ -435,7 +435,7 @@ impl PlingDrawApp {
             None => return,
             Some(Ok(path)) => path,
             Some(Err(error)) => {
-                self.status_message = error;
+                self.fail(error);
                 None
             }
         };
@@ -459,7 +459,7 @@ impl PlingDrawApp {
             None => return,
             Some(Ok(path)) => path,
             Some(Err(error)) => {
-                self.status_message = error;
+                self.fail(error);
                 None
             }
         };
@@ -478,8 +478,22 @@ impl PlingDrawApp {
         self.update_boxes();
         let exported = export(self.objects(), &self.fonts, path, format);
         let worked = exported.is_ok();
-        self.status_message = exported.unwrap_or_else(|error| error);
+        self.report(exported);
         worked
+    }
+
+    /// Says that something was done, or that it was not.
+    fn report(&mut self, result: Result<String, String>) {
+        match result {
+            Ok(message) => self.status_message = message,
+            Err(error) => self.fail(error),
+        }
+    }
+
+    /// Says that something did not work in a window, as it is easy to miss in the status bar.
+    fn fail(&mut self, error: String) {
+        self.status_message.clone_from(&error);
+        self.failure = Some(error);
     }
 
     /// The same without making the user wait, as a large picture can take seconds. Changes in the
@@ -492,8 +506,7 @@ impl PlingDrawApp {
         let (sender, result) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let message = export(&objects, &fonts, &path, format).unwrap_or_else(|error| error);
-            let _ = sender.send(message);
+            let _ = sender.send(export(&objects, &fonts, &path, format));
             ctx.request_repaint();
         });
         self.files.exporting = Some(result);
@@ -503,12 +516,13 @@ impl PlingDrawApp {
         let Some(result) = &self.files.exporting else {
             return;
         };
-        self.status_message = match result.try_recv() {
+        let exported = match result.try_recv() {
             Err(TryRecvError::Empty) => return,
-            Ok(message) => message,
-            Err(TryRecvError::Disconnected) => "Cannot export".to_owned(),
+            Ok(exported) => exported,
+            Err(TryRecvError::Disconnected) => Err("Cannot export".to_owned()),
         };
         self.files.exporting = None;
+        self.report(exported);
     }
 
     /// Asks where to export.
@@ -552,7 +566,7 @@ impl PlingDrawApp {
             None => return,
             Some(Ok(path)) => path,
             Some(Err(error)) => {
-                self.status_message = error;
+                self.fail(error);
                 None
             }
         };
@@ -561,12 +575,10 @@ impl PlingDrawApp {
         };
         match what {
             Exporting::Picture(format) => self.start_export(ctx, path, format),
-            Exporting::Part(file) => {
-                self.status_message = match save::write_file(&path, &file) {
-                    Ok(_) => format!("Saved {}", path.display()),
-                    Err(error) => format!("Cannot save {}: {error}", path.display()),
-                };
-            }
+            Exporting::Part(file) => match save::write_file(&path, &file) {
+                Ok(_) => self.status_message = format!("Saved {}", path.display()),
+                Err(error) => self.fail(format!("Cannot save {}: {error}", path.display())),
+            },
         }
     }
 

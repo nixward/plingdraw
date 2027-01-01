@@ -34,6 +34,7 @@
 - Nothing happened after choosing Open, Insert or Save as on a desktop without a window for choosing files. Now there is an
   error. The package also installs `libdbus-1-3`, which those windows need.
 - The windows for choosing files and printing could open behind the app. They stay in front of its first window.
+- A file that could not be saved or exported was only mentioned in the status bar. Now there is a window.
 - While a private file was being saved, other users could read the new one for a moment.
 - Saving over a read-only file replaced it. Now it is an error.
 - Curves with dashes of 0, which are dots, froze the program and used up the memory.

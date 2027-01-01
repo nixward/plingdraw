@@ -357,14 +357,15 @@ fn stage4_exporting_does_not_count_as_saving() {
             driver.labels.iter().any(|(text, _)| text.contains(error))
         });
         assert!(folder.files().is_empty());
+        driver.frames();
+        driver.choose("OK");
 
         driver.type_line("exported");
         driver.choose("File");
         driver.choose(&format!("Export {}", format.name()));
-        driver.wait_for(|_| file.exists());
-        driver.frames();
+        let exported = format!("Exported {}", file.display());
+        driver.wait_for(|driver| driver.shows(&exported));
         assert!(driver.app.is_modified() && has_text(&driver, "exported"));
-        assert!(driver.shows(&format!("Exported {}", file.display())));
         // Save still asks where, as the drawing has no file.
         fs::remove_file(&file).unwrap();
         driver.key(Key::S, Modifiers::CTRL);
@@ -408,8 +409,29 @@ fn stage4_cancelling_or_failing_to_save_changes_nothing() {
     assert!(driver.app.is_modified());
 
     let folder = Folder::new("fail");
-    assert!(!driver.app.save_file(&folder.0.join("none/a.aff")));
-    assert!(driver.app.is_modified());
+    let file = folder.0.join("none/a.aff");
+    driver
+        .app
+        .set_ask_where_to_save(move |_| Ok(Some(file.clone())));
+    // A window says so, also when the drawing would have been closed after saving.
+    assert!(!driver.close());
+    driver.choose("Save");
+    driver.wait_for(|driver| driver.shows("OK"));
+    let error = |(text, _): &(String, egui::Rect)| text.starts_with("Cannot save ");
+    assert!(driver.labels.iter().filter(|label| error(label)).count() > 1);
+    driver.frames();
+    driver.choose("OK");
+    assert!(!driver.shows("OK") && driver.app.is_modified());
+    assert!(!driver.commands.contains(&ViewportCommand::Close));
+
+    // So does one for a picture.
+    driver.choose("File");
+    driver.choose("Export SVG");
+    driver.wait_for(|driver| driver.shows("OK"));
+    driver.frames();
+    driver.key(Key::Enter, NONE);
+    driver.frames();
+    assert!(!driver.shows("OK"));
 }
 
 #[test]
