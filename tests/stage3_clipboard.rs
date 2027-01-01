@@ -251,3 +251,17 @@ fn stage3_text_in_a_tagged_object_keeps_its_font_when_pasted() {
     paste(&mut doc, &mut selection, &clipboard, (0, 0));
     assert_eq!(doc, [table(9), tagged(9)]);
 }
+
+#[test]
+fn stage3_pasting_something_very_far_away_does_not_overflow() {
+    let mut clipboard = copied();
+    for object in &mut clipboard.objects {
+        if let DrawObject::Text(text) = object {
+            text.bbox.x0 = i32::MIN;
+        }
+    }
+    let (mut doc, mut selection) = (file!("source"), Selection::default());
+    let count = doc.len();
+    paste(&mut doc, &mut selection, &clipboard, POINTER);
+    assert_eq!(doc.len(), count + 2);
+}

@@ -96,7 +96,9 @@ pub(crate) fn paste_objects(
     if let Some(from) = from
         && move_there
     {
-        translate(doc, selection, (to.0 - from.x0, to.1 - from.y0));
+        // Only a damaged file has boxes that are too far apart for this.
+        let by = (to.0.saturating_sub(from.x0), to.1.saturating_sub(from.y0));
+        translate(doc, selection, by);
     }
 }
 
