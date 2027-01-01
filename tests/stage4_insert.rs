@@ -552,7 +552,7 @@ fn stage4_dropped_files_go_to_the_pointer() {
 }
 
 #[test]
-fn stage4_inserting_abandons_the_line_being_typed_like_draw() {
+fn stage4_inserting_completes_the_line_being_typed() {
     let mut driver = Driver::new();
     driver.key(Key::F7, Modifiers::CTRL);
     let at = Pos2::new(200.0, 300.0);
@@ -570,5 +570,28 @@ fn stage4_inserting_abandons_the_line_being_typed_like_draw() {
     let tool = driver.app.tool();
     insert(&mut driver.app, "spr,ff9", (0, 0), false);
     assert!(driver.app.text_entry().is_empty());
-    assert_eq!((driver.app.objects().len(), driver.app.tool()), (1, tool));
+    assert_eq!((driver.app.objects().len(), driver.app.tool()), (2, tool));
+    let typed = |app: &PlingDrawApp| matches!(app.objects(), [DrawObject::Text(t), ..] if t.text == "typed");
+    assert!(typed(&driver.app));
+    // They are two steps.
+    driver.app.undo();
+    assert!(typed(&driver.app) && driver.app.objects().len() == 1);
+    driver.app.undo();
+    assert!(driver.app.objects().is_empty());
+
+    // A line that was typed first means that the drawing is not empty.
+    let mut driver = Driver::new();
+    driver.key(Key::F7, Modifiers::CTRL);
+    for pressed in [true, false] {
+        let event = Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: NONE,
+        };
+        driver.frame(NONE, vec![Event::PointerMoved(at), event], &[]);
+    }
+    driver.frame(NONE, vec![Event::Text("typed".into())], &[]);
+    insert(&mut driver.app, "sign,aff", (0, 0), false);
+    assert!(typed(&driver.app) && driver.app.is_modified());
 }

@@ -322,6 +322,15 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
 - **Port:** rounds it down, as above 1:1. `Zoom::zoom_to_box` in `src/zoom.rs`.
 - **Test:** `stage3_zoom_to_box_with_the_lock_still_shows_the_whole_box`.
 
+### Inserting a file while typing
+
+- **`!Draw`:** abandons the line of text, or the path or shape, that is being entered (`0x8518`). Undo does not bring it
+  back.
+- **Known from:** the code only.
+- **Port:** completes it first, as changing the tool does. It is a step of its own. `PlingDrawApp::add_contents` in
+  `src/app.rs`.
+- **Test:** `stage4_inserting_completes_the_line_being_typed`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

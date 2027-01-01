@@ -446,6 +446,8 @@ impl PlingDrawApp {
     }
 
     fn add_contents(&mut self, files: Vec<(&Path, Contents)>, at: Coord, replace: bool) {
+        // `!Draw` abandons what is being entered (`0x8518`): see `docs/fixes.md`.
+        self.complete_entry();
         self.cancel();
         self.finish_points(true);
         self.last_press = None;
