@@ -4,11 +4,60 @@ use plingdraw::desktop_scale::{
     SCALE_VARIABLE, is_chosen, read_settings, scale_to_set, watch_settings, zoom_after_change,
 };
 use plingdraw::recovery::{self, Recovery};
+use std::ffi::OsString;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+const USAGE: &str = "\
+Usage: plingdraw [file]
+
+Draws, and edits RISC OS DrawFiles. The file can also be a sprite file, a JPEG or text.
+
+  -h, --help     Show this
+  -V, --version  Show the version";
+
+/// What the program was asked to do.
+#[derive(Debug, PartialEq)]
+enum Request {
+    Open(Option<PathBuf>),
+    /// Print this and stop.
+    Say(String),
+    /// There is no such option.
+    Unknown(String),
+}
+
+impl Request {
+    /// Only the first file is used. Anything after `--` is a file, even if it starts with `-`.
+    fn of(arguments: impl IntoIterator<Item = OsString>) -> Self {
+        let mut arguments = arguments.into_iter();
+        let Some(first) = arguments.next() else {
+            return Self::Open(None);
+        };
+        match first.to_str() {
+            Some("-h" | "--help") => Self::Say(USAGE.to_owned()),
+            Some("-V" | "--version") => {
+                Self::Say(format!("plingdraw {}", env!("CARGO_PKG_VERSION")))
+            }
+            Some("--") => Self::Open(arguments.next().map(PathBuf::from)),
+            Some(option) if option.starts_with('-') => Self::Unknown(option.to_owned()),
+            _ => Self::Open(Some(first.into())),
+        }
+    }
+}
+
 fn main() -> eframe::Result<()> {
+    let initial_file = match Request::of(std::env::args_os().skip(1)) {
+        Request::Open(file) => file,
+        Request::Say(text) => {
+            println!("{text}");
+            return Ok(());
+        }
+        Request::Unknown(option) => {
+            eprintln!("plingdraw: unknown option {option}\n\n{USAGE}");
+            std::process::exit(2);
+        }
+    };
     let present = std::env::var_os(SCALE_VARIABLE);
     let scale = scale_to_set(present.as_deref(), read_settings().as_deref());
     if let Some(scale) = scale {
@@ -16,7 +65,6 @@ fn main() -> eframe::Result<()> {
         unsafe { std::env::set_var(SCALE_VARIABLE, scale.to_string()) };
     }
 
-    let initial_file = std::env::args_os().nth(1).map(PathBuf::from);
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1024.0, 768.0])
@@ -71,4 +119,24 @@ fn open_window(scale_was_set: bool) -> std::io::Result<()> {
     // Until somebody waits for it, a closed window would stay in the list of programs.
     std::thread::spawn(move || window.wait());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(arguments: &[&str]) -> Request {
+        Request::of(arguments.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn options_are_not_taken_for_files() {
+        let open = |file: &str| Request::Open(Some(file.into()));
+        assert_eq!(request(&[]), Request::Open(None));
+        assert_eq!(request(&["a.aff", "b.aff"]), open("a.aff"));
+        assert_eq!(request(&["--", "-h"]), open("-h"));
+        assert_eq!(request(&["--help"]), Request::Say(USAGE.to_owned()));
+        assert!(matches!(request(&["-V"]), Request::Say(text) if text.starts_with("plingdraw ")));
+        assert_eq!(request(&["--no"]), Request::Unknown("--no".to_owned()));
+    }
 }

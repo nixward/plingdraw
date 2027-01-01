@@ -4,6 +4,7 @@
 
 ### Added
 
+- The options `--help` and `--version`.
 - Changes that are not saved are copied within 30 seconds. If the program stops, the next one to start offers to recover
   them.
 - A manual page, and a description for software centres.

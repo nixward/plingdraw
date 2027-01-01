@@ -4,6 +4,9 @@ plingdraw \- draw, and edit RISC OS DrawFiles
 .SH SYNOPSIS
 .B plingdraw
 .RI [ file ]
+.br
+.B plingdraw
+.BR \-\-help " | " \-\-version
 .SH DESCRIPTION
 .B plingdraw
 is a vector drawing program that works like !Draw on RISC OS, and uses the same files.
@@ -12,6 +15,9 @@ The
 .I file
 can be a DrawFile, which is opened. A sprite file, a JPEG or a text file starts a new drawing with it instead.
 Only the first file is opened.
+Put
+.B \-\-
+before a file whose name starts with a dash.
 .SH KEYS
 The menus show the keys for most commands. The function keys do the same as in !Draw.
 .TP
