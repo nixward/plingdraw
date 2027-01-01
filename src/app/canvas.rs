@@ -112,7 +112,7 @@ impl PlingDrawApp {
             Tool::Text if self.text.is_empty() => "Click where the text starts",
             Tool::Text => "Type the text. Return starts another line",
             Tool::Path(_) if self.draw.is_empty() => "Click where the path starts",
-            Tool::Path(_) => "Click for each point. Double-click to finish",
+            Tool::Path(_) => "Click for each point. Double-click or right-click to finish",
             Tool::Shape(ShapeTool::Rectangle) if self.draw.is_empty() => "Click for a corner",
             Tool::Shape(ShapeTool::Rectangle) => "Click for the opposite corner",
             Tool::Shape(ShapeTool::Ellipse) if self.draw.is_empty() => "Click for the centre",

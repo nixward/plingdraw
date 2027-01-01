@@ -24,6 +24,8 @@
   pictures that did not change.
 - Drawings are drawn by several threads at once, and the app can be used while it exports a picture.
 - Save, in the question before a drawing is closed, only asks for a name if the drawing has none.
+- The right button opens the menu at the pointer, about the object there, and finishes what is being drawn. It was the middle
+  button, where the wheel scrolled the drawing by accident.
 - Shift with a click adds an object to the selection or removes it, and Shift with a drag adds those inside a box. The
   right button did this before.
 - Points of a path are dragged with the left button, not the right one. A click outside the path finishes editing.
@@ -45,6 +47,7 @@
 - While a private file was being saved, other users could read the new one for a moment.
 - Saving to a link to a file that is not there replaced the link. Saving failed if the name was very long, or if the file
   could be changed but not its directory.
+- The README said that a double-click edits the points of a path. It selects what is below.
 - A very quick click, such as a tap on a touchpad, could do nothing on the drawing.
 - Saving over a read-only file replaced it. Now it is an error.
 - Curves with dashes of 0, which are dots, froze the program and used up the memory.

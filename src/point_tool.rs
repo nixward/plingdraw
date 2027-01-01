@@ -36,13 +36,13 @@ impl PointTool {
         Some(Self::new(edit, objects, std::mem::take(selection)))
     }
 
-    /// Edits the path that was just drawn.
-    pub fn open_last(objects: &[DrawObject]) -> Option<Self> {
-        let edit = PathEdit::open(objects, objects.len().checked_sub(1)?, false)?;
-        Some(Self::new(edit, objects, Selection::default()))
+    /// Whether [`Self::enter`] would find a path here.
+    pub fn can_enter(objects: &[DrawObject], at: Coord, scale: HitScale) -> bool {
+        PathEdit::enter(objects, at, scale).is_some()
     }
 
-    /// ADJUST click with a drawing tool and nothing entered yet (`0x13698`).
+    /// Edits the path here with a drawing tool in use and nothing entered yet. That is a click with
+    /// ADJUST in `!Draw` (`0x13698`).
     pub fn enter(objects: &[DrawObject], at: Coord, scale: HitScale) -> Option<Self> {
         let edit = PathEdit::enter(objects, at, scale)?;
         Some(Self::new(edit, objects, Selection::default()))
@@ -82,9 +82,9 @@ impl PointTool {
             .is_some_and(|path| point_at(path, at, scale).is_some())
     }
 
-    /// Picks the point here for the menu, unless there is one already.
+    /// Picks the point here for the menu. If there is none, the one that is picked stays so.
     pub fn pick_for_menu(&mut self, objects: &[DrawObject], at: Coord, scale: HitScale) {
-        if self.picked().is_none() {
+        if self.is_on_point(objects, at, scale) {
             self.edit.pick(objects, at, scale);
         }
     }

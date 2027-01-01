@@ -15,7 +15,7 @@ use plingdraw::style::StyleChange;
 const NONE: Modifiers = Modifiers::NONE;
 const CTRL: Modifiers = Modifiers::CTRL;
 const SELECT: PointerButton = PointerButton::Primary;
-const ADJUST: PointerButton = PointerButton::Secondary;
+const RIGHT_BUTTON: PointerButton = PointerButton::Secondary;
 const LINE: Tool = path_tool(false, false);
 const RED: DrawColor = DrawColor::from_rgb(0xdd, 0, 0);
 
@@ -190,7 +190,7 @@ fn stage4_lines_go_where_the_clicks_are_and_end_with_a_double_click() {
 }
 
 #[test]
-fn stage4_return_and_adjust_complete_a_path_and_escape_abandons_it() {
+fn stage4_return_and_the_right_button_complete_a_path_and_escape_abandons_it() {
     let mut driver = Driver::with_tool(CTRL, Key::F8);
     driver.click(A);
     driver.click(B);
@@ -199,7 +199,7 @@ fn stage4_return_and_adjust_complete_a_path_and_escape_abandons_it() {
     assert_eq!(kinds(driver.paths()[0]), "MC");
     driver.click(A);
     driver.click(B);
-    driver.press(C, ADJUST);
+    driver.press(C, RIGHT_BUTTON);
     assert_eq!(driver.paths().len(), 2);
     driver.click(A);
     driver.click(B);

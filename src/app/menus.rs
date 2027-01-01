@@ -358,8 +358,8 @@ impl PlingDrawApp {
         }
     }
 
-    /// Shows a menu at the pointer when the middle button is pressed, which is MENU in RISC OS.
-    /// The right button is ADJUST, as in `!Draw`.
+    /// Shows a menu at the pointer when the right button is pressed, or finishes what is being
+    /// entered. In RISC OS the middle button is MENU and the right one ADJUST: see `docs/fixes.md`.
     pub(super) fn show_context_menu(
         &mut self,
         ui: &Ui,
@@ -369,19 +369,27 @@ impl PlingDrawApp {
         let pressed = ui.input(|input| {
             let pointer = &input.pointer;
             let at = pointer.interact_pos().filter(|_| pointer.any_pressed());
-            at.map(|at| (at, pointer.button_pressed(PointerButton::Middle)))
+            at.map(|at| (at, pointer.button_pressed(PointerButton::Secondary)))
         });
         // A menu is above the drawing, and so are its submenus.
-        if let Some((at, middle)) = pressed
+        if let Some((at, right)) = pressed
             && ui.ctx().layer_id_at(at) == Some(response.layer_id)
         {
             self.window.context_menu = None;
-            if middle && response.contains_pointer() && self.drag.is_none() {
-                self.select_for_menu(pointer_in(&self.window.view, rect, at).at);
-                self.window.context_menu = Some(at);
+            if right && response.contains_pointer() && self.drag.is_none() {
+                self.window.last_press = None;
+                if self.window.next_box.take().is_some() {
+                    // It only cancels the box.
+                } else if self.is_entering() {
+                    self.complete_entry();
+                } else {
+                    let in_drawing = pointer_in(&self.window.view, rect, at).at;
+                    self.select_for_menu(in_drawing);
+                    self.window.context_menu = Some((at, in_drawing));
+                }
             }
         }
-        let Some(at) = self.window.context_menu else {
+        let Some((at, in_drawing)) = self.window.context_menu else {
             return;
         };
         let mut open = true;
@@ -399,7 +407,11 @@ impl PlingDrawApp {
                 return;
             }
             let mut chosen = None;
-            self.edit_item(ui, &mut chosen);
+            if self.tool == Tool::Select {
+                self.edit_item(ui, &mut chosen);
+            } else {
+                self.edit_here_item(ui, in_drawing);
+            }
             ui.separator();
             self.clipboard_items(ui, &mut chosen);
             ui.separator();
@@ -417,6 +429,17 @@ impl PlingDrawApp {
         let can_edit = is_text || selected_path(objects, selection).is_some();
         let text = if is_text { "Edit text" } else { "Edit points" };
         item(ui, can_edit, text, Command::Edit, chosen);
+    }
+
+    /// Edits the path under the menu while a drawing tool is in use, when nothing is selected.
+    fn edit_here_item(&mut self, ui: &mut Ui, at: Coord) {
+        let scale = HitScale::new(self.window.view.zoom().factor().value());
+        let can_edit = PointTool::can_enter(self.objects(), at, scale);
+        let button = egui::Button::new("Edit points");
+        if ui.add_enabled(can_edit, button).clicked() {
+            self.enter_points(at, scale);
+            ui.close();
+        }
     }
 
     /// `!Draw`'s path edit menu (`0x18b24`).

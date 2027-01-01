@@ -79,7 +79,7 @@ preferably on KDE too:
 - Copying and pasting between two windows of the app, and with a program such as Inkscape, in both directions.
 - Dropping a DrawFile, a sprite file and a JPEG, and where they land.
 - The title bar, resizing, and the icon in the dock.
-- The middle button for the menu, dragging with the right button, and scrolling with a touchpad.
+- The right button for the menu, Ctrl with the wheel, and scrolling and pinching with a touchpad.
 - Opening, saving and printing.
 
 ## What to check first

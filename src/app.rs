@@ -135,10 +135,9 @@ enum Drag {
     Box(BoxDrag, Coord),
 }
 
-/// A button that was pressed, which may become a double-click.
+/// A press of the left button, which may become a double-click.
 #[derive(Debug, Clone, Copy)]
 struct Press {
-    button: PointerButton,
     time: f64,
     at: Pos2,
 }
@@ -257,8 +256,8 @@ struct Window {
     canvas_rect: egui::Rect,
     /// Where the pointer last was in the window, from the top left.
     pointer: Vec2,
-    /// Where the menu at the pointer is, if it is open.
-    context_menu: Option<Pos2>,
+    /// Where the menu at the pointer is, if it is open, and the place in the drawing.
+    context_menu: Option<(Pos2, Coord)>,
     last_press: Option<Press>,
     /// What the next drag pulls out a box for, once that is chosen in a menu.
     next_box: Option<BoxDrag>,
@@ -1078,6 +1077,7 @@ impl PlingDrawApp {
     /// Edits the path at the pointer, if the topmost object there is one (`0x13698`).
     fn enter_points(&mut self, at: Coord, scale: HitScale) {
         self.points = PointTool::enter(self.objects(), at, scale);
+        self.window.last_press = None;
     }
 
     /// Edits the selected path or text, if it is the only object selected (`0x115bc`, `0x12514`).

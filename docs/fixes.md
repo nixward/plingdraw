@@ -529,13 +529,13 @@ look for them. The commands do the same as in `!Draw`. The menus are in `src/app
 | Edit in Select | Edit points or Edit text at the top of Object, whose entries become those of the path edit menu |
 | Style | Style, and the panel beside the drawing |
 
-The middle button, which is Menu in RISC OS, opens a short menu at the pointer with the clipboard and the order of
-objects. If nothing is selected, it first selects the object there. While points are edited it has the path edit menu, and
-first picks the point there if none is. The right button is still Adjust.
+The right button opens a short menu at the pointer with the clipboard and the order of objects. It first selects the object
+there, unless that is part of the selection. While points are edited it has the path edit menu, and first picks the point
+there, if there is one. See also [the mouse](#mouse-changed-to-that-of-other-programs).
 `PlingDrawApp::show_context_menu` in `src/app/menus.rs`.
 
 - **Tests:** `stage4_every_menu_opens_and_has_its_commands`,
-  `stage4_the_middle_button_opens_a_menu_about_the_object_there`,
+  `stage4_the_right_button_opens_a_menu_about_the_object_there`,
   `stage4_the_menu_at_the_pointer_is_about_the_point_there`.
 
 ## Mouse changed to that of other programs
@@ -545,6 +545,9 @@ desktop. What the buttons do here follows KDE programs. There is no setting for 
 
 | `!Draw` | Port |
 |---|---|
+| Menu, the middle button, opens the menu | The right button does |
+| A click with Adjust finishes the path, shape or text being entered, and then edits its points (`0x13698`) | The right button finishes it, and nothing more |
+| A click with Adjust and a drawing tool edits the path there (`0x13698`) | Edit points in the menu at the pointer |
 | A click with Adjust adds an object to the selection, or removes it (`0x20D44`) | A click with Select and Shift |
 | A drag with Adjust adds what a box touches to the selection, if there is one (`0x20DEC`) | A drag with Select and Shift, which needs no selection, and adds what is inside the box |
 | A drag with Select and Shift clears the selection first (`0x20B68`) | It adds to the selection |
@@ -569,6 +572,7 @@ desktop. What the buttons do here follows KDE programs. There is no setting for 
   `stage4_ctrl_and_the_wheel_zoom_around_the_pointer`,
   `stage4_the_left_button_drags_points_and_finishes_outside_the_path`,
   `stage4_a_click_moves_on_to_another_path_or_finishes`,
+  `stage4_the_right_button_finishes_what_is_drawn_and_then_opens_the_menu`,
   `stage4_clicks_select_when_the_button_is_pressed`,
   `stage4_a_box_is_undone_together_with_the_click_that_started_it`.
 

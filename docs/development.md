@@ -92,7 +92,7 @@ Times are local (UTC+11).
 | Separate lists of fixes and quirks | So that nobody "fixes" something that is copied on purpose, or copies a mistake that was fixed |
 | Modern keys by default, with no setting for the old ones | New users should not have to relearn them. All the function keys of `!Draw` still work |
 | KDE's guidelines as the model for the interface | They suit a dense desktop editor, and were already the closest match |
-| Right button stays Adjust, and the middle button opens the menu | Adjust is part of how `!Draw` selects and edits. Menu is also the middle button in RISC OS |
+| Mouse buttons as in KDE programs, and not Select, Menu and Adjust | The user first kept those of RISC OS, but found pressing the wheel for the menu awkward, as it scrolls so easily. Dragging points and adding to the selection also work on a touchpad now |
 | Apache-2.0 only, instead of a choice with MIT | Much of the program is a port of `!Draw`, which is published under Apache-2.0 |
 
 ## Compatibility with `!Draw`

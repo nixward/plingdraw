@@ -35,9 +35,9 @@ It needs X11, or XWayland on a Wayland desktop. Drawings look best with the font
 
 ## Use
 
-Click an object to select it, and drag it or its handles. Double-click a path to edit its points. The middle mouse
-button opens the menu at the pointer, and the right button adds to the selection, as in RISC OS. The status bar says
-what to do next, and the menus show the keys.
+Click an object to select it, and drag it or its handles. Shift with a click adds to the selection, and a double-click
+selects what is below. The right button opens a menu about the object at the pointer, where Edit points is for paths. Ctrl
+and the wheel zoom. The status bar says what to do next, and the menus show the keys.
 
 ## Development
 

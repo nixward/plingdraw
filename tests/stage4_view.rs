@@ -1389,7 +1389,7 @@ fn stage4_clicks_on_nothing_are_not_undo_steps() {
     let mut driver = with_squares();
     let (none, select) = (Modifiers::NONE, PointerButton::Primary);
     let nothing = middle(&driver, LEFT) + egui::vec2(0.0, 100.0);
-    driver.click(nothing, PointerButton::Secondary, none);
+    driver.click(nothing, select, Modifiers::SHIFT);
     driver.click(nothing, select, none);
     driver.drag(nothing, nothing + egui::vec2(5.0, 20.0), select, none);
     assert!(!driver.app.can_undo());
@@ -1553,7 +1553,7 @@ fn words(driver: &Driver) -> Vec<String> {
 
 const NONE: Modifiers = Modifiers::NONE;
 const SELECT: PointerButton = PointerButton::Primary;
-const ADJUST: PointerButton = PointerButton::Secondary;
+const RIGHT_BUTTON: PointerButton = PointerButton::Secondary;
 
 #[test]
 fn stage4_typed_text_is_added_to_a_new_drawing() {
@@ -1609,7 +1609,7 @@ fn stage4_buttons_complete_lines_of_text() {
     driver.click(b, SELECT, NONE);
     assert_eq!(words(&driver), ["a"]);
     type_keys(&mut driver, "b");
-    driver.click(c, ADJUST, NONE);
+    driver.click(c, RIGHT_BUTTON, NONE);
     assert_eq!(words(&driver), ["a", "b"]);
     assert!(driver.app.text_entry().is_empty());
 
@@ -1984,7 +1984,7 @@ fn stage4_the_status_bar_says_what_to_do_next() {
     driver.frame(NONE, vec![]);
     assert!(shows(
         &driver,
-        "Click for each point. Double-click to finish"
+        "Click for each point. Double-click or right-click to finish"
     ));
 }
 

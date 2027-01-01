@@ -721,9 +721,9 @@ fn stage4_every_menu_opens_and_has_its_commands() {
 }
 
 #[test]
-fn stage4_the_middle_button_opens_a_menu_about_the_object_there() {
+fn stage4_the_right_button_opens_a_menu_about_the_object_there() {
     let mut driver = Driver::with_squares();
-    let menu = PointerButton::Middle;
+    let menu = PointerButton::Secondary;
     let is_open = |driver: &Driver| driver.labels.iter().any(|(text, _)| text == "Duplicate");
     let at = on_screen(&driver, 1);
     driver.click_with(at, menu);
@@ -733,21 +733,33 @@ fn stage4_the_middle_button_opens_a_menu_about_the_object_there() {
     assert_eq!(driver.corners(), [BOXES[0], BOXES[2], BOXES[1]]);
     assert!(!is_open(&driver));
 
-    // It does not change a selection, and Escape closes it.
+    // It selects another object instead, and Escape closes it.
     let at = on_screen(&driver, 0);
     driver.click_with(at, menu);
-    assert_eq!(driver.picked(), [3]);
+    assert_eq!(driver.picked(), [1]);
     assert!(is_open(&driver));
     driver.key(NONE, Key::Escape);
     driver.frames();
     assert!(!is_open(&driver));
-    assert_eq!(driver.picked(), [3]);
+    assert_eq!(driver.picked(), [1]);
 
     // So does a click outside it.
     driver.click_with(at, menu);
     assert!(is_open(&driver));
     let outside = at - egui::vec2(20.0, 20.0);
     driver.click(outside);
+    assert!(!is_open(&driver));
+
+    // Several objects stay selected if it is one of them.
+    driver.key(CTRL, Key::A);
+    driver.click_with(at, menu);
+    assert_eq!(driver.picked(), [1, 2, 3]);
+    assert!(is_open(&driver));
+    driver.key(NONE, Key::Escape);
+    driver.frames();
+
+    // The middle button does not open it.
+    driver.click_with(at, PointerButton::Middle);
     assert!(!is_open(&driver));
 
     // Nothing is selected or recorded where there is nothing.

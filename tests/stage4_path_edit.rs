@@ -17,7 +17,7 @@ const NONE: Modifiers = Modifiers::NONE;
 const CTRL: Modifiers = Modifiers::CTRL;
 const SHIFT: Modifiers = Modifiers::SHIFT;
 const SELECT: PointerButton = PointerButton::Primary;
-const ADJUST: PointerButton = PointerButton::Secondary;
+const MENU: PointerButton = PointerButton::Secondary;
 const LINE: Tool = Tool::Path(PathTool {
     curved: false,
     closed: false,
@@ -197,7 +197,9 @@ impl Driver {
 
     /// Edits the path at a point, which is picked.
     fn edit_at(&mut self, at: Pos2) {
-        self.click(at, ADJUST);
+        self.click(at, MENU);
+        self.frames();
+        self.choose("Edit points");
         assert!(self.editing());
         self.wait();
     }
@@ -298,39 +300,44 @@ fn stage4_the_left_button_drags_points_and_finishes_outside_the_path() {
 }
 
 #[test]
-fn stage4_adjust_while_drawing_goes_on_to_edit_the_path() {
+fn stage4_the_right_button_finishes_what_is_drawn_and_then_opens_the_menu() {
     let mut driver = Driver::new();
     driver.key(CTRL, Key::F9);
     for at in [A, B] {
         driver.click(at, SELECT);
     }
-    driver.click(C, ADJUST);
-    assert!(driver.editing());
+    driver.click(C, MENU);
+    driver.frames();
+    assert!(!driver.editing() && !driver.has_label("Edit points"));
     assert_eq!(driver.kinds(0), "ML");
-    // Nothing is picked until a point is clicked.
-    assert_eq!(driver.app.point_tool().unwrap().picked(), None);
-    driver.wait();
+    // The next click starts another path, even at once and in the same place.
+    driver.click(B, SELECT);
+    assert!(!driver.app.draw_tool().is_empty());
+    driver.key(NONE, Key::Escape);
+
+    driver.edit_at(B);
     driver.drag(B, D, NONE);
     assert_eq!(driver.end(0, 1), driver.in_drawing(D));
     driver.click(OUTSIDE, SELECT);
+    assert_eq!(driver.app.tool(), LINE);
     // What was drawn and what was edited are two steps.
     driver.key(NONE, Key::F8);
     assert_eq!(driver.end(0, 1), driver.in_drawing(B));
     driver.key(NONE, Key::F8);
     assert!(driver.app.objects().is_empty());
 
-    // A rectangle too, but not text, or a path that was too short to keep.
+    // A rectangle and a line of text too.
     driver.choose("Tools");
     driver.choose("Rectangle");
     driver.click(A, SELECT);
-    driver.click(C, ADJUST);
-    assert!(driver.editing());
+    driver.click(C, MENU);
+    assert!(driver.app.draw_tool().is_empty());
     driver.key(CTRL, Key::F7);
     driver.click(D, SELECT);
     driver.frame(NONE, vec![Event::Text("a".into())]);
-    driver.wait();
-    driver.click(D, ADJUST);
-    assert!(!driver.editing());
+    driver.click(D, MENU);
+    driver.frames();
+    assert!(driver.app.text_entry().is_empty() && !driver.has_label("Edit points"));
     assert_eq!(driver.app.objects().len(), 2);
 }
 
@@ -607,12 +614,22 @@ fn stage4_saving_while_editing_updates_the_box_and_goes_on() {
 fn stage4_the_menu_at_the_pointer_is_about_the_point_there() {
     let mut driver = Driver::with_selected_line();
     driver.key(CTRL, Key::E);
-    driver.click(B, PointerButton::Middle);
+    driver.click(B, MENU);
     driver.frames();
     assert!(driver.has_label("Flatten join") && !driver.has_label("Duplicate"));
     driver.choose("Add point");
     assert_eq!(driver.kinds(0), "MLLL");
     assert!(driver.editing());
+    // It picks another point if there is one, and otherwise keeps it.
+    for (at, picked) in [(C, C), (OUTSIDE, C), (A, A)] {
+        driver.click(at, MENU);
+        let point = driver.app.point_tool().unwrap();
+        let (x, y) = point.coordinate(driver.app.objects()).unwrap();
+        assert_eq!((x.into(), y.into()), driver.in_drawing(picked));
+        driver.key(NONE, Key::Escape);
+        driver.frames();
+    }
+    driver.click(C, SELECT);
     // The Object menu has the same entries.
     driver.choose("Object");
     driver.choose("Close path");

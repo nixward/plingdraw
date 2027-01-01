@@ -206,22 +206,15 @@ impl PlingDrawApp {
         true
     }
 
-    /// Selects the object here, or picks the point, so that the menu is about it, unless
-    /// something is selected.
+    /// Selects the object here, or picks the point, so that the menu is about it. What is selected
+    /// stays so if this is part of it.
     pub(super) fn select_for_menu(&mut self, at: Coord) {
-        if let Some(points) = &mut self.points {
-            let scale = HitScale::new(self.window.view.zoom().factor().value());
-            points.pick_for_menu(&self.document.objects, at, scale);
-            return;
-        }
-        if self.tool != Tool::Select || !self.select.selection().is_empty() {
-            return;
-        }
-        let objects = &self.document.objects[..];
         let scale = HitScale::new(self.window.view.zoom().factor().value());
-        let step = self.select.press(objects, at, scale);
-        // Nothing may have been there.
-        if let Some(step) = step.filter(|_| !self.select.selection().is_empty()) {
+        if let Some(points) = &mut self.points {
+            points.pick_for_menu(&self.document.objects, at, scale);
+        } else if self.tool == Tool::Select
+            && let Some(step) = self.select.press(&self.document.objects, at, scale)
+        {
             self.document.history.push(step);
         }
     }
@@ -338,7 +331,7 @@ impl PlingDrawApp {
         }
     }
 
-    /// Handles the buttons that were just pressed.
+    /// Handles the left button if it was just pressed. The right one is for the menu.
     ///
     /// The Wimp reports clicks then, not when the button is released, so a drag can start
     /// on an object that was not selected before. The events are used because egui forgets where a
@@ -354,11 +347,10 @@ impl PlingDrawApp {
             let press = |event: &Event| match *event {
                 Event::PointerButton {
                     pos: at,
-                    button: button @ (PointerButton::Primary | PointerButton::Secondary),
+                    button: PointerButton::Primary,
                     pressed: true,
                     ..
                 } => Some(Press {
-                    button,
                     time: input.time,
                     at,
                 }),
@@ -384,94 +376,57 @@ impl PlingDrawApp {
             (input.max_double_click_delay, input.max_click_dist)
         });
         let double = self.window.last_press.take().is_some_and(|last| {
-            last.button == press.button
-                && press.time - last.time <= delay
-                && last.at.distance(press.at) <= distance
+            press.time - last.time <= delay && last.at.distance(press.at) <= distance
         });
         if !double {
             self.window.last_press = Some(press);
         }
 
         if self.points.is_some() {
-            if press.button == PointerButton::Primary {
-                self.press_points(double, pointer.at, scale);
-            }
+            self.press_points(double, pointer.at, scale);
             return;
         }
         match self.tool {
             Tool::Select => {}
             Tool::Text => {
-                self.press_text(press.button, double, pointer, scale);
+                self.press_text(double, pointer.snapped);
                 return;
             }
             Tool::Path(_) | Tool::Shape(_) => {
-                self.press_draw(press.button, double, pointer, scale);
+                self.press_draw(double, pointer.snapped);
                 return;
             }
         }
         let objects = &self.document.objects[..];
         let at = pointer.at;
-        let step = match (press.button, double) {
+        let step = match (double, shift) {
             // So that the second click does not remove what the first one added.
-            (PointerButton::Primary, true) if shift => None,
-            (PointerButton::Primary, true) => self.select.double_click(objects, at, scale),
-            (PointerButton::Primary, false) if shift => self.select.press_shift(objects, at, scale),
-            (PointerButton::Primary, false) => self.select.press(objects, at, scale),
-            _ => None,
+            (true, true) => None,
+            (true, false) => self.select.double_click(objects, at, scale),
+            (false, true) => self.select.press_shift(objects, at, scale),
+            (false, false) => self.select.press(objects, at, scale),
         };
         if let Some(step) = step {
             self.document.history.push(step);
         }
     }
 
-    /// Handles a button pressed with the Text tool (`0x12d70`, `0x12e04`, `0x13698`).
-    fn press_text(
-        &mut self,
-        button: PointerButton,
-        double: bool,
-        pointer: Pointer,
-        scale: HitScale,
-    ) {
-        let at = pointer.snapped;
-        let line = match (button, double) {
-            (PointerButton::Primary, false) => self.text.click(at, &self.document.fonts),
-            (PointerButton::Primary, true) => self.text.finish(&self.document.fonts),
-            (PointerButton::Secondary, false) => {
-                if self.text.is_empty() {
-                    self.enter_points(pointer.at, scale);
-                    return;
-                }
-                self.text.finish(&self.document.fonts)
-            }
-            _ => None,
+    /// Handles the left button with the Text tool (`0x12d70`, `0x12e04`).
+    fn press_text(&mut self, double: bool, at: Coord) {
+        let line = if double {
+            self.text.finish(&self.document.fonts)
+        } else {
+            self.text.click(at, &self.document.fonts)
         };
         self.add_entered(line.map(DrawObject::Text));
     }
 
-    /// Handles a button pressed with a path or shape tool (`0x128cc`, `0x12f7c`, `0x13698`).
-    ///
-    /// ADJUST edits the path that it completes, or the one at the pointer if nothing is started.
-    fn press_draw(
-        &mut self,
-        button: PointerButton,
-        double: bool,
-        pointer: Pointer,
-        scale: HitScale,
-    ) {
-        let at = pointer.snapped;
-        let path = match (button, double) {
-            (PointerButton::Primary, false) => self.draw.click(at, &self.style.path),
-            (PointerButton::Primary, true) => self.draw.finish(),
-            (PointerButton::Secondary, false) => {
-                if self.draw.is_empty() {
-                    self.enter_points(pointer.at, scale);
-                } else if let Some(path) = self.draw.finish() {
-                    self.add_path(Some(path));
-                    self.points = PointTool::open_last(self.objects());
-                }
-                return;
-            }
-            _ => None,
+    /// Handles the left button with a path or shape tool (`0x128cc`, `0x12f7c`).
+    fn press_draw(&mut self, double: bool, at: Coord) {
+        let path = if double {
+            self.draw.finish()
+        } else {
+            self.draw.click(at, &self.style.path)
         };
         self.add_path(path);
     }
