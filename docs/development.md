@@ -225,16 +225,6 @@ The first notes also had mistakes that were found by comparing them with the pro
 centimetre (18144 units, not 18141.7), the number of tagged objects (7, not 9), the default 256 colours, the shape of
 pixels in some screen modes, and whether rotating by hand follows a locked grid (it does not).
 
-## Problems during development
-
-- **Two agents in one folder.** One commit picked up half of a change from another session and did not compile. The commits
-  were rewritten so that each has only its own work. Nothing had been pushed. Separate Git worktrees would avoid this.
-- **Out of memory.** The computer ran out of memory during a build, and Linux closed the editor. Later builds used fewer jobs.
-- **An agent ran out of quota** before it wrote down what it had found in the live program. The next one continued from its
-  files, and made the first commits of those notes and tools.
-- **The licences of the crates and fonts were added late.** Packages built before `e151f03` do not have them, so they
-  should not be shared.
-
 ## Packaging and licence
 
 - [build-deb.sh](../packaging/build-deb.sh) builds a package for 64-bit Intel and AMD computers with Ubuntu 22.04 or later.
