@@ -239,6 +239,13 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
 - **Tests:** `stage4_clicks_on_nothing_are_not_undo_steps`,
   `stage4_a_box_after_a_click_on_nothing_is_a_step_of_its_own`.
 
+### Moving tagged objects
+
+- **`!Draw`:** a tagged object can be selected, but stays behind when the selection or its group is moved (`0x202B8`).
+- **Known from:** the code only.
+- **Port:** moves the object in it. `translate_object` in `src/transform.rs`.
+- **Test:** `stage3_tagged_objects_move_with_their_contents`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

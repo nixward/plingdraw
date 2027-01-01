@@ -600,6 +600,21 @@ pub(crate) fn tagged_contents(payload: &[u8]) -> Option<DrawObject> {
     parse_single_object(object_type, body, 0, 0).ok()
 }
 
+/// Changes the object in a tagged object, and keeps what follows it. A damaged one is left alone.
+pub(crate) fn edit_tagged_contents(payload: &mut Vec<u8>, edit: impl FnOnce(&mut DrawObject)) {
+    let Some(before) = tagged_contents(payload) else {
+        return;
+    };
+    let mut after = before.clone();
+    edit(&mut after);
+    if after != before {
+        let size = read_u32(payload, TAGGED_CONTENTS + 4) as usize;
+        let mut record = Vec::with_capacity(size);
+        write_object(&mut record, &after);
+        payload.splice(TAGGED_CONTENTS..TAGGED_CONTENTS + size, record);
+    }
+}
+
 fn parse_bez_path(
     body: &[u8],
     mut cursor: usize,

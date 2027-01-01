@@ -156,11 +156,29 @@ fn stage3_jpegs_and_text_areas_move_as_a_whole() {
 
 /// `!Draw` lets a tagged object be selected, but has nothing to move it with (`0x202b8`).
 #[test]
-fn stage3_tagged_objects_do_not_move() {
-    let tagged = raw(7, &[0, 0, 9, 9, 1, 2, 24, 0, 0, 9, 9]);
-    let mut doc = vec![tagged.clone()];
-    translate(&mut doc, &select([0]), (512, 512));
-    assert_eq!(doc, [tagged]);
+fn stage3_tagged_objects_move_with_their_contents() {
+    // A sprite in a tagged object in another one, each with data after the object in it.
+    let nested = |x, y| {
+        let area = [x, y, x + 9, y + 5];
+        let mut inner = area.to_vec();
+        inner.extend([1, 5, 28]);
+        inner.extend(area);
+        inner.extend([77, 88]);
+        let mut outer = area.to_vec();
+        outer.extend([2, 7, 8 + 4 * inner.len() as i32]);
+        outer.extend(inner);
+        outer.push(99);
+        raw(7, &outer)
+    };
+    let mut doc = vec![nested(100, 200)];
+    translate(&mut doc, &select([0]), (512, -50));
+    assert_eq!(doc, [nested(612, 150)]);
+
+    // What is in this one is cut short.
+    let damaged = |x| raw(7, &[x, 0, x + 9, 9, 1, 5, 99, 0, 0, 9, 9]);
+    let mut doc = vec![damaged(0)];
+    translate(&mut doc, &select([0]), (512, 0));
+    assert_eq!(doc, [damaged(512)]);
 }
 
 /// The remaining objects of a damaged or hand-made file must not cause a panic.

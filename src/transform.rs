@@ -9,8 +9,8 @@
 
 use crate::drawdefs::{MAX_COORDINATE, UNITS_PER_INCH};
 use crate::drawfile::{
-    DrawBBox, DrawObject, PathObject, TextObject, decode_latin1, encode_latin1, pad_to_4, read_i32,
-    write_object,
+    DrawBBox, DrawObject, PathObject, TAGGED, TextObject, decode_latin1, edit_tagged_contents,
+    encode_latin1, pad_to_4, read_i32, write_object,
 };
 use crate::path_entry::Coord;
 use crate::selection::{Selection, selectable_bbox};
@@ -407,8 +407,6 @@ pub fn transform(
 
 /// Moves the selected objects (`0x271f0`).
 ///
-/// Tagged objects can be selected, but `!Draw` does not move them.
-///
 /// `!Draw` recalculates bounding boxes afterwards. Shifting them gives the same
 /// result for boxes it calculated itself, and does not need the fonts.
 pub fn translate(objects: &mut [DrawObject], selection: &Selection, by: Coord) {
@@ -635,6 +633,11 @@ pub(crate) fn translate_object(object: &mut DrawObject, by: Coord) {
             // Where the object holds its position, apart from its bounding box.
             let position = match *object_type {
                 SPRITE => None,
+                // `!Draw` does not move these (`0x202b8`): see `docs/fixes.md`.
+                TAGGED => {
+                    edit_tagged_contents(payload, |object| translate_object(object, by));
+                    None
+                }
                 TEXT_AREA => return move_text_area(payload, bbox, by),
                 TRANSFORMED_TEXT if payload.len() >= field::TEXT_STRING => {
                     Some(field::TEXT_BASELINE)
