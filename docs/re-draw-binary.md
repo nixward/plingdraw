@@ -977,6 +977,10 @@ Save menu, and use the same window for choosing a file as Save as. Exporting doe
 - The file covers the boxes of the objects, with a point on each side, and not the sheet. It has no background, grid or
   paper limits.
 - A PNG has 300 dots per inch, and says so in the file. Drawings that would need more than 64 million pixels have fewer.
+- An SVG has the coordinates of the file, and its real size. Text becomes shapes, as other programs do not have the same
+  fonts. So do lines with triangle caps, or with a different cap at each end, which SVG does not have. Sprites are PNGs
+  in the file, and JPEGs are unchanged.
+- Thin lines are 1/90 inch wide in both, which is a pixel at 1:1 in `!Draw`.
 
 ## Opening
 

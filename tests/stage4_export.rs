@@ -1,10 +1,13 @@
 //! Stage 4 Verification Tests:
-//! - Exporting a drawing
+//! - Exporting a drawing as a PNG or an SVG
+//! - Another program draws the SVG in the same way as the port
 
-use plingdraw::drawfile::{DrawBBox, DrawColor, DrawObject};
+use plingdraw::drawfile::{DrawBBox, DrawColor, DrawDocument, DrawObject};
 use plingdraw::export::{ExportError, Format};
 use plingdraw::fonts::DrawingFonts;
+use plingdraw::render::{ViewTransform, render_document_to_pixmap};
 use plingdraw::style::PathLook;
+use resvg::{tiny_skia, usvg};
 use std::path::Path;
 
 const INCH: i32 = 46_080;
@@ -97,4 +100,132 @@ fn stage4_exported_files_are_named_after_the_drawing() {
     assert_eq!(name("DrawFile.AFF"), Path::new("DrawFile.png"));
     assert_eq!(name("v1.2"), Path::new("v1.2.png"));
     assert_eq!(name("é"), Path::new("é.png"));
+}
+
+fn svg(objects: &[DrawObject]) -> String {
+    let file = Format::Svg.export(objects, &DrawingFonts::new(objects));
+    String::from_utf8(file.unwrap()).unwrap()
+}
+
+#[test]
+fn stage4_an_svg_has_exact_coordinates_and_the_real_size() {
+    let svg = svg(&squares());
+    // An inch and a point on each side.
+    assert!(svg.contains(r#"width="74pt" height="74pt" viewBox="0 0 47360 47360""#));
+    assert!(svg.contains(r##"fill="#ff0000""##) && svg.contains(r##"fill="#0000ff""##));
+    // The corners of the blue square, in some order.
+    for corner in ["23680", "46720", "640"] {
+        assert!(svg.contains(corner), "{svg}");
+    }
+    assert_eq!(svg.matches("<path").count(), 2);
+}
+
+/// Draws an SVG and the drawing it was made from, and returns the average difference between
+/// the colours, and how many pixels are very different. Both are for each pixel that is not
+/// white.
+fn compare(doc: &DrawDocument) -> (f64, f64) {
+    /// Draw units in a pixel, as in `!Draw` at 1:1.
+    const PIXEL: f64 = 512.0;
+    let tree = usvg::Tree::from_str(&svg(&doc.objects), &usvg::Options::default()).unwrap();
+    // `usvg` has 96 pixels to an inch.
+    let scale = (96.0 * PIXEL / f64::from(INCH)).recip() as f32;
+    let size = tree.size();
+    let (width, height) = (
+        (size.width() * scale) as u32,
+        (size.height() * scale) as u32,
+    );
+    let mut drawn = tiny_skia::Pixmap::new(width, height).unwrap();
+    drawn.fill(tiny_skia::Color::WHITE);
+    let transform = tiny_skia::Transform::from_scale(scale, scale);
+    resvg::render(&tree, transform, &mut drawn.as_mut());
+
+    let mut boxes = doc.objects.iter().filter_map(|object| match object {
+        DrawObject::Path(path) => Some(path.bbox),
+        DrawObject::Text(text) => Some(text.bbox),
+        DrawObject::Group(group) => Some(group.bbox),
+        DrawObject::Raw {
+            object_type: 5 | 9 | 12 | 13 | 16,
+            bbox,
+            ..
+        } => *bbox,
+        _ => None,
+    });
+    let first = boxes.next().unwrap().to_kurbo_rect();
+    let bounds = boxes.fold(first, |all, bbox| all.union(bbox.to_kurbo_rect()));
+    let (left, top) = (bounds.x0 - 640.0, bounds.y1 + 640.0);
+    let scale = 1.0 / PIXEL;
+    let view = ViewTransform {
+        affine: kurbo::Affine::new([scale, 0.0, 0.0, -scale, -left * scale, top * scale]),
+        scale: scale as f32,
+    };
+    let ours = render_document_to_pixmap(doc, width, height, [255; 4], view).unwrap();
+
+    let (mut inked, mut total, mut different) = (0.0, 0.0, 0.0);
+    for (a, b) in ours.data().chunks(4).zip(drawn.data().chunks(4)) {
+        let difference = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        if a.iter().chain(b).any(|&channel| channel < 255) {
+            inked += 1.0;
+        }
+        total += f64::from(difference);
+        if difference > 128 {
+            different += 1.0;
+        }
+    }
+    assert!(inked > 100.0);
+    (total / inked, different / inked)
+}
+
+fn assert_same_as_ours(name: &str, file: &[u8]) {
+    let (average, different) = compare(&DrawDocument::parse(file).unwrap());
+    // The port makes lines at least a pixel wide on the screen, but not in a file.
+    assert!(
+        average < 7.0 && different < 0.01,
+        "{name}: {average} {different}"
+    );
+}
+
+macro_rules! same_as_ours {
+    ($($test:ident: $file:literal)*) => {
+        $(#[test]
+        fn $test() {
+            assert_same_as_ours($file, include_bytes!(concat!("data/", $file, ".aff")));
+        })*
+    };
+}
+
+// Separate tests, so that they run at the same time.
+same_as_ours! {
+    stage4_svg_caps_and_dashes_are_drawn_the_same: "draw147_caps"
+    stage4_svg_styles_sprites_and_text_are_drawn_the_same: "draw147_style_3"
+    stage4_svg_groups_are_drawn_the_same: "draw147_blend_after"
+    stage4_svg_photographs_are_drawn_the_same: "draw147_insert_4"
+    stage4_svg_text_areas_are_drawn_the_same: "text_areas"
+    stage4_svg_missing_fonts_are_drawn_the_same: "draw147_to_path_missing_font"
+    stage4_svg_underlines_are_drawn_the_same: "draw147_underline_before"
+}
+
+#[test]
+fn stage4_svg_map_is_drawn_the_same() {
+    let folder = "/home/nick/RPCEmu/machines/New Machine/hostfs/Documents/UserGuide/DrawTutor";
+    for name in ["Sign,aff", "Map,aff"] {
+        let Ok(file) = std::fs::read(Path::new(folder).join(name)) else {
+            eprintln!("{name} is not on this computer");
+            continue;
+        };
+        assert_same_as_ours(name, &file);
+    }
+}
+
+#[test]
+fn stage4_thin_lines_are_as_wide_in_a_png_as_on_the_screen() {
+    let mut path = kurbo::BezPath::new();
+    path.move_to((0.0, 0.0));
+    path.line_to((f64::from(INCH), 0.0));
+    let png = Png::of(&[DrawObject::Path(PathLook::default().path_object(path))]);
+    let (width, height) = png.size;
+    let covered: f64 = (0..height)
+        .map(|y| f64::from(png.pixel(width / 2, y)[3]) / 255.0)
+        .sum();
+    // 300 dpi instead of 90.
+    assert!((covered - 300.0 / 90.0).abs() < 0.1, "{covered}");
 }

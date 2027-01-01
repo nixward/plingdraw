@@ -3,8 +3,9 @@
 use crate::drawdefs::UNITS_PER_INCH;
 use crate::drawfile::{DRAW_UNITS_PER_POINT, DrawObject};
 use crate::fonts::DrawingFonts;
-use crate::render::{ViewTransform, render_objects};
+use crate::render::{ViewTransform, draw_objects, render_for_export};
 use crate::selection::selectable_bbox;
+use crate::svg::Svg;
 use kurbo::{Affine, Rect};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -33,14 +34,16 @@ pub enum ExportError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Png,
+    Svg,
 }
 
 impl Format {
-    pub const ALL: [Self; 1] = [Self::Png];
+    pub const ALL: [Self; 2] = [Self::Png, Self::Svg];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Png => "PNG",
+            Self::Svg => "SVG",
         }
     }
 
@@ -65,6 +68,11 @@ impl Format {
     ) -> Result<Vec<u8>, ExportError> {
         match self {
             Self::Png => png(objects, fonts, MAX_PIXELS),
+            Self::Svg => {
+                let mut svg = Svg::new(bounds(objects)?);
+                draw_objects(&mut svg, objects, fonts);
+                Ok(svg.finish(DRAW_UNITS_PER_POINT).into_bytes())
+            }
         }
     }
 }
@@ -100,7 +108,7 @@ fn png(
         scale: scale as f32,
     };
     let mut picture = Pixmap::new(pixels(width), pixels(height)).ok_or(ExportError::TooLarge)?;
-    render_objects(&mut picture.as_mut(), objects, fonts, view);
+    render_for_export(&mut picture.as_mut(), objects, fonts, view);
 
     let mut file = Vec::new();
     let mut encoder = png::Encoder::new(&mut file, picture.width(), picture.height());

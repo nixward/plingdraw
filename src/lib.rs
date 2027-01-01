@@ -29,6 +29,7 @@ pub mod sprite;
 mod stroke;
 pub mod style;
 pub mod style_menu;
+mod svg;
 pub mod template;
 pub mod text_area;
 pub mod text_entry;

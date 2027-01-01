@@ -289,13 +289,22 @@ impl Marks {
     }
 }
 
+/// Width of thin lines in exported files: a pixel at 1:1 in `!Draw`. They are always one pixel
+/// wide on the screen, which would hardly be seen in a file with many more.
+pub(crate) const THIN_LINE: i32 = 512;
+
 /// Somewhere to draw objects. All positions are in Draw units.
-pub(crate) trait Surface {
+pub(crate) trait Surface: Sized {
+    /// Draws things that belong together.
+    fn group(&mut self, draw: impl FnOnce(&mut Self)) {
+        draw(self);
+    }
+
     /// Fills a path, only inside `clip` if there is one.
     fn fill(&mut self, path: &BezPath, rule: WindingRule, colour: DrawColor, clip: Option<Rect>);
 
-    /// Draws a path's line.
-    fn stroke(&mut self, path: &PathObject);
+    /// Fills a path, then draws its line.
+    fn path(&mut self, path: &PathObject);
 
     /// Draws a picture. `place` is the transform from a square of size 1, with its origin at the
     /// bottom left, to the drawing.
@@ -316,8 +325,29 @@ pub fn render_objects(
     fonts: &DrawingFonts,
     view: ViewTransform,
 ) {
-    let clip = None;
-    draw_objects(&mut Canvas { pixmap, view, clip }, objects, fonts);
+    let mut canvas = Canvas {
+        pixmap,
+        view,
+        thin_line: 1.0,
+        clip: None,
+    };
+    draw_objects(&mut canvas, objects, fonts);
+}
+
+/// The same for an exported file.
+pub(crate) fn render_for_export(
+    pixmap: &mut PixmapMut<'_>,
+    objects: &[DrawObject],
+    fonts: &DrawingFonts,
+    view: ViewTransform,
+) {
+    let mut canvas = Canvas {
+        pixmap,
+        view,
+        thin_line: (THIN_LINE as f32 * view.scale).max(1.0),
+        clip: None,
+    };
+    draw_objects(&mut canvas, objects, fonts);
 }
 
 pub(crate) fn draw_objects(
@@ -327,11 +357,10 @@ pub(crate) fn draw_objects(
 ) {
     for obj in objects {
         match obj {
-            DrawObject::Path(path) => {
-                surface.fill(&path.path, path.style.winding, path.fill, None);
-                surface.stroke(path);
+            DrawObject::Path(path) => surface.path(path),
+            DrawObject::Group(group) => {
+                surface.group(|surface| draw_objects(surface, &group.children, fonts));
             }
-            DrawObject::Group(group) => draw_objects(surface, &group.children, fonts),
             DrawObject::Text(text) => draw_text(surface, text, fonts),
             DrawObject::Raw {
                 object_type: TRANSFORMED_TEXT,
@@ -505,15 +534,19 @@ fn fill_letters(
     fill: DrawColor,
     clip: Option<Rect>,
 ) {
-    for letter in letters {
-        surface.fill(letter, WindingRule::NonZero, fill, clip);
-    }
+    surface.group(|surface| {
+        for letter in letters {
+            surface.fill(letter, WindingRule::NonZero, fill, clip);
+        }
+    });
 }
 
 /// Draws on pixels.
 struct Canvas<'a, 'b> {
     pixmap: &'a mut PixmapMut<'b>,
     view: ViewTransform,
+    /// Width of thin lines in pixels.
+    thin_line: f32,
     /// The last clip used, as one is shared by many letters.
     clip: Option<(Rect, Mask)>,
 }
@@ -556,7 +589,8 @@ impl Surface for Canvas<'_, '_> {
         self.pixmap.fill_path(&path, &paint, rule, identity, mask);
     }
 
-    fn stroke(&mut self, obj: &PathObject) {
+    fn path(&mut self, obj: &PathObject) {
+        self.fill(&obj.path, obj.style.winding, obj.fill, None);
         let Some(paint) = Self::paint(obj.outline) else {
             return;
         };
@@ -575,7 +609,7 @@ impl Surface for Canvas<'_, '_> {
         let mut stroke = Stroke {
             // Outline width == 0 in RISC OS Draw means "thin" (1 pixel hairline).
             width: if obj.outline_width <= 0 {
-                1.0
+                self.thin_line
             } else {
                 ((obj.outline_width as f32) * scale).max(1.0)
             },
