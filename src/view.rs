@@ -18,6 +18,9 @@ const NEW_WINDOW: Viewport = Viewport {
     scroll_y: 1488,
 };
 
+/// A drag scrolls the window from this fraction of its size at each edge (`0x8938`).
+const EDGE_FRACTION: i32 = 20;
+
 /// The settings a new drawing starts with (`0x3ba80`). They last until the program ends.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NewDrawing {
@@ -242,6 +245,39 @@ impl View {
         self.window.scroll_x = self.window.scroll_x.saturating_add(x);
         self.window.scroll_y = self.window.scroll_y.saturating_add(y);
         self.keep_on_sheet();
+    }
+
+    /// Puts a point of the sheet at the top left of the window, in OS units.
+    pub fn scroll_to(&mut self, x: i32, y: i32) {
+        self.window.scroll_x = x;
+        self.window.scroll_y = y;
+        self.keep_on_sheet();
+    }
+
+    /// One step of the scrolling during a drag (`0x886c`). Returns whether the pointer is
+    /// close enough to an edge for it.
+    ///
+    /// The pointer is at a distance right and down from the top left of the window, in OS
+    /// units. Scrolling is faster nearer the edge.
+    pub fn scroll_at_edge(&mut self, x: i32, y: i32) -> bool {
+        let step = |from_start: i32, size: i32| {
+            let from_start = from_start.clamp(0, size);
+            let from_end = size - from_start;
+            let zone = size / EDGE_FRACTION;
+            if from_end <= zone {
+                Some(2 * (zone - from_end))
+            } else if from_start <= zone {
+                Some(-2 * (zone - from_start))
+            } else {
+                None
+            }
+        };
+        let Viewport { width, height, .. } = self.window;
+        let right = step(x, width);
+        // Y goes up, so it starts at the bottom.
+        let up = step(height.saturating_sub(y), height);
+        self.scroll_by(right.unwrap_or(0), up.unwrap_or(0));
+        right.is_some() || up.is_some()
     }
 
     /// Width and height of the sheet at this zoom, in OS units (`0x81f4`).

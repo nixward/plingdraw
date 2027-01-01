@@ -13,15 +13,23 @@ use crate::sprite::DESKTOP_COLOURS;
 use crate::transform::NoFonts;
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
+use egui::scroll_area::ScrollBarVisibility;
+use egui::style::ScrollStyle;
 use egui::{
-    Color32, ColorImage, Key, Modifiers, Painter, PointerButton, Pos2, Sense, Shape, TextureHandle,
-    TextureOptions, Ui, Vec2, pos2, vec2,
+    Color32, ColorImage, Key, Modifiers, Painter, PointerButton, Pos2, ScrollArea, Sense, Shape,
+    TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
 };
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tiny_skia::Pixmap;
 
 /// A RISC OS pixel is 2 OS units, and is shown as one `egui` point.
 const OS_UNITS_PER_POINT: f32 = 2.0;
+/// Seconds between steps of the scrolling during a drag. `!Draw` has no fixed rate: it takes
+/// a step each time the Wimp has nothing else to do, so its speed depends on the computer.
+const EDGE_SCROLL_INTERVAL: f64 = 0.04;
+/// Width of the scroll bars, in points.
+const SCROLL_BAR_WIDTH: f32 = 12.0;
 const OUTSIDE_SHEET: Color32 = Color32::from_gray(160);
 /// Colour of the `skeletoncol` icon in `!Draw`'s `paper` window template.
 const SKELETON: Color32 = Color32::from_gray(0xbb);
@@ -71,6 +79,8 @@ pub struct PlingDrawApp {
     select: SelectTool,
     history: History,
     drag: Option<Drag>,
+    /// When a drag at the edge can scroll the window again.
+    next_edge_scroll: f64,
     last_press: Option<Press>,
     canvas: Option<(RenderKey, TextureHandle)>,
 }
@@ -88,6 +98,7 @@ impl Default for PlingDrawApp {
             select: SelectTool::default(),
             history: History::default(),
             drag: None,
+            next_edge_scroll: 0.0,
             last_press: None,
             canvas: None,
         }
@@ -261,12 +272,9 @@ impl PlingDrawApp {
     }
 
     fn canvas(&mut self, ui: &mut Ui) {
-        let size = ui.available_size().max(Vec2::splat(64.0));
-        let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
-        self.view.resize(
-            (size.x * OS_UNITS_PER_POINT) as i32,
-            (size.y * OS_UNITS_PER_POINT) as i32,
-        );
+        let rect = self.scroll_area(ui);
+        let size = rect.size();
+        let response = ui.interact(rect, ui.id().with("canvas"), Sense::click_and_drag());
         self.mouse(ui, rect, &response);
 
         let painter = ui.painter().with_clip_rect(rect);
@@ -289,6 +297,7 @@ impl PlingDrawApp {
         self.overlay(&painter.with_clip_rect(sheet), rect.min);
         if let (Some(Drag::Box(_, from)), Some(to)) = (self.drag, response.interact_pointer_pos()) {
             let from = self.on_screen(rect.min, f64::from(from.0), f64::from(from.1));
+            let to = rect.clamp(to);
             painter.rect_stroke(
                 egui::Rect::from_two_pos(from, to),
                 0.0,
@@ -296,6 +305,33 @@ impl PlingDrawApp {
                 egui::StrokeKind::Middle,
             );
         }
+    }
+
+    /// Shows the scroll bars, and scrolls with them and the wheel. Returns the area inside.
+    fn scroll_area(&mut self, ui: &mut Ui) -> egui::Rect {
+        ui.spacing_mut().scroll = ScrollStyle {
+            bar_width: SCROLL_BAR_WIDTH,
+            bar_inner_margin: 0.0,
+            handle_min_length: 2.0 * SCROLL_BAR_WIDTH,
+            ..ScrollStyle::solid()
+        };
+        let (width, height) = self.view.sheet_size();
+        let window = self.view.window();
+        let points = |x: i32, y: i32| vec2(x as f32, y as f32) / OS_UNITS_PER_POINT;
+        // `!Draw`'s window always has both bars.
+        let area = ScrollArea::both()
+            .auto_shrink(false)
+            .drag_to_scroll(false)
+            .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible)
+            .scroll_offset(points(window.scroll_x, height - window.scroll_y))
+            .show(ui, |ui| ui.allocate_space(points(width, height)));
+
+        let size = area.inner_rect.size() * OS_UNITS_PER_POINT;
+        let offset = (area.state.offset * OS_UNITS_PER_POINT).round();
+        self.view.resize(size.x as i32, size.y as i32);
+        self.view
+            .scroll_to(offset.x as i32, height - offset.y as i32);
+        area.inner_rect
     }
 
     /// Where a point in the drawing is, if the top left of the window is at `origin`.
@@ -340,34 +376,14 @@ impl PlingDrawApp {
     }
 
     fn mouse(&mut self, ui: &Ui, rect: egui::Rect, response: &egui::Response) {
-        let (modifiers, origin, scroll) = ui.input(|input| {
-            (
-                input.modifiers,
-                input.pointer.press_origin(),
-                input.smooth_scroll_delta,
-            )
-        });
+        let (modifiers, origin) = ui.input(|input| (input.modifiers, input.pointer.press_origin()));
         let view = self.view;
-        let to_drawing = |position: Pos2| {
-            let offset = (position - rect.min) * OS_UNITS_PER_POINT;
-            view.to_drawing(f64::from(offset.x), f64::from(offset.y))
-        };
-        if response.hovered() {
-            self.scroll(scroll);
-        }
-
-        let pointer = |position: Pos2| {
-            let at = to_drawing(position);
-            Pointer {
-                at,
-                snapped: view.snap(at),
-            }
-        };
+        let pointer = |position: Pos2| pointer_in(&view, rect, position);
         let scale = HitScale::new(view.zoom().factor().value());
         let select = PointerButton::Primary;
         let adjust = PointerButton::Secondary;
         if self.drag.is_none() && response.contains_pointer() {
-            self.press(ui, modifiers, scale, to_drawing);
+            self.press(ui, modifiers, scale, |position| pointer(position).at);
         }
 
         if response.drag_started()
@@ -391,14 +407,34 @@ impl PlingDrawApp {
                 }
                 self.select.is_dragging().then_some(Drag::Select)
             };
+            self.next_edge_scroll = ui.input(|input| input.time);
         }
+
+        // Drags that scroll keep the pointer inside the window (`0x126e8`).
+        let scrolls = match self.drag {
+            Some(Drag::Select) => self.select.scrolls_at_edge(),
+            Some(Drag::Box(..)) => true,
+            None => false,
+        };
+        let drag_position = response
+            .interact_pointer_pos()
+            .map(|to| if scrolls { rect.clamp(to) } else { to });
+        if scrolls
+            && !response.drag_stopped()
+            && let Some(to) = drag_position
+        {
+            self.scroll_at_edge(ui, (to - rect.min) * OS_UNITS_PER_POINT);
+        }
+        // The window may have scrolled.
+        let view = self.view;
+        let pointer = |position: Pos2| pointer_in(&view, rect, position);
         if matches!(self.drag, Some(Drag::Select))
-            && let Some(to) = response.interact_pointer_pos()
+            && let Some(to) = drag_position
         {
             self.select.drag_to(pointer(to));
         }
         if response.drag_stopped() {
-            match (self.drag.take(), response.interact_pointer_pos()) {
+            match (self.drag.take(), drag_position) {
                 (Some(Drag::Select), _) => self.release(),
                 (Some(Drag::Box(kind, from)), Some(to)) => {
                     self.release_box(kind, from, pointer(to));
@@ -513,11 +549,22 @@ impl PlingDrawApp {
         });
     }
 
-    /// Moves the drawing right and down, in points.
-    fn scroll(&mut self, by: Vec2) {
-        let by = by * OS_UNITS_PER_POINT;
-        self.view
-            .scroll_by(-by.x.round() as i32, by.y.round() as i32);
+    /// Scrolls during a drag, if the pointer is near the edge. It is at `offset` from the top
+    /// left of the window, in OS units.
+    fn scroll_at_edge(&mut self, ui: &Ui, offset: Vec2) {
+        let now = ui.input(|input| input.time);
+        let mut moved = self.view;
+        if !moved.scroll_at_edge(offset.x as i32, offset.y as i32) {
+            return;
+        }
+        if now >= self.next_edge_scroll {
+            self.view = moved;
+            self.next_edge_scroll = (self.next_edge_scroll + EDGE_SCROLL_INTERVAL).max(now);
+        }
+        // Scrolling goes on while the pointer is still, which causes no events.
+        let wait = (self.next_edge_scroll - now).max(0.0);
+        ui.ctx()
+            .request_repaint_after(Duration::from_secs_f64(wait));
     }
 
     /// The picture for the canvas, drawn again only if something changed.
@@ -577,6 +624,16 @@ impl PlingDrawApp {
 impl eframe::App for PlingDrawApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.show(ctx);
+    }
+}
+
+/// Where the pointer is in the drawing, if the window is at `rect` on the screen.
+fn pointer_in(view: &View, rect: egui::Rect, position: Pos2) -> Pointer {
+    let offset = (position - rect.min) * OS_UNITS_PER_POINT;
+    let at = view.to_drawing(f64::from(offset.x), f64::from(offset.y));
+    Pointer {
+        at,
+        snapped: view.snap(at),
     }
 }
 

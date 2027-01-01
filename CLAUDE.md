@@ -86,7 +86,7 @@ Claude Code is wired to **two complementary MCP servers** in this workspace:
 - **Tests:** `tests/stage3_sprites.rs` and `tests/stage3_resources_and_tools.rs` (tests Acorn Sprite `,ff9` icon decoding from `!Draw/Sprites,ff9`, `Messages` token lookup, grid snapping math — rectangular & isometric — and headless tool state-machine unit tests).
 
 ### Stage 4 — Interactive `plingdraw` Desktop GUI (`eframe`/`egui` + `kurbo` + `undo`)
-- Done: zoom, paper limits, scrolling, New, the grid, the Select tool (`src/select_tool.rs`), and undo and redo of it (`src/history.rs`) in `src/app.rs`, tested without a window in `tests/stage4_view.rs`.
+- Done: zoom, paper limits, scrolling (bars, wheel, and at the edges during a drag), New, the grid, the Select tool (`src/select_tool.rs`), and undo and redo of it (`src/history.rs`) in `src/app.rs`, tested without a window in `tests/stage4_view.rs`.
 - Wire the tested tool state machines, extracted `!Draw` toolbox icons, RISC OS-inspired style menus (line width, line/fill color palette, cap/join/winding/dash, font size), grid overlay, zoom/pan canvas, and `undo::Record` command history into the native Xubuntu `eframe` window.
 - Support opening & saving native DrawFiles (`.aff` / `,aff`), exporting SVG & PNG, and copy/paste.
 - **Tests:** `tests/stage4_editing_commands.rs` (automated edit-command + `undo`/`redo` + `kurbo` hit-testing tests, plus save -> reload DrawFile fidelity checks).

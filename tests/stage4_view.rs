@@ -3,6 +3,7 @@
 //! - Drawing the paper limits
 //! - The grid, and the Select tool
 //! - Undo and redo
+//! - Scroll bars, and scrolling during a drag
 //! - Menu keys and mouse gestures of the app
 //!
 //! The expected results were worked out from the code of `!Draw` 1.47, not from a session.
@@ -348,6 +349,93 @@ fn stage4_ctrl_moves_the_limits() {
     }
 }
 
+/// `0x886c`: a twentieth of the window at each edge, and twice the distance into it.
+#[test]
+fn stage4_scrolling_at_an_edge_is_faster_nearer_to_it() {
+    let (defaults, printer) = (NewDrawing::default(), Printer::default());
+    let start = {
+        let mut view = View::new(&defaults, &printer);
+        view.scroll_to(300, 1200);
+        view
+    };
+    // The window is 500 by 400, so the zones are 25 and 20 wide.
+    for (at, by) in [
+        ((250, 200), None),
+        ((26, 21), None),
+        ((474, 379), None),
+        ((475, 200), Some((0, 0))),
+        ((490, 200), Some((30, 0))),
+        ((500, 200), Some((50, 0))),
+        ((10, 200), Some((-30, 0))),
+        ((250, 5), Some((0, 30))),
+        ((250, 395), Some((0, -30))),
+        ((0, 400), Some((-50, -40))),
+        // The pointer cannot leave the window.
+        ((900, -900), Some((50, 40))),
+    ] {
+        let mut view = start;
+        assert_eq!(view.scroll_at_edge(at.0, at.1), by.is_some(), "{at:?}");
+        let (x, y) = by.unwrap_or_default();
+        assert_eq!(scroll(&view), (300 + x, 1200 + y), "{at:?}");
+    }
+    let mut view = start;
+    view.scroll_to(0, 2104);
+    assert!(view.scroll_at_edge(0, 0));
+    assert_eq!(scroll(&view), (0, 2104));
+}
+
+/// The size of the canvas, in points.
+fn canvas_size(driver: &Driver) -> egui::Vec2 {
+    let window = driver.app.view().window();
+    egui::vec2(window.width as f32, window.height as f32) / 2.0
+}
+
+#[test]
+fn stage4_scroll_bars_scroll_over_the_whole_sheet() {
+    let mut driver = Driver::new();
+    let size = canvas_size(&driver);
+    let (sheet, window) = (driver.app.view().sheet_size(), driver.app.view().window());
+    let origin = driver.origin;
+    let none = Modifiers::NONE;
+    let select = PointerButton::Primary;
+    // Beside the canvas, and below it.
+    let vertical = |y: f32| origin + egui::vec2(size.x + 6.0, y);
+    let (top, bottom) = (vertical(1.0), vertical(size.y - 1.0));
+    let horizontal = |x: f32| origin + egui::vec2(x, size.y + 6.0);
+    let (left, right) = (horizontal(1.0), horizontal(size.x - 1.0));
+
+    driver.drag(top, bottom, select, none);
+    assert_eq!(scroll(driver.app.view()).1, window.height);
+    driver.drag(bottom, top, select, none);
+    assert_eq!(scroll(driver.app.view()).1, sheet.1);
+    driver.drag(left, right, select, none);
+    assert_eq!(scroll(driver.app.view()).0, sheet.0 - window.width);
+    driver.drag(right, left, select, none);
+    assert_eq!(scroll(driver.app.view()), (0, sheet.1));
+    // The bars are not part of the drawing.
+    assert!(!driver.app.can_undo());
+}
+
+#[test]
+fn stage4_the_wheel_scrolls() {
+    let mut driver = Driver::new();
+    let middle = driver.origin + canvas_size(&driver) / 2.0;
+    let before = scroll(driver.app.view());
+    let wheel = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(-20.0, -30.0),
+        modifiers: Modifiers::NONE,
+    };
+    driver.frame(Modifiers::NONE, vec![Event::PointerMoved(middle), wheel]);
+    for _ in 0..40 {
+        driver.frame(Modifiers::NONE, vec![]);
+    }
+    let after = scroll(driver.app.view());
+    // Each frame is rounded to whole units.
+    assert!((after.0 - before.0 - 40).abs() <= 4, "{before:?} {after:?}");
+    assert!((after.1 - before.1 + 60).abs() <= 4, "{before:?} {after:?}");
+}
+
 /// The pointer position for a point in the drawing.
 fn on_screen(driver: &Driver, x: i32, y: i32) -> Pos2 {
     let point = driver.app.view().transform(0.5);
@@ -674,6 +762,97 @@ fn stage4_a_plain_drag_moves_objects_and_does_not_scroll() {
     let moved = box_of(&driver, 1);
     assert_eq!((moved.x0, moved.y0), (LEFT.x0 + 25_600, LEFT.y0 + 15_360));
     assert_eq!(box_of(&driver, 2), RIGHT);
+}
+
+#[test]
+fn stage4_a_move_does_not_scroll_at_the_edge_like_draw() {
+    let mut driver = with_squares();
+    let before = scroll(driver.app.view());
+    let from = middle(&driver, LEFT);
+    let to = pos2(driver.origin.x + canvas_size(&driver).x - 1.0, from.y);
+    driver.button(from, PointerButton::Primary, true, Modifiers::NONE);
+    for _ in 0..5 {
+        driver.frame(Modifiers::NONE, vec![Event::PointerMoved(to)]);
+    }
+    assert!(driver.app.select_tool().is_dragging());
+    assert_eq!(scroll(driver.app.view()), before);
+}
+
+#[test]
+fn stage4_a_box_scrolls_at_the_edge_while_the_pointer_is_still() {
+    let mut driver = with_squares();
+    let none = Modifiers::NONE;
+    let select = PointerButton::Primary;
+    let from = on_screen(&driver, LEFT.x0 - 10_000, LEFT.y0 - 10_000);
+    let corner = driver.app.view().to_drawing(
+        f64::from((from - driver.origin).x * 2.0),
+        f64::from((from - driver.origin).y * 2.0),
+    );
+    let size = canvas_size(&driver);
+    let before = scroll(driver.app.view());
+    // Outside the window counts as its edge, which is the fastest.
+    let to = pos2(driver.origin.x + size.x + 500.0, from.y - 20.0);
+    let step = driver.app.view().window().width / 20 * 2;
+
+    driver.button(from, select, true, none);
+    driver.frame(none, vec![Event::PointerMoved(to)]);
+    assert_eq!(scroll(driver.app.view()), (before.0 + step, before.1));
+    driver.frame(none, vec![]);
+    assert_eq!(scroll(driver.app.view()), (before.0 + 2 * step, before.1));
+    // Frames that come faster do not make it scroll faster.
+    driver.time -= 0.05;
+    driver.frame(none, vec![]);
+    assert_eq!(scroll(driver.app.view()), (before.0 + 2 * step, before.1));
+
+    // The corner where the drag started stays at the same place in the drawing, and the
+    // other one is where the edge of the window is now.
+    let edge = driver.app.view().to_drawing(f64::from(size.x * 2.0), 0.0).0;
+    let [outline] = driver.app.select_tool().outlines(driver.app.objects())[..] else {
+        panic!("no box");
+    };
+    assert!((outline[0].x - f64::from(corner.0)).abs() <= 256.0);
+    assert_eq!(outline[2].x, f64::from(edge));
+
+    let scrolled = scroll(driver.app.view());
+    driver.button(to, select, false, none);
+    driver.frame(none, vec![]);
+    assert_eq!(scroll(driver.app.view()), scrolled);
+    assert_eq!(picked(&driver), [1, 2]);
+}
+
+#[test]
+fn stage4_drags_of_the_limits_and_of_handles_scroll_at_the_edge() {
+    let none = Modifiers::NONE;
+    let select = PointerButton::Primary;
+    let drag_right = |driver: &mut Driver, from: Pos2, modifiers: Modifiers| {
+        let before = scroll(driver.app.view());
+        let to = pos2(driver.origin.x + canvas_size(driver).x - 1.0, from.y);
+        driver.button(from, select, true, modifiers);
+        driver.frame(modifiers, vec![Event::PointerMoved(to)]);
+        driver.frame(modifiers, vec![]);
+        assert!(scroll(driver.app.view()).0 > before.0);
+        driver.button(to, select, false, modifiers);
+        // The right edge, where the button was released.
+        let offset = (to - driver.origin) * 2.0;
+        let (x, y) = (f64::from(offset.x), f64::from(offset.y));
+        driver.app.view().to_drawing(x, y).0
+    };
+    let mut driver = with_squares();
+    let from = middle(&driver, LEFT);
+    let released = drag_right(&mut driver, from, Modifiers::CTRL);
+    assert_eq!(driver.app.view().paper().outer_limits().x1, released);
+
+    let mut driver = with_squares();
+    driver.click(middle(&driver, LEFT), select, none);
+    let grip = egui::vec2(4.0, 4.0);
+    let handle = on_screen(&driver, LEFT.x1, LEFT.y0) + grip;
+    let released = drag_right(&mut driver, handle, none);
+    // The pointer is as far from the corner as it was on the handle, 4 points.
+    let corner = box_of(&driver, 1).x1;
+    assert!(
+        (released - corner - 4 * 512).abs() <= 512,
+        "{released} {corner}"
+    );
 }
 
 #[test]

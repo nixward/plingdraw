@@ -228,6 +228,24 @@ The settings for new diagrams are at `0x3BA80`, in the layout of the Options obj
 - The toolbox and entry mode are kept in the same way, but that is not ported yet.
 - Clicks and drags that move the limits snap to the grid if it is locked (`0x8AD8`, `0x8CC8`).
 
+## Scrolling during a drag
+
+Implemented by `View::scroll_at_edge` in `src/view.rs`, and `scroll_at_edge` in `src/app.rs`. **From the code only**:
+none of it has been tried in the live program.
+
+- **Which drags (`0x88E0`):** all those in select mode except a move (state 13), zoom boxes and both paper limits (24 to
+  26), and everything in path edit. A mouse button other than Menu must be down. Path edit is not in the app yet.
+- **When:** `0x886C` takes one step for each null event (`0x9840`), and also when the pointer enters or leaves a window
+  (`0x9950`, `0x98F0`). `0x126E8` asks for null events only during a drag. There is no delay before the first step.
+- **Step:** the zone at each edge is a twentieth of the window (`0x8938`). The window scrolls by twice the distance of
+  the pointer into the zone, so by at most a tenth of its size. X and Y are separate.
+- **Pointer:** for the same drags, `0x12600` keeps the pointer inside the window with `OS_Word` 21. The port treats a
+  pointer outside as if it were at the edge.
+- **Speed:** null events come as fast as the computer allows, so there is no rate to copy. The port takes 25 steps
+  per second (`EDGE_SCROLL_INTERVAL`).
+- **Scroll bars:** the `paper` template asks for both (`0xFF000002`), and the Wimp handles them without `!Draw`. The port
+  uses those of `egui`, which have no arrows.
+
 ## Rectangle and ellipse entry
 
 Implemented in `src/shape_entry.rs`, with the paths in `src/shapes.rs`. **Verified** against six
@@ -392,7 +410,7 @@ capacity, then object offsets in ascending order.
 - Selection and zoom boxes do not snap to a locked grid (`0x8CAC`, `0x8A44`).
 - Each selected object has a dashed box, with handles drawn in solid lines (`0xFA00`).
 - Escape drops a drag (`0x1C660`).
-- **Not ported:** the window does not scroll when a drag reaches its edge (`0x886C`).
+- Box, rotate and stretch drags scroll the window: see [Scrolling during a drag](#scrolling-during-a-drag).
 - A box never removes objects. A SELECT box starts empty because the click before it cleared the
   selection.
 - **Verified** live: box picking, topmost first, double-click, ADJUST adding, both kinds of box
