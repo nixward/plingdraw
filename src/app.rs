@@ -1075,15 +1075,13 @@ impl PlingDrawApp {
         }
     }
 
-    /// Opens another window on the same drawing (`0xb4b8`). It starts like the window of a new
-    /// drawing, as in `!Draw`, apart from the paper.
+    /// Opens another window on the same drawing (`0xb4b8`), which starts as a copy of this one. In
+    /// `!Draw` it has the zoom and grid of a new drawing: see `docs/fixes.md`.
     fn new_view(&mut self) {
-        let mut view = View::new(&self.new_drawing, &self.printer);
-        view.share_paper(self.window.view.paper());
         self.others.push(Window {
             toolbox_shown: self.window.toolbox_shown,
             style_panel_shown: self.window.style_panel_shown,
-            ..Window::new(self.next_window, view)
+            ..Window::new(self.next_window, self.window.view)
         });
         self.next_window += 1;
     }

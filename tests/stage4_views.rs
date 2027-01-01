@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 const NONE: Modifiers = Modifiers::NONE;
+const SHIFT: Modifiers = Modifiers::SHIFT;
 const CTRL: Modifiers = Modifiers::CTRL;
 const PROMPT: &str = "This drawing has been modified";
 const SQUARE: DrawBBox = DrawBBox {
@@ -272,6 +273,24 @@ impl Driver {
         self.choose(from, "New view");
     }
 
+    /// Chooses a file with Save as in one window.
+    fn save_as(&mut self, window: usize, file: &Path) {
+        let answer = file.to_owned();
+        self.app
+            .set_ask_where_to_save(move |_| Some(answer.clone()));
+        self.key(window, NONE, Key::F3);
+        self.wait_for(file);
+    }
+
+    fn wait_for(&mut self, file: &Path) {
+        let start = std::time::Instant::now();
+        while !file.exists() {
+            assert!(start.elapsed().as_secs() < 10, "not saved");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            self.frame();
+        }
+    }
+
     /// Which windows have anything in them.
     fn open_windows(&self) -> Vec<usize> {
         let desktop = self.desktop.borrow();
@@ -362,30 +381,42 @@ fn stage4_a_new_view_has_its_own_zoom_and_the_same_paper() {
 }
 
 #[test]
-fn stage4_a_new_view_starts_like_a_new_drawing_like_draw() {
-    let with_grid = OptionsObject {
-        zoom_multiplier: 1,
-        zoom_divider: 2,
-        grid_shown: 1,
-        ..OptionsObject::default()
-    };
-    let mut driver = Driver::with_square(with_grid);
-    assert!(driver.app.view().grid().shown);
+fn stage4_a_new_view_starts_as_a_copy_of_its_window() {
+    let mut driver = Driver::with_square(OptionsObject::default());
+    driver.key(0, NONE, Key::F1);
+    driver.key(0, SHIFT, Key::F1);
+    driver.key(0, CTRL, Key::L);
     driver.new_view(0);
-    // It has the last zoom used, but not the grid of the file.
-    assert!(driver.shows(1, "Zoom 1:2"));
-    let file = temp_file("grid");
-    assert!(driver.app.save_file(&file));
-    // The settings that are saved are those of the newest window.
-    assert_eq!(saved_options(&file).grid_shown, 0);
-    driver.key(1, NONE, Key::F1);
+    // A change of zoom here is also kept for new drawings, but the first window stays at 1:1.
     driver.key(1, CTRL, Key::Minus);
-    assert!(driver.app.save_file(&file));
+    driver.new_view(0);
+    assert!(driver.shows(1, "Zoom 1:2") && driver.shows(2, "Zoom 1:1"));
+    driver.new_view(1);
+    assert!(driver.shows(3, "Zoom 1:2"));
+
+    // With only the last window left, what is saved are its settings.
+    for window in [0, 1, 2] {
+        driver.close(window);
+    }
+    let file = temp_file("copy");
+    driver.save_as(3, &file);
     let options = saved_options(&file);
-    assert_eq!((options.grid_shown, options.zoom_divider), (1, 3));
-    driver.close(1);
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!((options.grid_shown, options.grid_locked), (1, 1));
+    assert_eq!((options.zoom_divider, options.zoom_locked), (2, 1));
+}
+
+#[test]
+fn stage4_the_newest_view_is_saved_like_draw() {
+    let mut driver = Driver::with_square(OptionsObject::default());
+    driver.new_view(0);
+    driver.key(1, CTRL, Key::Minus);
+    let file = temp_file("newest");
     assert!(driver.app.save_file(&file));
     assert_eq!(saved_options(&file).zoom_divider, 2);
+    driver.close(1);
+    assert!(driver.app.save_file(&file));
+    assert_eq!(saved_options(&file).zoom_divider, 1);
     std::fs::remove_file(&file).unwrap();
 }
 
@@ -571,11 +602,6 @@ fn stage4_a_file_is_saved_from_the_view_that_asked() {
     driver.key(1, NONE, Key::F3);
     // The window that asked is gone before there is an answer.
     driver.close(1);
-    let start = std::time::Instant::now();
-    while !file.exists() {
-        assert!(start.elapsed().as_secs() < 10, "not saved");
-        std::thread::sleep(std::time::Duration::from_millis(1));
-        driver.frame();
-    }
+    driver.wait_for(&file);
     std::fs::remove_file(&file).unwrap();
 }

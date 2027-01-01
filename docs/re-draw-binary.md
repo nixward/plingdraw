@@ -236,7 +236,7 @@ in the live program.
 
 - New view in the Misc menu (`0x1BC9C`) makes another window with `0xB4B8`, the function that also makes the first one.
   It gets only the drawing, so its zoom, Zoom lock and grid are those of [new diagrams](#new-diagrams), not of the window
-  where it was chosen.
+  where it was chosen. The port copies that window instead: see [fixes.md](fixes.md#how-a-new-view-starts).
 - The paper and its limits belong to the drawing (`0xBC7C`). So do the tool, the selection and the undo buffer. The zoom,
   grid and toolbox belong to the window.
 - `+0x1BC` in the drawing counts its windows. If there is more than one, the number is in every title (`0xAF68`).

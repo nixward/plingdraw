@@ -17,7 +17,7 @@ saves the same DrawFiles.
 
 - **Compatibility:** files saved by `!Draw` are saved again byte for byte, apart from the tool that was in use, which
   the test does not compare. A drawing with every type of object, saved by the port, loads in the real `!Draw` without errors.
-- **Differences:** 16 mistakes in `!Draw` are fixed, and 24 of its quirks were changed to help users. 50 other quirks
+- **Differences:** 16 mistakes in `!Draw` are fixed, and 25 of its quirks were changed to help users. 49 other quirks
   are still copied. The keys and menus follow current Linux programs.
 - **Tests:** 416 pass. One more is ignored because it only writes the file for the check in `!Draw`.
 - **Not confirmed:** some behaviour was only read from the code of `!Draw`, and much of the app has only been tested
@@ -113,7 +113,7 @@ font is a stretched DejaVu Sans Mono, which takes the same space but does not lo
 
 ### Quirks that are copied
 
-50 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
+49 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
 `!Draw`, they need something that a DrawFile cannot hold, or a change would hardly help anyone. For example:
 
 - Rotating a path also moves it one unit down and left each time.

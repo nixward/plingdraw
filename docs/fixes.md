@@ -383,6 +383,15 @@ drawing from `!Draw` is saved. The quirks that were kept, and a table of these w
 - **Port:** opens at the top left of the sheet. `NEW_WINDOW` in `src/view.rs`.
 - **Test:** `stage4_drawings_open_at_the_top_of_the_sheet`.
 
+### How a new view starts
+
+- **`!Draw`:** New view opens a window with the zoom, Zoom lock and grid of new drawings (`0xB4B8`), not those of the window
+  where it was chosen. A grid that came with the file is missing, and the zoom is the last one used in any window.
+- **Known from:** the code only.
+- **Port:** the new window starts as a copy of that window, at the same place in the drawing. `PlingDrawApp::new_view` in
+  `src/app.rs`.
+- **Test:** `stage4_a_new_view_starts_as_a_copy_of_its_window`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to
