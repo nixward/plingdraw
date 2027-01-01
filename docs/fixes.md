@@ -425,6 +425,7 @@ look for them. The commands do the same as in `!Draw`. The menus are in `src/app
 | Undo and Redo in Misc; Select all, Clear, Cut, Copy, Paste, Duplicate and Delete in Select | Edit |
 | Zoom, Grid, Toolbox; Paper limits and Zoom lock in Misc | View |
 | Enter, and Select itself | Tools |
+| Transform | A menu in Object |
 | The rest of Select | Object, with Front and Back named Bring to front and Send to back |
 | Edit in Select | Edit points or Edit text at the top of Object, whose entries become those of the path edit menu |
 | Style | Style, and the panel beside the drawing |

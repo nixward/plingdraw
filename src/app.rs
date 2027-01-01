@@ -36,7 +36,7 @@ use crate::text_entry::{
 };
 use crate::to_path::{can_convert, convert_to_path};
 use crate::toolbox::{self, Choice, Icons, toolbox};
-use crate::transform::{TEXT_AREA, union};
+use crate::transform::{TEXT_AREA, TransformEntry, transform, union};
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
 use egui::menu::{MenuRoot, MenuRootManager};
@@ -89,6 +89,19 @@ const CARET_ENDS: f32 = 2.0;
 
 /// How far a curve being entered can be from its lines, in points.
 const FLATNESS: f64 = 0.2;
+
+/// The boxes of the Transform menu take this many characters (`0x1a680`).
+const TRANSFORM_LEN: usize = 5;
+const TRANSFORM_BOX_WIDTH: f32 = 50.0;
+type MakeEntry = fn(f64) -> TransformEntry;
+/// The Transform menu: the name of each entry, what it does, its unit, and what its box starts with.
+const TRANSFORMS: [(&str, MakeEntry, &str, &str); 5] = [
+    ("Rotate", TransformEntry::Rotate, "°", "0.0"),
+    ("X scale", TransformEntry::ScaleX, "×", "1.0"),
+    ("Y scale", TransformEntry::ScaleY, "×", "1.0"),
+    ("Line scale", TransformEntry::ScaleLines, "×", "1.0"),
+    ("Magnify", TransformEntry::Magnify, "×", "1.0"),
+];
 
 /// What a drag with the mouse will do.
 #[derive(Debug, Clone, Copy)]
@@ -259,6 +272,8 @@ pub struct PlingDrawApp {
     last_justify: Justify,
     /// The number in the Interpolate and Grade menus.
     gradations: u32,
+    /// What is in each box of the Transform menu, which stays there for the next time.
+    transforms: [String; TRANSFORMS.len()],
     /// Where the drawing was on the screen in the last frame, without the scroll bars.
     canvas_rect: egui::Rect,
     /// Where the pointer last was in the window, from the top left.
@@ -323,6 +338,7 @@ impl Default for PlingDrawApp {
             open_window: None,
             last_justify: Justify::Left,
             gradations: 8,
+            transforms: TRANSFORMS.map(|(_, _, _, start)| start.to_owned()),
             canvas_rect: egui::Rect::ZERO,
             pointer: Vec2::ZERO,
             drag: None,
@@ -1710,6 +1726,9 @@ impl PlingDrawApp {
                 }
             });
         });
+        ui.add_enabled_ui(any, |ui| {
+            ui.menu_button("Transform", |ui| self.transform_menu(ui));
+        });
         for (text, kind) in [("Interpolate", Blend::Interpolate), ("Grade", Blend::Grade)] {
             ui.add_enabled_ui(can_blend, |ui| {
                 ui.menu_button(text, |ui| {
@@ -1730,6 +1749,50 @@ impl PlingDrawApp {
         if ui.add_enabled(can_convert, convert).clicked() {
             self.arrange(|doc, selection, fonts| convert_to_path(doc, selection, fonts));
             ui.close_menu();
+        }
+    }
+
+    /// `!Draw`'s Transform menu. As there, Return in a box or a click on the name uses the number.
+    fn transform_menu(&mut self, ui: &mut Ui) {
+        let mut chosen = None;
+        egui::Grid::new("transform").num_columns(2).show(ui, |ui| {
+            for ((name, entry, unit, _), text) in TRANSFORMS.iter().zip(&mut self.transforms) {
+                let kind = entry(1.0);
+                let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
+                let enabled = kind.is_available(objects, self.select.selection());
+                let button = egui::Button::new(*name);
+                let mut accept = ui.add_enabled(enabled, button).clicked();
+                ui.horizontal(|ui| {
+                    let number = egui::TextEdit::singleline(text)
+                        .char_limit(TRANSFORM_LEN)
+                        .desired_width(TRANSFORM_BOX_WIDTH);
+                    let response = ui.add_enabled(enabled, number);
+                    text.retain(|c| kind.accepts(c));
+                    let enter = ui.input(|input| input.key_pressed(Key::Enter));
+                    accept |= response.lost_focus() && enter;
+                    ui.label(*unit);
+                });
+                ui.end_row();
+                if accept {
+                    chosen = Some(TransformEntry::typed(*entry, text));
+                }
+            }
+        });
+        let Some(entry) = chosen else {
+            return;
+        };
+        match entry {
+            Some(entry) => self.transform(entry),
+            None => self.status_message = "Type a number in the box".to_owned(),
+        }
+        ui.close_menu();
+    }
+
+    fn transform(&mut self, entry: TransformEntry) {
+        let mut result = Ok(());
+        self.arrange(|doc, selection, fonts| result = transform(doc, selection, entry, fonts));
+        if let Err(error) = result {
+            self.status_message = error.to_string();
         }
     }
 

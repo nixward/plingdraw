@@ -9,6 +9,7 @@ use plingdraw::drawfile::{
     TextObject,
 };
 use plingdraw::history::Tool;
+use plingdraw::transform::TransformEntry;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -690,6 +691,7 @@ fn stage4_every_menu_opens_and_has_its_commands() {
         ("Tools", "Rectangle"),
         ("Object", "Bring to front"),
         ("Object", "Convert to path"),
+        ("Object", "Transform"),
         ("Style", "Winding rule"),
     ] {
         let mut driver = Driver::new();
@@ -838,4 +840,104 @@ fn stage4_only_one_text_can_be_edited() {
     driver.frames();
     assert!(driver.labels.iter().all(|(text, _)| text != "OK"));
     assert!(driver.app.point_tool().is_none());
+}
+
+fn boxes(driver: &Driver) -> Vec<DrawBBox> {
+    driver.app.objects().iter().map(Boxed::bbox).collect()
+}
+
+/// Types into the box next to an entry of the Transform menu, in place of what is there.
+fn type_scale(driver: &mut Driver, entry: &str, number: &str) {
+    driver.choose("Object");
+    driver.choose("Transform");
+    let (_, name) = driver.labels.iter().rfind(|(t, _)| t == entry).unwrap();
+    let middle = name.center().y;
+    let in_row = |(text, rect): &&(String, egui::Rect)| {
+        (rect.center().y - middle).abs() < 5.0 && text.contains('.')
+    };
+    let (_, number_box) = driver.labels.iter().rfind(in_row).unwrap();
+    driver.click(number_box.center());
+    for _ in 0..5 {
+        driver.key(NONE, Key::End);
+        driver.key(NONE, Key::Backspace);
+    }
+    driver.frame(NONE, vec![Event::Text(number.into())]);
+    driver.key(NONE, Key::Enter);
+    driver.frames();
+}
+
+#[test]
+fn stage4_the_transform_menu_uses_typed_numbers() {
+    let mut driver = Driver::open(vec![square(0), square(1)]);
+    let before = boxes(&driver);
+    driver.key(CTRL, Key::A);
+    type_scale(&mut driver, "X scale", "2.5");
+    let after = boxes(&driver);
+    for (before, after) in before.iter().zip(&after) {
+        // Each object is stretched from its own top left.
+        assert_eq!((after.x0, after.y1), (before.x0, before.y1));
+        assert_eq!(after.x1 - after.x0, SIZE * 5 / 2);
+        assert_eq!(after.y1 - after.y0, SIZE);
+    }
+    assert!(driver.labels.iter().all(|(text, _)| text != "Magnify"));
+
+    // It is one step, and the box keeps its number for a click on the name.
+    driver.key(CTRL, Key::Z);
+    assert_eq!(boxes(&driver), before);
+    driver.choose("Object");
+    driver.choose("Transform");
+    driver.choose("X scale");
+    assert_eq!(boxes(&driver), after);
+    driver.key(CTRL, Key::Z);
+
+    type_scale(&mut driver, "Rotate", "90");
+    for (before, after) in before.iter().zip(boxes(&driver)) {
+        // A square looks the same after a quarter turn, which moves it by a unit as in `!Draw`.
+        assert!((before.x0 - after.x0).abs() <= 2 && (before.y1 - after.y1).abs() <= 2);
+    }
+    assert!(driver.app.can_undo());
+    assert_ne!(boxes(&driver), before);
+}
+
+#[test]
+fn stage4_bad_numbers_in_the_transform_menu_change_nothing() {
+    let mut driver = Driver::open(vec![square(0)]);
+    let before = driver.app.objects().to_vec();
+    driver.key(CTRL, Key::A);
+    let says = |driver: &Driver, words: &str| driver.labels.iter().any(|(t, _)| t.contains(words));
+    // Letters cannot be typed, so the box stays empty.
+    type_scale(&mut driver, "Magnify", "abc");
+    assert!(says(&driver, "Type a number"));
+    type_scale(&mut driver, "Y scale", "99999");
+    assert!(says(&driver, "Scale factor too big"));
+    assert_eq!(driver.app.objects(), before);
+    // The only step is the selection.
+    driver.key(CTRL, Key::Z);
+    assert!(!driver.app.can_undo());
+}
+
+#[test]
+fn stage4_transform_entries_need_something_that_they_can_change() {
+    let system_font = |object: DrawObject| match object {
+        DrawObject::Text(text) => DrawObject::Text(TextObject { font_id: 0, ..text }),
+        other => other,
+    };
+    let objects = vec![system_font(line("text", 100_000)), square(1)];
+    let mut driver = Driver::open(objects.clone());
+    let available = |driver: &Driver| {
+        let selection = driver.app.select_tool().selection();
+        [
+            TransformEntry::Rotate(1.0),
+            TransformEntry::ScaleX(1.0),
+            TransformEntry::ScaleLines(1.0),
+        ]
+        .map(|entry| entry.is_available(driver.app.objects(), selection))
+    };
+    assert_eq!(available(&driver), [false; 3]);
+    driver.key(CTRL, Key::A);
+    assert_eq!(available(&driver), [true; 3]);
+    // System font text cannot turn, and has no lines.
+    let mut driver = Driver::open(objects[..1].to_vec());
+    driver.key(CTRL, Key::A);
+    assert_eq!(available(&driver), [false, true, false]);
 }

@@ -260,8 +260,6 @@ editing text and the selection of single columns have only been tested without a
 
 - A drawing can only be shown in one window. New view in `!Draw` opens a second one, for example to see the whole drawing
   while working on a part of it.
-- The Transform menu is ported in `src/transform.rs`, but is not in the app. Objects can be rotated and scaled by hand, but
-  not by typed amounts.
 - `!Draw` 1.46, in the ROM of RISC OS 5.30, is a different build from 1.47. It is not known whether it behaves differently.
 - Printing was only tried by printing to a file, and not with a printer.
 

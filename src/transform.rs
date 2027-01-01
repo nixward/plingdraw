@@ -13,7 +13,7 @@ use crate::drawfile::{
     encode_latin1, pad_to_4, read_i32, tagged_contents, write_object,
 };
 use crate::path_entry::Coord;
-use crate::selection::{Selection, selectable_bbox};
+use crate::selection::{Selection, can_rotate, selectable_bbox};
 use crate::sprite::Sprite;
 use crate::stroke;
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Vec2};
@@ -364,6 +364,36 @@ impl TransformEntry {
             .unwrap_or(unsigned.len());
         let sign = text.len() - unsigned.len();
         text[..sign + len].parse().ok().map(entry)
+    }
+
+    /// Whether a character can be typed into the box for this entry (`0x1a680`).
+    pub fn accepts(&self, c: char) -> bool {
+        c.is_ascii_digit() || c == '.' || c == '-' && !matches!(self, Self::ScaleLines(_))
+    }
+
+    /// Whether this kind of entry can be chosen for the selected objects (`0x19124`).
+    pub fn is_available(&self, objects: &[DrawObject], selection: &Selection) -> bool {
+        let mut selected = selection.objects().iter().filter_map(|&i| objects.get(i));
+        match self {
+            Self::Rotate(_) => selected.any(can_rotate),
+            Self::ScaleLines(_) => selected.any(has_path),
+            _ => selected.next().is_some(),
+        }
+    }
+}
+
+/// Whether an object has lines that [`scale_line_widths`] changes.
+fn has_path(object: &DrawObject) -> bool {
+    match object {
+        DrawObject::Path(_) => true,
+        DrawObject::Group(group) => group.children.iter().any(has_path),
+        // `!Draw` does not change these: see `docs/fixes.md`.
+        DrawObject::Raw {
+            object_type: TAGGED,
+            payload,
+            ..
+        } => tagged_contents(payload).as_ref().is_some_and(has_path),
+        _ => false,
     }
 }
 

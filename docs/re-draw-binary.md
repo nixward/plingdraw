@@ -827,7 +827,8 @@ down and left each time it is rotated.
 
 ### Transform menu
 
-Implemented as `transform` in `src/transform.rs`. **Verified** by typing a number into each entry in the live
+Implemented as `transform` in `src/transform.rs`, and in the app as Transform in the Object menu
+(`PlingDrawApp::transform_menu` in `src/app.rs`). **Verified** by typing a number into each entry in the live
 program: `tests/data/draw147_transform_menu_1.aff` to `_6.aff`. Every object matches, apart from boxes that
 depend on real fonts and six numbers that are a unit lower because of
 [RPCEmu floating point](#rpcemu-floating-point). The limit on line widths, the limit on
@@ -850,6 +851,8 @@ height, and boxes keeping their numbers are from the code only.
 - Line widths are multiplied by the size of the scale and truncated (`0x27DC4`).
 - Rotate needs something selected that has a rotate handle. Line scale needs a path, which can be in a
   group. The rest need any selection (`0x19124`).
+- In the app, Return in a box or a click on the name of the entry uses the number. An empty box changes nothing, and the
+  status bar asks for a number.
 
 If the result would be too large, a message gives the largest scale allowed (`0x28610`). For the shape this is
 the smaller of `(7339776 - x0) / width` and `(7339776 - y1) / height`, but at least 1. For line widths it is
