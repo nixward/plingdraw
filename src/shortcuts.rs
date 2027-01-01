@@ -122,11 +122,7 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     (CTRL, Key::Minus, Command::View(ViewCommand::ZoomOut)),
     (CTRL, Key::Num0, Command::View(ViewCommand::ZoomReset)),
     (CTRL, Key::R, Command::View(ViewCommand::ZoomPrevious)),
-    (
-        CTRL,
-        Key::L,
-        Command::View(ViewCommand::ToggleZoomLockByKey),
-    ),
+    (CTRL, Key::L, Command::View(ViewCommand::ToggleZoomLock)),
     (NONE, Key::F1, Command::View(ViewCommand::ToggleGridShown)),
     (SHIFT, Key::F1, Command::View(ViewCommand::ToggleGridLock)),
     (CTRL, Key::F1, Command::Toolbox),

@@ -401,6 +401,13 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
   `PlingDrawApp::save_file` in `src/app.rs`.
 - **Test:** `stage4_the_settings_of_the_view_used_to_save_are_saved`.
 
+### Zoom lock with the key
+
+- **`!Draw`:** new drawings keep Zoom lock if it is chosen in the menu, but not if it is changed with `^L` (`0x1CBF4`).
+- **Known from:** the code only.
+- **Port:** they keep it either way, so there is one command for both. `View::apply` in `src/view.rs`.
+- **Test:** `stage4_keys_zoom_and_new_keeps_the_zoom_and_its_lock`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

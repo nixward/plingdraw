@@ -59,10 +59,8 @@ pub enum ViewCommand {
     ZoomPrevious,
     SetZoom(ZoomFactor),
     ZoomToBox(DrawBBox),
-    /// Zoom lock in the menu.
+    /// Also for new drawings. In `!Draw` `^L` is not (`0x1cbf4`): see `docs/fixes.md`.
     ToggleZoomLock,
-    /// `^L`, which does not affect new drawings (`0x1cbf4`).
-    ToggleZoomLockByKey,
     ToggleLimitsShown,
     /// Reset in the Paper limits menu.
     ResetLimits,
@@ -191,7 +189,6 @@ impl View {
                 self.zoom.locked = !self.zoom.locked;
                 defaults.zoom_locked = self.zoom.locked;
             }
-            ViewCommand::ToggleZoomLockByKey => self.zoom.locked = !self.zoom.locked,
             ViewCommand::ToggleLimitsShown => {
                 self.paper.toggle_shown();
                 defaults.limits_shown = self.paper.is_shown();

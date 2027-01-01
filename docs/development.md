@@ -113,7 +113,7 @@ font is a stretched DejaVu Sans Mono, which takes the same space but does not lo
 
 ### Quirks that are copied
 
-47 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
+46 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
 `!Draw`, they need something that a DrawFile cannot hold, or a change would hardly help anyone. For example:
 
 - Rotating a path also moves it one unit down and left each time.

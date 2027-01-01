@@ -1751,10 +1751,10 @@ impl PlingDrawApp {
         let mut chosen = None;
         let factor = self.window.view.zoom().factor();
         ui.menu_button(zoom_title(factor), |ui| chosen = zoom_menu(ui, factor));
-        let by_key = Command::View(ViewCommand::ToggleZoomLockByKey);
+        let lock = ViewCommand::ToggleZoomLock;
         let locked = self.window.view.zoom().locked;
-        if ticked_item(ui, locked, "Zoom lock", by_key) {
-            chosen = Some(ViewCommand::ToggleZoomLock);
+        if ticked_item(ui, locked, "Zoom lock", Command::View(lock)) {
+            chosen = Some(lock);
         }
         ui.separator();
         let grid = self.window.view.grid();

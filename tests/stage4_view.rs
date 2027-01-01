@@ -81,15 +81,6 @@ fn stage4_new_drawings_use_the_last_settings() {
 }
 
 #[test]
-fn stage4_zoom_lock_by_key_is_not_kept_for_new_drawings_like_draw() {
-    let (mut defaults, printer) = (NewDrawing::default(), Printer::default());
-    let mut view = View::new(&defaults, &printer);
-    view.apply(ViewCommand::ToggleZoomLockByKey, &mut defaults, &printer);
-    assert!(view.zoom().locked);
-    assert!(!View::new(&defaults, &printer).zoom().locked);
-}
-
-#[test]
 fn stage4_opening_a_drawing_keeps_only_its_zoom_for_new_ones_like_draw() {
     let (mut defaults, printer) = (NewDrawing::default(), Printer::default());
     let options = OptionsObject {
@@ -411,7 +402,7 @@ impl Driver {
 }
 
 #[test]
-fn stage4_keys_zoom_and_new_keeps_the_zoom() {
+fn stage4_keys_zoom_and_new_keeps_the_zoom_and_its_lock() {
     let mut driver = Driver::new();
     driver.key(Key::Plus);
     driver.key(Key::Plus);
@@ -426,7 +417,8 @@ fn stage4_keys_zoom_and_new_keeps_the_zoom() {
 
     driver.app.new_drawing();
     assert_eq!(numbers(driver.app.view()), (2, 1));
-    assert!(!driver.app.view().zoom().locked);
+    // `!Draw` only keeps the lock if it was chosen in the menu.
+    assert!(driver.app.view().zoom().locked);
 }
 
 #[test]
