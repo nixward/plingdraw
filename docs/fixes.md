@@ -254,6 +254,15 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
 - **Port:** changes the number there too. `for_each_font` in `src/clipboard.rs`.
 - **Test:** `stage3_text_in_a_tagged_object_keeps_its_font_when_pasted`.
 
+### Double-clicking with the rectangle and ellipse tools
+
+- **`!Draw`:** leaves a shape with all its points in one place (`0x12F7C`). It can hardly be seen, but is saved and
+  selected with everything else.
+- **Known from:** the live program, in `tests/data/draw147_shape_entry.aff`.
+- **Port:** adds nothing. Shapes with only a width or only a height are still added. `ShapeEntry::finish` in
+  `src/shape_entry.rs`.
+- **Tests:** `stage3_shape_session_matches_draw`, `stage3_shapes_only_exist_between_two_clicks`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

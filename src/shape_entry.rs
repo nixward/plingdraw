@@ -70,11 +70,14 @@ impl ShapeEntry {
     /// Completes the shape where the pointer was last (`0x12f7c`).
     ///
     /// This is for Return, a double-click, changing tool, and an ADJUST click, which
-    /// then edits the new path. There is no minimum size: the first click of a
-    /// double-click starts a shape, and the second leaves it as a single point.
+    /// then edits the new path. A shape with all its points in one place, as after a
+    /// double-click, is abandoned. `!Draw` keeps it: see `docs/fixes.md`.
     pub fn finish(&mut self) -> Option<PathObject> {
         let path = self.preview()?;
-        self.shape = None;
+        let (start, end) = self.shape.take()?;
+        if start == end {
+            return None;
+        }
         Some(new_path_object(path))
     }
 

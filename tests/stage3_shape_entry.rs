@@ -37,9 +37,9 @@ fn stage3_shape_session_matches_draw() {
     // The tool stays active for the next one.
     assert!(tool.click(px(250, 850)).is_none());
     drawn.extend(tool.click(px(200, 700)));
-    // Double-click.
+    // Double-click. `!Draw` leaves a shape that cannot be seen: see `docs/fixes.md`.
     assert!(tool.click(px(300, 700)).is_none());
-    drawn.extend(tool.finish());
+    assert!(tool.finish().is_none() && tool.is_empty());
     // Return.
     tool.click(px(300, 740));
     tool.pointer_moved(px(360, 800));
@@ -64,7 +64,12 @@ fn stage3_shape_session_matches_draw() {
     tool.pointer_moved(px(410, 800));
     drawn.extend(tool.click(px(440, 810)));
 
-    let expected = reference();
+    let mut expected = reference();
+    let (x, y) = px(300, 700);
+    let invisible = expected.remove(2);
+    let corners = kurbo::Shape::bounding_box(&invisible.path);
+    let (x, y) = (f64::from(x), f64::from(y));
+    assert_eq!(corners, kurbo::Rect::new(x, y, x, y));
     assert_eq!(drawn.len(), expected.len());
     for (index, (ours, theirs)) in drawn.iter().zip(&expected).enumerate() {
         assert_eq!(ours.path, theirs.path, "shape {index}");
@@ -72,7 +77,7 @@ fn stage3_shape_session_matches_draw() {
         assert_eq!(ours.outline, theirs.outline);
         assert_eq!(ours.outline_width, theirs.outline_width);
         assert_eq!(ours.style, theirs.style);
-        let slack = if index == 6 { BOX_SLACK } else { 0 };
+        let slack = if index == 5 { BOX_SLACK } else { 0 };
         let (a, b) = (ours.bbox, theirs.bbox);
         for (a, b) in [(a.x0, b.x0), (a.y0, b.y0), (a.x1, b.x1), (a.y1, b.y1)] {
             assert!((a - b).abs() <= slack, "shape {index}: {a} and {b}");
@@ -95,4 +100,8 @@ fn stage3_shapes_only_exist_between_two_clicks() {
     tool.click((0, 0));
     tool.cancel();
     assert!(tool.is_empty() && tool.finish().is_none());
+
+    // One without a height can be seen.
+    tool.click((0, 0));
+    assert!(tool.click((500, 0)).is_some());
 }
