@@ -272,6 +272,15 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
   not on Linux. The object still names its own font. `draw_transformed_text` in `src/render.rs`.
 - **Test:** `stage3_text_in_a_missing_font_can_be_read`.
 
+### Isometric grid with different settings for Y
+
+- **`!Draw`:** draws the grid from the settings for X (`0x175D4`), but snaps to one from those for Y (`0x17210`). After a
+  `(y only)` change, points do not go where the grid is.
+- **Known from:** the code only.
+- **Port:** uses those for Y for both, so that points go where they would in `!Draw`. `Marks::isometric` in
+  `src/render.rs`.
+- **Test:** `stage4_isometric_grid_is_drawn_where_points_snap_to`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

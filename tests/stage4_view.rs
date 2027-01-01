@@ -681,7 +681,7 @@ fn stage4_rectangular_grid_has_crosses_and_dots() {
 }
 
 #[test]
-fn stage4_isometric_grid_is_drawn_from_x_but_snaps_with_y_like_draw() {
+fn stage4_isometric_grid_is_drawn_where_points_snap_to() {
     let resolved = |pixels: f64| ResolvedAxis {
         spacing: pixels * 512.0,
         divisions: 1,
@@ -691,23 +691,13 @@ fn stage4_isometric_grid_is_drawn_from_x_but_snaps_with_y_like_draw() {
         x: resolved(x),
         y: resolved(y),
     };
-    assert_eq!(
-        grid_rows(&grid(20.0, 20.0), 48),
-        grid_rows(&grid(20.0, 9.0), 48)
-    );
-    assert_ne!(
-        grid_rows(&grid(20.0, 20.0), 48),
-        grid_rows(&grid(9.0, 20.0), 48)
-    );
+    // Only the settings for Y count, for both.
     let at = (30_000, 30_000);
-    assert_eq!(
-        grid(20.0, 9.0).snap(at.0, at.1),
-        grid(5.0, 9.0).snap(at.0, at.1)
-    );
-    assert_ne!(
-        grid(20.0, 9.0).snap(at.0, at.1),
-        grid(20.0, 20.0).snap(at.0, at.1)
-    );
+    for (other, same) in [((20.0, 9.0), false), ((9.0, 20.0), true)] {
+        let (all, other) = (grid(20.0, 20.0), grid(other.0, other.1));
+        assert_eq!(grid_rows(&all, 48) == grid_rows(&other, 48), same);
+        assert_eq!(all.snap(at.0, at.1) == other.snap(at.0, at.1), same);
+    }
 }
 
 #[test]

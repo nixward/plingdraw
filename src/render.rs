@@ -248,9 +248,9 @@ impl Marks {
         }
     }
 
-    /// Uses the settings for X, although snapping uses those for Y: see `docs/quirks.md`.
+    /// Uses the settings for Y, as snapping does. `!Draw` uses those for X: see `docs/fixes.md`.
     fn isometric(&mut self, grid: &Grid, seen: Rect) {
-        let (major, divisions) = (grid.x.spacing as i32, grid.x.divisions);
+        let (major, divisions) = (grid.y.spacing as i32, grid.y.divisions);
         // `!Draw` has no limit, and takes very long over such a grid: see `docs/fixes.md`.
         if f64::from(major) < self.pixel_size() || major < 2 {
             return;
