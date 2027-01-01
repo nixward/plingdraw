@@ -31,6 +31,8 @@ pub enum Step {
     Add(Option<DrawObject>),
     /// These objects were removed, lowest first. They are kept here while the step is done.
     Remove(Vec<(usize, Option<DrawObject>)>),
+    /// The objects here, counted from the first index, replaced the ones that are kept.
+    Replace(usize, usize, Vec<DrawObject>),
     /// The tool was this on the other side of the step.
     Tool(Tool),
     /// These were done in this order, and are undone together.
@@ -54,6 +56,19 @@ impl Step {
         let mut removed: Vec<_> = selected.map(|&index| (index, None)).collect();
         take_out(objects, &mut removed);
         Self::Remove(removed)
+    }
+
+    /// What changed from `before`, which was the whole drawing. `None` if nothing did.
+    pub fn replace(mut before: Vec<DrawObject>, after: &[DrawObject]) -> Option<Self> {
+        let same = |(a, b): &(&DrawObject, &DrawObject)| a == b;
+        let start = before.iter().zip(after).take_while(same).count();
+        let (old, new) = (&before[start..], &after[start..]);
+        let end = old.iter().rev().zip(new.iter().rev());
+        let end = end.take_while(same).count();
+        let count = new.len() - end;
+        before.truncate(before.len() - end);
+        let replaced = before.split_off(start);
+        (count > 0 || !replaced.is_empty()).then_some(Self::Replace(start, count, replaced))
     }
 
     /// Exchanges what is stored with what is in the drawing, which works both ways, except
@@ -88,6 +103,12 @@ impl Step {
                 } else {
                     take_out(&mut drawing.objects, removed);
                 }
+            }
+            Self::Replace(start, count, others) => {
+                let replaced = *start..*start + *count;
+                *count = others.len();
+                let others_now = drawing.objects.splice(replaced, std::mem::take(others));
+                *others = others_now.collect();
             }
             Self::Tool(other) => std::mem::swap(other, &mut drawing.tool),
             Self::All(steps) => {

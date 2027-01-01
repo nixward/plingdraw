@@ -434,7 +434,7 @@ fn stage4_open_replaces_a_drawing_without_changes() {
 
     // The menu bar does the same.
     driver.app.new_drawing();
-    driver.choose("Open  ^O");
+    driver.choose("Open  Ctrl+O");
     driver.wait_for(|driver| has_text(driver, "other"));
 }
 

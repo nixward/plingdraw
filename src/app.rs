@@ -1,6 +1,8 @@
 //! Native Xubuntu desktop shell (`eframe` + `egui`) displaying `tiny-skia` rendered DrawFiles.
 
-use crate::clipboard::{is_pasted, renumber_fonts};
+use crate::arrange::{self, Justify};
+use crate::blend::{Blend, MAX_GRADATIONS, blend, can_blend};
+use crate::clipboard::{self, is_pasted, renumber_fonts};
 use crate::drawdefs::ZOOM_MAX;
 use crate::drawfile::{
     DRAW_MAJOR_VERSION, DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, TextObject,
@@ -15,11 +17,13 @@ use crate::render::{render_grid, render_objects, render_paper_limits};
 use crate::save;
 use crate::select_tool::{Pointer, SelectTool};
 use crate::selection::{HANDLE_SIZE, HitScale, Selection, can_rotate, selectable_bbox};
+use crate::shortcuts::{self, Command, label};
 use crate::sprite::DESKTOP_COLOURS;
 use crate::style::{CurrentStyle, ShownStyle, StyleChange, change_selection};
 use crate::style_menu::{MixedColour, StyleChoice, style_menu};
 use crate::text_area::font_names;
 use crate::text_entry::TextEntry;
+use crate::to_path::{can_convert, convert_to_path};
 use crate::transform::{TEXT_AREA, union};
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
@@ -110,6 +114,13 @@ type AskForFile = dyn Fn(&Path) -> Option<PathBuf> + Send + Sync;
 /// Gets the answer while the user is being asked for a file.
 type Answer = Receiver<Option<PathBuf>>;
 
+/// What was last copied in this window.
+struct Clipboard {
+    drawing: DrawDocument,
+    /// What was put on the desktop's clipboard for it.
+    text: String,
+}
+
 /// Everything that the picture on the canvas depends on, except for the document.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct RenderKey {
@@ -147,6 +158,14 @@ pub struct PlingDrawApp {
     /// The colour being mixed in the Style menu.
     mixed_colour: MixedColour,
     history: History,
+    clipboard: Option<Clipboard>,
+    /// How many times something was copied.
+    copies: u32,
+    last_justify: Justify,
+    /// The number in the Interpolate and Grade menus.
+    gradations: u32,
+    /// Where the pointer last was in the window, from the top left.
+    pointer: Vec2,
     drag: Option<Drag>,
     /// When a drag at the edge can scroll the window again.
     next_edge_scroll: f64,
@@ -183,6 +202,11 @@ impl Default for PlingDrawApp {
             style: CurrentStyle::default(),
             mixed_colour: None,
             history: History::default(),
+            clipboard: None,
+            copies: 0,
+            last_justify: Justify::Left,
+            gradations: 8,
+            pointer: Vec2::ZERO,
             drag: None,
             next_edge_scroll: 0.0,
             last_press: None,
@@ -646,11 +670,11 @@ impl PlingDrawApp {
                 if ui.button("New").clicked() {
                     self.ask_to_leave(ui.ctx(), Leaving::New);
                 }
-                if ui.button("Open  ^O").clicked() {
+                if ui.button(label("Open", Command::Open)).clicked() {
                     self.open(ui.ctx());
                 }
                 ui.menu_button("Save", |ui| {
-                    if ui.button("File  F3").clicked() {
+                    if ui.button(label("File", Command::SaveAs)).clicked() {
                         self.save_as(ui.ctx());
                         ui.close_menu();
                     }
@@ -665,13 +689,13 @@ impl PlingDrawApp {
                         }
                         clicked
                     };
-                    if entry(ui, true, "Insert file  ⇧F2") {
+                    if entry(ui, true, &label("Insert file", Command::Insert)) {
                         self.insert(ui.ctx());
                     }
-                    if entry(ui, self.can_undo(), "Undo  F8") {
+                    if entry(ui, self.can_undo(), &label("Undo", Command::Undo)) {
                         self.undo();
                     }
-                    if entry(ui, self.can_redo(), "Redo  F9") {
+                    if entry(ui, self.can_redo(), &label("Redo", Command::Redo)) {
                         self.redo();
                     }
                 });
@@ -690,10 +714,7 @@ impl PlingDrawApp {
                 }
                 ui.menu_button("Style", |ui| self.style_menu(ui));
                 ui.menu_button("Enter", |ui| self.enter_menu(ui));
-                let selecting = self.tool == Tool::Select;
-                if ui.selectable_label(selecting, "Select  F6").clicked() {
-                    self.set_tool(Tool::Select);
-                }
+                ui.menu_button("Select", |ui| self.select_menu(ui));
                 let modified = if self.is_modified() { " *" } else { "" };
                 if let Some(path) = &self.loaded_path {
                     ui.separator();
@@ -721,88 +742,262 @@ impl PlingDrawApp {
         });
     }
 
-    /// Handles the keys. Returns whether one that went to a tool was Tab.
+    /// Handles the keys, in the order they were pressed. Returns whether one that went to a
+    /// tool was Tab.
     fn keys(&mut self, ctx: &egui::Context) -> bool {
-        if ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::O)) {
-            self.open(ctx);
-        }
-        // Shift comes first, because the other key would match with Shift held too.
-        if ctx.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F2)) {
-            self.insert(ctx);
-        }
-        let pressed = |key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        if pressed(Key::F2) {
-            self.open(ctx);
-        }
-        if pressed(Key::F3) {
-            self.save_as(ctx);
-        }
-        if pressed(Key::F8) {
-            self.undo();
-        }
-        if pressed(Key::F9) {
-            self.redo();
-        }
-        if let Some(command) = key_command(ctx) {
-            self.apply(command);
-        }
-        self.tool_keys(ctx)
-    }
-
-    /// Handles the keys that choose a tool, and those that go to it. Returns whether one of
-    /// them was Tab.
-    fn tool_keys(&mut self, ctx: &egui::Context) -> bool {
-        let pressed = |modifiers, key| ctx.input_mut(|input| input.consume_key(modifiers, key));
-        if pressed(Modifiers::NONE, Key::F6) {
-            self.set_tool(Tool::Select);
-        }
-        if pressed(Modifiers::CTRL, Key::F7) {
-            self.set_tool(Tool::Text);
-        }
         // `egui` has already handled an Escape that leaves a box.
-        if self.keys_in_menu || ctx.wants_keyboard_input() {
-            return false;
+        let in_box = self.keys_in_menu || ctx.wants_keyboard_input();
+        let mut tab = false;
+        let events = ctx.input_mut(|input| std::mem::take(&mut input.events));
+        let mut unused = Vec::with_capacity(events.len());
+        for event in events {
+            let is_tab = matches!(
+                event,
+                Event::Key { key: Key::Tab, pressed: true, modifiers, .. } if !modifiers.ctrl
+            );
+            // The prompt may have been opened by the key before.
+            if self.unsaved_prompt.is_some() || !self.key(ctx, &event, in_box) {
+                unused.push(event);
+            } else {
+                tab |= is_tab;
+            }
         }
-        let tab = pressed(Modifiers::NONE, Key::Tab);
-        if tab {
-            self.set_tool(Tool::Text);
-        }
-        if pressed(Modifiers::NONE, Key::Escape) {
-            self.cancel();
-        }
-        if !self.text.is_empty() {
-            self.type_text(ctx);
-        }
+        ctx.input_mut(|input| input.events = unused);
         tab
     }
 
-    /// Passes what was typed to the line of text, in the order it was typed.
-    fn type_text(&mut self, ctx: &egui::Context) {
-        let events = ctx.input(|input| input.events.clone());
-        for event in events {
-            match event {
-                Event::Text(text) => {
-                    for c in text.chars() {
-                        self.text.type_char(c);
+    /// Handles one event if it is a key that does something. Returns whether it was.
+    fn key(&mut self, ctx: &egui::Context, event: &Event, in_box: bool) -> bool {
+        if !in_box && !self.text.is_empty() && self.type_text(event) {
+            self.canvas = None;
+            return true;
+        }
+        let command = match event {
+            Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => {
+                if !in_box && !modifiers.ctrl {
+                    match key {
+                        Key::Tab => {
+                            self.set_tool(Tool::Text);
+                            return true;
+                        }
+                        Key::Escape => {
+                            self.cancel();
+                            return true;
+                        }
+                        _ => {}
                     }
                 }
-                Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } if !modifiers.ctrl => match key {
-                    Key::Backspace | Key::Delete => self.text.delete_char(),
-                    Key::Enter => {
-                        let line = self.text.new_line(&self.fonts);
-                        self.add_text(line);
-                    }
-                    _ => continue,
-                },
-                _ => continue,
+                shortcuts::command(*modifiers, *key)
             }
+            // With nothing selected, `egui` may have text of its own to copy.
+            Event::Cut if !self.select.selection().is_empty() => Some(Command::Cut),
+            Event::Copy if !self.select.selection().is_empty() => Some(Command::Copy),
+            Event::Paste(text) if !in_box => {
+                if self.clipboard.as_ref().is_some_and(|c| c.text == *text) {
+                    Some(Command::Paste)
+                } else {
+                    self.status_message = "Only objects copied in this window can be pasted".into();
+                    return true;
+                }
+            }
+            _ => None,
+        };
+        match command {
+            Some(command) if !(in_box && command.is_editing()) => {
+                self.run(ctx, command);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Does what a key or a menu entry is for.
+    fn run(&mut self, ctx: &egui::Context, command: Command) {
+        match command {
+            Command::Open => self.open(ctx),
+            Command::Insert => self.insert(ctx),
+            Command::SaveAs => self.save_as(ctx),
+            Command::Undo => self.undo(),
+            Command::Redo => self.redo(),
+            Command::Tool(tool) => self.set_tool(tool),
+            Command::View(command) => self.apply(command),
+            Command::SelectAll => self.select_all(),
+            Command::ClearSelection => self.change_selection(Selection::default()),
+            Command::Duplicate if self.select.selection().is_empty() => {
+                self.apply(ViewCommand::ZoomReset);
+            }
+            Command::Duplicate => {
+                let grid = self.view.resolved_grid();
+                let by = grid.nudge(self.view.grid().locked);
+                self.arrange(|doc, selection, _| arrange::duplicate(doc, selection, by));
+            }
+            Command::Cut => {
+                if self.copy(ctx) {
+                    self.arrange(|doc, selection, _| arrange::delete(doc, selection));
+                }
+            }
+            Command::Copy => {
+                self.copy(ctx);
+            }
+            Command::Paste => self.paste(),
+            Command::Delete => self.arrange(|doc, selection, _| arrange::delete(doc, selection)),
+            Command::Front => {
+                self.arrange(|doc, selection, _| arrange::bring_to_front(doc, selection));
+            }
+            Command::Back => {
+                self.arrange(|doc, selection, _| arrange::send_to_back(doc, selection));
+            }
+            Command::Group => self.arrange(|doc, selection, _| arrange::group(doc, selection)),
+            Command::Ungroup => self.arrange(|doc, selection, _| arrange::ungroup(doc, selection)),
+            Command::SnapToGrid => {
+                if self.can_snap() {
+                    let grid = self.view.resolved_grid();
+                    self.arrange(|doc, selection, _| {
+                        arrange::snap_to_grid(doc, selection, &grid);
+                    });
+                }
+            }
+            Command::Justify => self.justify(self.last_justify),
+        }
+    }
+
+    /// Changes the objects or the selection in one step. Not during a drag, which depends on
+    /// where the objects were.
+    fn arrange(
+        &mut self,
+        change: impl FnOnce(&mut Vec<DrawObject>, &mut Selection, &DrawingFonts),
+    ) {
+        if self.select.is_dragging() {
+            return;
+        }
+        let Some(document) = &mut self.document else {
+            return;
+        };
+        let objects = &mut document.objects;
+        let selection = self.select.selection_mut();
+        let (objects_before, selection_before) = (objects.clone(), selection.clone());
+        change(objects, selection, &self.fonts);
+
+        let mut steps = Vec::new();
+        if *selection != selection_before {
+            steps.push(Step::Select(selection_before));
+        }
+        steps.extend(Step::replace(objects_before, objects));
+        if !steps.is_empty() {
+            self.history.push(Step::All(steps));
+            // The next press is not the second half of a double-click on what was there.
+            self.last_press = None;
             self.canvas = None;
         }
+    }
+
+    fn change_selection(&mut self, to: Selection) {
+        self.arrange(|_, selection, _| *selection = to);
+    }
+
+    /// Selects everything, with the Select tool so that it can be moved.
+    fn select_all(&mut self) {
+        if self.select.is_dragging() {
+            return;
+        }
+        self.set_tool(Tool::Select);
+        let mut all = Selection::default();
+        for (index, object) in self.objects().iter().enumerate() {
+            if selectable_bbox(object).is_some() {
+                all.add(index);
+            }
+        }
+        self.change_selection(all);
+    }
+
+    /// Snap to grid needs the grid to be shown or locked (`0x18fa4`).
+    fn can_snap(&self) -> bool {
+        let grid = self.view.grid();
+        grid.shown || grid.locked
+    }
+
+    fn justify(&mut self, to: Justify) {
+        self.last_justify = to;
+        self.arrange(|doc, selection, _| arrange::justify(doc, selection, to));
+    }
+
+    /// Copies the selection. Returns whether there was one.
+    ///
+    /// `egui` only says that something should be pasted if the desktop's clipboard has text,
+    /// so some goes there. It also shows whether anything else was copied since.
+    fn copy(&mut self, ctx: &egui::Context) -> bool {
+        if self.select.is_dragging() {
+            return false;
+        }
+        let Some(mut drawing) = clipboard::copy(self.objects(), self.select.selection()) else {
+            return false;
+        };
+        // The fonts of a drawing are not kept in its font table while it is open.
+        drawing
+            .objects
+            .retain(|object| !matches!(object, DrawObject::FontTable(_)));
+        let count = drawing.objects.len();
+        let fonts = save::fonts_used(&mut drawing.objects, &self.fonts);
+        if !fonts.is_empty() {
+            drawing.objects.insert(0, DrawObject::FontTable(fonts));
+        }
+        self.copies += 1;
+        let objects = if count == 1 { "object" } else { "objects" };
+        let (window, copy) = (std::process::id(), self.copies);
+        let text = format!("{count} {objects} from plingdraw ({window}-{copy})");
+        ctx.copy_text(text.clone());
+        self.status_message = format!("Copied {count} {objects}");
+        self.clipboard = Some(Clipboard { drawing, text });
+        true
+    }
+
+    /// Pastes at the pointer, or in place of the selection (`0x2b398`).
+    fn paste(&mut self) {
+        let Some(clipboard) = &self.clipboard else {
+            return;
+        };
+        if self.select.is_dragging() {
+            return;
+        }
+        let fonts = &mut self.fonts;
+        let objects = clipboard::objects_to_paste(&clipboard.drawing, |name| fonts.number(name));
+        add_area_fonts(fonts, &objects);
+        self.cancel();
+        let window = egui::Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
+        let at = pointer_in(&self.view, window, self.pointer.to_pos2()).snapped;
+        self.document.get_or_insert_with(empty_document);
+        self.arrange(|doc, selection, _| clipboard::paste_objects(doc, selection, objects, at));
+    }
+
+    /// Passes a key to the line of text. Returns whether it was one for typing.
+    fn type_text(&mut self, event: &Event) -> bool {
+        match event {
+            Event::Text(text) => {
+                for c in text.chars() {
+                    self.text.type_char(c);
+                }
+            }
+            Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } if !modifiers.ctrl => match key {
+                Key::Backspace | Key::Delete => self.text.delete_char(),
+                Key::Enter => {
+                    let line = self.text.new_line(&self.fonts);
+                    self.add_text(line);
+                }
+                _ => return false,
+            },
+            _ => return false,
+        }
+        true
     }
 
     /// Drops the drag or the line of text in progress (`0x8518`). The tool stays.
@@ -853,7 +1048,10 @@ impl PlingDrawApp {
     fn enter_menu(&mut self, ui: &mut Ui) {
         let typing = !self.text.is_empty();
         if ui
-            .selectable_label(self.tool == Tool::Text, "Text  ^F7")
+            .selectable_label(
+                self.tool == Tool::Text,
+                label("Text", Command::Tool(Tool::Text)),
+            )
             .clicked()
         {
             self.set_tool(Tool::Text);
@@ -868,6 +1066,93 @@ impl PlingDrawApp {
         }
         if ui.add_enabled(typing, button("Abandon  Esc")).clicked() {
             self.cancel();
+            ui.close_menu();
+        }
+    }
+
+    /// `!Draw`'s Select menu, except for Edit. `0x18fa4` decides what can be chosen.
+    fn select_menu(&mut self, ui: &mut Ui) {
+        let selecting = self.tool == Tool::Select;
+        let select = label("Select tool", Command::Tool(Tool::Select));
+        if ui.selectable_label(selecting, select).clicked() {
+            self.set_tool(Tool::Select);
+            ui.close_menu();
+        }
+        ui.separator();
+
+        let (objects, selection) = (self.objects(), self.select.selection());
+        let any = !selection.is_empty();
+        let several = selection.objects().len() > 1;
+        let is_group = |&i: &usize| matches!(objects.get(i), Some(DrawObject::Group(_)));
+        let has_group = selection.objects().iter().any(is_group);
+        let can_blend = can_blend(objects, selection);
+        let can_convert = can_convert(objects, selection);
+        let can_select = objects.iter().any(|o| selectable_bbox(o).is_some());
+        let can_paste = self.clipboard.is_some();
+        let can_snap = any && self.can_snap();
+
+        let mut chosen = None;
+        let mut entry = |ui: &mut Ui, enabled: bool, text: &str, command: Command| {
+            let button = egui::Button::new(label(text, command));
+            if ui.add_enabled(enabled, button).clicked() {
+                chosen = Some(command);
+            }
+        };
+        entry(ui, can_select, "Select all", Command::SelectAll);
+        entry(ui, any, "Clear", Command::ClearSelection);
+        entry(ui, any, "Duplicate", Command::Duplicate);
+        entry(ui, any, "Cut", Command::Cut);
+        entry(ui, any, "Copy", Command::Copy);
+        entry(ui, can_paste, "Paste", Command::Paste);
+        entry(ui, any, "Delete", Command::Delete);
+        entry(ui, any, "Front", Command::Front);
+        entry(ui, any, "Back", Command::Back);
+        ui.separator();
+        entry(ui, several, "Group", Command::Group);
+        entry(ui, has_group, "Ungroup", Command::Ungroup);
+        ui.separator();
+        entry(ui, can_snap, "Snap to grid", Command::SnapToGrid);
+        if let Some(command) = chosen {
+            self.run(ui.ctx(), command);
+            ui.close_menu();
+        }
+
+        ui.add_enabled_ui(has_group, |ui| {
+            ui.menu_button(label("Justify", Command::Justify), |ui| {
+                for (text, to) in [
+                    ("Left", Justify::Left),
+                    ("Centre", Justify::Centre),
+                    ("Right", Justify::Right),
+                    ("Top", Justify::Top),
+                    ("Middle", Justify::Middle),
+                    ("Bottom", Justify::Bottom),
+                ] {
+                    if ui.selectable_label(self.last_justify == to, text).clicked() {
+                        self.justify(to);
+                        ui.close_menu();
+                    }
+                }
+            });
+        });
+        for (text, kind) in [("Interpolate", Blend::Interpolate), ("Grade", Blend::Grade)] {
+            ui.add_enabled_ui(can_blend, |ui| {
+                ui.menu_button(text, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("Gradations");
+                        let range = 2..=MAX_GRADATIONS;
+                        ui.add(egui::DragValue::new(&mut self.gradations).range(range));
+                    });
+                    if ui.button("OK").clicked() {
+                        let count = self.gradations;
+                        self.arrange(|doc, selection, _| blend(doc, selection, kind, count));
+                        ui.close_menu();
+                    }
+                });
+            });
+        }
+        let convert = egui::Button::new("Convert to path");
+        if ui.add_enabled(can_convert, convert).clicked() {
+            self.arrange(|doc, selection, fonts| convert_to_path(doc, selection, fonts));
             ui.close_menu();
         }
     }
@@ -1080,6 +1365,9 @@ impl PlingDrawApp {
         let scale = HitScale::new(view.zoom().factor().value());
         let select = PointerButton::Primary;
         let adjust = PointerButton::Secondary;
+        if let Some(at) = response.hover_pos() {
+            self.pointer = at - rect.min;
+        }
         if self.drag.is_none() && response.contains_pointer() {
             self.press(ui, modifiers, scale, pointer);
         }
@@ -1432,28 +1720,6 @@ fn pointer_in(view: &View, rect: egui::Rect, position: Pos2) -> Pointer {
     }
 }
 
-fn key_command(ctx: &egui::Context) -> Option<ViewCommand> {
-    let keys = [
-        (Key::Q, ViewCommand::ZoomOut),
-        (Key::W, ViewCommand::ZoomIn),
-        (Key::D, ViewCommand::ZoomReset),
-        (Key::R, ViewCommand::ZoomPrevious),
-        (Key::L, ViewCommand::ToggleZoomLockByKey),
-    ];
-    ctx.input_mut(|input| {
-        // Shift comes first, because the other key would match with Shift held too.
-        if input.consume_key(Modifiers::SHIFT, Key::F1) {
-            return Some(ViewCommand::ToggleGridLock);
-        }
-        if input.consume_key(Modifiers::NONE, Key::F1) {
-            return Some(ViewCommand::ToggleGridShown);
-        }
-        keys.into_iter()
-            .find(|&(key, _)| input.consume_key(Modifiers::CTRL, key))
-            .map(|(_, command)| command)
-    })
-}
-
 fn misc_menu(ui: &mut Ui, view: &View) -> Option<ViewCommand> {
     let mut chosen = None;
     let mut entry = |ui: &mut Ui, ticked: bool, text: &str, command: ViewCommand| {
@@ -1480,7 +1746,9 @@ fn misc_menu(ui: &mut Ui, view: &View) -> Option<ViewCommand> {
         }
     });
     let locked = view.zoom().locked;
-    entry(ui, locked, "Zoom lock  ^L", ViewCommand::ToggleZoomLock);
+    let by_key = Command::View(ViewCommand::ToggleZoomLockByKey);
+    let zoom_lock = label("Zoom lock", by_key);
+    entry(ui, locked, &zoom_lock, ViewCommand::ToggleZoomLock);
     chosen
 }
 
@@ -1493,8 +1761,12 @@ fn grid_menu(ui: &mut Ui, grid: &DrawingGrid) -> Option<ViewCommand> {
             ui.close_menu();
         }
     };
-    entry(ui, grid.shown, "Show  F1", ViewCommand::ToggleGridShown);
-    entry(ui, grid.locked, "Lock  ⇧F1", ViewCommand::ToggleGridLock);
+    for (ticked, text, command) in [
+        (grid.shown, "Show", ViewCommand::ToggleGridShown),
+        (grid.locked, "Lock", ViewCommand::ToggleGridLock),
+    ] {
+        entry(ui, ticked, &label(text, Command::View(command)), command);
+    }
     let auto = ViewCommand::ToggleGridAutoAdjust;
     entry(ui, grid.auto_adjust, "Auto adjust", auto);
     ui.separator();
@@ -1624,12 +1896,12 @@ fn zoom_menu(ui: &mut Ui, factor: ZoomFactor) -> Option<ViewCommand> {
     });
     ui.separator();
     for (text, command) in [
-        ("Zoom in  ^W", ViewCommand::ZoomIn),
-        ("Zoom out  ^Q", ViewCommand::ZoomOut),
-        ("1:1  ^D", ViewCommand::ZoomReset),
-        ("Previous zoom  ^R", ViewCommand::ZoomPrevious),
+        ("Zoom in", ViewCommand::ZoomIn),
+        ("Zoom out", ViewCommand::ZoomOut),
+        ("1:1", ViewCommand::ZoomReset),
+        ("Previous zoom", ViewCommand::ZoomPrevious),
     ] {
-        if ui.button(text).clicked() {
+        if ui.button(label(text, Command::View(command))).clicked() {
             chosen = Some(command);
         }
     }

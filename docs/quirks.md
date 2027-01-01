@@ -87,6 +87,8 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | JPEGs: the size of a pixel is rounded down to a whole unit, so at 300 dpi and above they are a little too small | `0x14AF8` | `jpeg` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |
 | JPEGs that do not give dots per inch or centimetre are taken to have 90 per inch, and the shape of their pixels is ignored | `JPEG_Info` in RISC OS | `jpeg_density` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |
 | Undo: changing tool is a step, together with the line of text it completes and the selection it clears, so one undo removes the text | `0x8668` | `PlingDrawApp::set_tool` in `src/app.rs` | Live | `stage4_changing_tool_is_one_step_with_the_line_and_the_selection_like_draw` |
+| Pasting replaces the selection, so pasting straight after Copy puts the copy exactly where the original was, and nothing seems to happen | `0x2B398` | `paste_objects` in `src/clipboard.rs` | Live | `stage4_a_paste_straight_after_copy_replaces_the_original_like_draw` |
+| Pasting objects abandons the line of text being typed, which undo does not bring back | `0x2B398` | `PlingDrawApp::paste` in `src/app.rs` | Code | `stage4_pasting_objects_abandons_the_line_being_typed_like_draw` |
 | Undo does nothing while there is a text caret, even if nothing has been typed | `0x29F38` | `PlingDrawApp::can_undo` in `src/app.rs` | Live | `stage4_changing_tool_is_one_step_with_the_line_and_the_selection_like_draw` |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here

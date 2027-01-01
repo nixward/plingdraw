@@ -538,7 +538,7 @@ The handler at `0x191B4` serves both this menu and Transform.
 
 | Entry | Code | Effect |
 |---|---|---|
-| Select all | `0x209EC` | Not ported as a function |
+| Select all | `0x209EC` | `PlingDrawApp::select_all` in `src/app.rs`, which also changes to the Select tool. Whether `!Draw` does is not checked |
 | Clear | `0x20E6C` | `Selection::clear` |
 | Duplicate | `0x21938` | Copies to the front, moved by the displacement at `0x17160`; the copies become selected |
 | Cut, Copy, Paste | `0x15FA8`, `0x2B398` | See below; `src/clipboard.rs` |
@@ -624,7 +624,10 @@ programs and the locked grid are from the code only.
 - From other programs it takes DrawFiles, sprites, JPEGs and text (`0x2B22C`). The options of a DrawFile are
   used if the drawing is empty. The port's Paste only takes DrawFiles, and ignores their options.
 
-The port does not use the desktop's clipboard yet. That belongs with the GUI in Stage 4.
+In the app, objects are only pasted in the window they were copied in. Copy puts a line of text on the desktop's
+clipboard, because `egui` does not report `^V` without text there, and Paste checks that it is still the same.
+The menu, the keys and undo are in `src/app.rs`, with the keys in `src/shortcuts.rs`. Each command is one step for
+undo. Edit is not in the menu yet.
 
 ### Convert to path
 

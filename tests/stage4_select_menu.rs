@@ -1,0 +1,493 @@
+//! Stage 4: the Select menu, its keys and the clipboard, without a window.
+
+use egui::{Event, Key, Modifiers, OutputCommand, PointerButton, Pos2, pos2};
+use kurbo::Shape;
+use plingdraw::app::PlingDrawApp;
+use plingdraw::drawfile::{
+    DrawBBox, DrawColor, DrawDocument, DrawObject, FontEntry, OptionsObject, PathObject, PathStyle,
+    TextObject,
+};
+use plingdraw::history::Tool;
+
+const NONE: Modifiers = Modifiers::NONE;
+const SHIFT: Modifiers = Modifiers::SHIFT;
+const CTRL: Modifiers = Modifiers::CTRL;
+const BOXES: [(i32, i32); 3] = [(100_000, 300_000), (160_000, 300_000), (220_000, 310_000)];
+const SIZE: i32 = 30_000;
+
+struct Driver {
+    app: PlingDrawApp,
+    ctx: egui::Context,
+    time: f64,
+    labels: Vec<(String, egui::Rect)>,
+    /// The text on the desktop's clipboard.
+    clipboard: String,
+}
+
+impl Driver {
+    fn new() -> Self {
+        let mut driver = Self {
+            app: PlingDrawApp::default(),
+            ctx: egui::Context::default(),
+            time: 0.0,
+            labels: Vec::new(),
+            clipboard: String::new(),
+        };
+        driver.frames();
+        driver
+    }
+
+    /// Opens a drawing with these objects after its first few.
+    fn open(objects: Vec<DrawObject>) -> Self {
+        let document = DrawDocument {
+            major_version: 201,
+            minor_version: 0,
+            creator: *b"plingdraw   ",
+            bbox: square(0).bbox(),
+            objects,
+        };
+        let file = std::env::temp_dir().join(format!(
+            "plingdraw-select-{}-{:?}.aff",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::write(&file, document.to_bytes()).unwrap();
+        let mut driver = Self::new();
+        driver.app.load_file(&file);
+        std::fs::remove_file(&file).unwrap();
+        driver.frames();
+        driver
+    }
+
+    /// Options at index 0, then three squares.
+    fn with_squares() -> Self {
+        let options = DrawObject::Options(OptionsObject::default());
+        Self::open(vec![options, square(0), square(1), square(2)])
+    }
+
+    fn frame(&mut self, modifiers: Modifiers, events: Vec<Event>) {
+        self.time += 0.05;
+        let size = egui::vec2(700.0, 600.0);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, size)),
+            time: Some(self.time),
+            modifiers,
+            events,
+            ..Default::default()
+        };
+        let output = self.ctx.run(input, |ctx| self.app.show(ctx));
+        for command in output.platform_output.commands {
+            if let OutputCommand::CopyText(text) = command {
+                self.clipboard = text;
+            }
+        }
+        let shapes = output.shapes.iter();
+        let labels = shapes.filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => {
+                let rect = text.galley.rect.translate(text.pos.to_vec2());
+                Some((text.galley.text().to_owned(), rect))
+            }
+            _ => None,
+        });
+        self.labels = labels.collect();
+    }
+
+    fn frames(&mut self) {
+        for _ in 0..3 {
+            self.frame(NONE, vec![]);
+        }
+    }
+
+    fn key(&mut self, modifiers: Modifiers, key: Key) {
+        // `egui-winit` turns these into other events, and leaves out an empty clipboard.
+        let event = match key {
+            Key::X if modifiers == CTRL => Event::Cut,
+            Key::C if modifiers == CTRL => Event::Copy,
+            Key::V if modifiers == CTRL && self.clipboard.is_empty() => return,
+            Key::V if modifiers == CTRL => Event::Paste(self.clipboard.clone()),
+            _ => Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            },
+        };
+        self.frame(modifiers, vec![event]);
+    }
+
+    fn click(&mut self, at: Pos2) {
+        for pressed in [true, false] {
+            let event = Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: NONE,
+            };
+            self.frame(NONE, vec![Event::PointerMoved(at), event]);
+        }
+        self.frames();
+    }
+
+    fn choose(&mut self, label: &str) {
+        let found = self.labels.iter().rev().find(|(text, _)| text == label);
+        let at = found.unwrap_or_else(|| panic!("no {label:?}: {:?}", self.labels));
+        self.click(at.1.center());
+    }
+
+    fn picked(&self) -> Vec<usize> {
+        self.app.select_tool().selection().objects().to_vec()
+    }
+
+    /// Where the bottom left of each object is, leaving out the options.
+    fn corners(&self) -> Vec<(i32, i32)> {
+        let objects = self.app.objects().iter();
+        let drawn = objects.filter(|o| !matches!(o, DrawObject::Options(_)));
+        drawn.map(|o| (o.bbox().x0, o.bbox().y0)).collect()
+    }
+}
+
+trait Boxed {
+    fn bbox(&self) -> DrawBBox;
+}
+
+impl Boxed for DrawObject {
+    fn bbox(&self) -> DrawBBox {
+        match self {
+            DrawObject::Path(path) => path.bbox,
+            DrawObject::Group(group) => group.bbox,
+            other => panic!("not expected: {other:?}"),
+        }
+    }
+}
+
+fn square(index: usize) -> DrawObject {
+    let (x0, y0) = BOXES[index];
+    let bbox = DrawBBox {
+        x0,
+        y0,
+        x1: x0 + SIZE,
+        y1: y0 + SIZE,
+    };
+    let rect = kurbo::Rect::new(x0.into(), y0.into(), bbox.x1.into(), bbox.y1.into());
+    DrawObject::Path(PathObject {
+        bbox,
+        fill: DrawColor::BLACK,
+        outline: DrawColor::TRANSPARENT,
+        outline_width: 0,
+        style: PathStyle::default(),
+        path: rect.to_path(1.0),
+    })
+}
+
+#[test]
+fn stage4_select_menu_keys_work_and_each_is_one_undo_step() {
+    let keys = [
+        (CTRL, Key::D),
+        (CTRL, Key::X),
+        (NONE, Key::Delete),
+        (NONE, Key::Backspace),
+        (CTRL, Key::K),
+        (SHIFT, Key::F8),
+        (CTRL, Key::G),
+        (NONE, Key::F4),
+    ];
+    for (modifiers, key) in keys {
+        let mut driver = Driver::with_squares();
+        driver.key(CTRL, Key::A);
+        assert_eq!(driver.picked(), [1, 2, 3]);
+        let all = driver.picked();
+        let before = driver.app.objects().to_vec();
+        driver.key(modifiers, key);
+        let after = driver.app.objects().to_vec();
+        assert_ne!(after, before, "{key:?}");
+        let picked = driver.picked();
+        driver.key(NONE, Key::F8);
+        assert_eq!(driver.app.objects(), before, "{key:?}");
+        assert_eq!(driver.picked(), all, "{key:?}");
+        driver.key(NONE, Key::F9);
+        assert_eq!(driver.app.objects(), after, "{key:?}");
+        assert_eq!(driver.picked(), picked, "{key:?}");
+    }
+}
+
+/// The middle of a square on the screen, given by its place in [`BOXES`].
+fn on_screen(driver: &Driver, index: usize) -> Pos2 {
+    let bar = egui::containers::panel::PanelState::load(&driver.ctx, "top_bar".into());
+    let (x, y) = BOXES[index];
+    let middle = (f64::from(x + SIZE / 2), f64::from(y + SIZE / 2));
+    let at = driver.app.view().transform(0.5).map_point(middle.into());
+    bar.unwrap().rect.left_bottom() + egui::vec2(at.x as f32, at.y as f32)
+}
+
+fn pick(driver: &mut Driver, index: usize) {
+    driver.click(on_screen(driver, index));
+}
+
+#[test]
+fn stage4_front_and_back_change_the_order() {
+    let mut driver = Driver::with_squares();
+    pick(&mut driver, 0);
+    assert_eq!(driver.picked(), [1]);
+    driver.key(CTRL, Key::F);
+    assert_eq!(driver.corners(), [BOXES[1], BOXES[2], BOXES[0]]);
+    assert_eq!(driver.picked(), [3]);
+    driver.key(CTRL, Key::B);
+    assert_eq!(driver.corners(), BOXES);
+    // Nothing changes, so there is no step.
+    driver.key(CTRL | SHIFT, Key::F4);
+    driver.key(NONE, Key::F8);
+    assert_eq!(driver.corners(), [BOXES[1], BOXES[2], BOXES[0]]);
+    driver.key(NONE, Key::F8);
+    assert_eq!(driver.corners(), BOXES);
+    assert_eq!(driver.picked(), [1]);
+}
+
+#[test]
+fn stage4_duplicate_moves_the_copy_and_is_a_zoom_key_without_a_selection() {
+    let mut driver = Driver::with_squares();
+    pick(&mut driver, 0);
+    driver.key(CTRL, Key::D);
+    let (x, y) = BOXES[0];
+    assert_eq!(driver.corners()[3], (x + 9072, y - 9072));
+    assert_eq!(driver.picked(), [4]);
+
+    driver.key(SHIFT, Key::F6);
+    assert!(driver.picked().is_empty());
+    driver.app.undo();
+    assert_eq!(driver.picked(), [4]);
+    driver.app.redo();
+    let count = driver.app.objects().len();
+    driver.choose("Zoom 1:1");
+    let zoom_in = driver
+        .labels
+        .iter()
+        .find(|(text, _)| text.starts_with("Zoom in"));
+    let zoom_in = zoom_in.unwrap().0.clone();
+    driver.choose(&zoom_in);
+    assert_ne!(driver.app.view().zoom().factor().value(), 1.0);
+    driver.key(NONE, Key::Escape);
+    driver.frames();
+    driver.key(CTRL, Key::D);
+    assert_eq!(driver.app.view().zoom().factor().value(), 1.0);
+    assert_eq!(driver.app.objects().len(), count);
+}
+
+#[test]
+fn stage4_cut_and_paste_go_through_the_desktop_clipboard() {
+    let mut driver = Driver::with_squares();
+    driver.key(CTRL, Key::C);
+    assert!(driver.clipboard.is_empty(), "nothing is selected");
+    pick(&mut driver, 1);
+    driver.key(CTRL, Key::X);
+    assert!(!driver.clipboard.is_empty());
+    assert_eq!(driver.corners(), [BOXES[0], BOXES[2]]);
+
+    // At the pointer, which is still in the middle of where the square was.
+    driver.key(CTRL, Key::V);
+    let (x, y) = driver.corners()[2];
+    assert!((x - BOXES[1].0 - SIZE / 2).abs() <= 512, "{x}");
+    assert!((y - BOXES[1].1 - SIZE / 2).abs() <= 512, "{y}");
+    assert_eq!(driver.picked(), [3]);
+    driver.key(NONE, Key::F8);
+    assert_eq!(driver.corners(), [BOXES[0], BOXES[2]]);
+
+    // Something else was copied since.
+    driver.clipboard = "shopping list".to_owned();
+    driver.key(CTRL, Key::V);
+    assert_eq!(driver.corners(), [BOXES[0], BOXES[2]]);
+}
+
+/// The clipboard outlives the drawing. The only objects in one go where they came from.
+#[test]
+fn stage4_objects_can_be_pasted_in_a_new_drawing_with_their_font() {
+    let text = DrawObject::Text(TextObject {
+        bbox: square(0).bbox(),
+        fill: DrawColor::BLACK,
+        background_hint: DrawColor::WHITE,
+        font_id: 7,
+        font_size_x: 8192,
+        font_size_y: 8192,
+        baseline_x: BOXES[0].0,
+        baseline_y: BOXES[0].1,
+        text: "abc".to_owned(),
+    });
+    let fonts = DrawObject::FontTable(vec![FontEntry {
+        id: 7,
+        name: "Trinity.Medium".to_owned(),
+    }]);
+    let mut driver = Driver::open(vec![fonts, text.clone()]);
+    driver.key(CTRL, Key::A);
+    driver.key(NONE, Key::F7);
+    driver.app.new_drawing();
+    assert!(!driver.app.is_modified());
+    // Nothing to do, and nothing that would need saving.
+    driver.key(NONE, Key::Delete);
+    driver.key(CTRL, Key::A);
+    assert!(!driver.app.is_modified() && !driver.app.can_undo());
+
+    driver.key(CTRL, Key::V);
+    let pasted: Vec<_> = driver
+        .app
+        .objects()
+        .iter()
+        .filter_map(|object| match object {
+            DrawObject::Text(text) => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    let [pasted] = pasted.as_slice() else {
+        panic!("{pasted:?}");
+    };
+    assert_eq!((pasted.baseline_x, pasted.baseline_y), BOXES[0]);
+
+    let file = std::env::temp_dir().join(format!("plingdraw-paste-{}.aff", std::process::id()));
+    assert!(driver.app.save_file(&file));
+    let saved = DrawDocument::parse(&std::fs::read(&file).unwrap()).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    let font = FontEntry {
+        id: pasted.font_id,
+        name: "Trinity.Medium".to_owned(),
+    };
+    assert_eq!(saved.objects[0], DrawObject::FontTable(vec![font]));
+}
+
+#[test]
+fn stage4_nothing_is_arranged_during_a_drag() {
+    let mut driver = Driver::with_squares();
+    pick(&mut driver, 0);
+    let from = on_screen(&driver, 0);
+    let press = Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: NONE,
+    };
+    driver.frame(NONE, vec![Event::PointerMoved(from), press]);
+    driver.frame(
+        NONE,
+        vec![Event::PointerMoved(from + egui::vec2(30.0, 0.0))],
+    );
+    assert!(driver.app.select_tool().is_dragging());
+    let before = driver.app.objects().to_vec();
+    for (modifiers, key) in [
+        (NONE, Key::Delete),
+        (CTRL, Key::A),
+        (CTRL, Key::X),
+        (CTRL, Key::D),
+    ] {
+        driver.key(modifiers, key);
+        assert_eq!(driver.app.objects(), before);
+        assert_eq!(driver.picked(), [1]);
+    }
+}
+
+#[test]
+fn stage4_delete_removes_letters_while_typing_and_objects_otherwise() {
+    let mut driver = Driver::with_squares();
+    driver.key(NONE, Key::Tab);
+    driver.click(pos2(300.0, 300.0));
+    driver.frame(NONE, vec![Event::Text("ab".into())]);
+    driver.key(NONE, Key::Backspace);
+    driver.key(NONE, Key::Delete);
+    assert_eq!(driver.corners(), BOXES);
+    assert!(!driver.app.text_entry().is_empty());
+
+    // Everything can be selected from here, which changes the tool.
+    driver.key(NONE, Key::Escape);
+    driver.key(CTRL, Key::A);
+    assert_eq!(driver.app.tool(), Tool::Select);
+    driver.key(NONE, Key::Delete);
+    assert!(driver.corners().is_empty());
+}
+
+#[test]
+fn stage4_the_select_menu_groups_justifies_and_blends() {
+    let mut driver = Driver::with_squares();
+    driver.key(CTRL, Key::A);
+    driver.choose("Select");
+    driver.choose("Group  Ctrl+G");
+    assert_eq!(driver.corners(), [BOXES[0]]);
+    driver.choose("Select");
+    driver.choose("Justify  Ctrl+J");
+    driver.choose("Bottom");
+    driver.key(CTRL, Key::U);
+    let bottom = BOXES[0].1;
+    assert!(driver.corners().iter().all(|corner| corner.1 == bottom));
+    driver.key(NONE, Key::F8);
+    driver.key(NONE, Key::F8);
+    driver.key(CTRL, Key::U);
+    assert_eq!(driver.corners(), BOXES);
+
+    // The key repeats the last choice.
+    driver.key(CTRL, Key::G);
+    driver.key(CTRL, Key::J);
+    driver.key(SHIFT, Key::F4);
+    assert!(driver.corners().iter().all(|corner| corner.1 == bottom));
+
+    let mut driver = Driver::open(vec![square(0), square(1)]);
+    driver.key(CTRL, Key::A);
+    driver.key(CTRL, Key::G);
+    driver.choose("Select");
+    driver.choose("Interpolate");
+    driver.choose("OK");
+    let objects = driver.app.objects();
+    let Some(DrawObject::Group(group)) = objects.last() else {
+        panic!("{objects:?}");
+    };
+    assert_eq!(group.children.len(), 8);
+}
+
+#[test]
+fn stage4_snap_to_grid_needs_a_grid() {
+    let mut driver = Driver::with_squares();
+    driver.key(CTRL, Key::A);
+    driver.key(SHIFT, Key::F5);
+    assert_eq!(driver.corners(), BOXES);
+    driver.key(NONE, Key::F1);
+    driver.key(SHIFT, Key::F5);
+    assert_ne!(driver.corners(), BOXES);
+    for (x, y) in driver.corners() {
+        assert_eq!(driver.app.view().resolved_grid().snap(x, y), (x, y));
+    }
+}
+
+#[test]
+fn stage4_keys_in_a_box_do_not_change_the_drawing() {
+    let mut driver = Driver::with_squares();
+    pick(&mut driver, 0);
+    driver.choose("Zoom 1:1");
+    // Clicking on a number lets one be typed.
+    driver.choose("1");
+    assert!(driver.ctx.wants_keyboard_input());
+    driver.key(NONE, Key::Backspace);
+    driver.key(NONE, Key::Delete);
+    driver.key(CTRL, Key::A);
+    driver.key(CTRL, Key::X);
+    assert_eq!(driver.corners(), BOXES);
+    assert_eq!(driver.picked(), [1]);
+}
+
+#[test]
+fn stage4_a_paste_straight_after_copy_replaces_the_original_like_draw() {
+    let mut driver = Driver::with_squares();
+    pick(&mut driver, 0);
+    driver.key(CTRL, Key::C);
+    driver.key(CTRL, Key::V);
+    assert_eq!(driver.corners(), [BOXES[1], BOXES[2], BOXES[0]]);
+    assert_eq!(driver.picked(), [3]);
+}
+
+#[test]
+fn stage4_pasting_objects_abandons_the_line_being_typed_like_draw() {
+    let mut driver = Driver::with_squares();
+    pick(&mut driver, 0);
+    driver.key(CTRL, Key::C);
+    driver.key(NONE, Key::Tab);
+    driver.click(pos2(300.0, 300.0));
+    driver.frame(NONE, vec![Event::Text("lost".into())]);
+    driver.key(CTRL, Key::V);
+    assert!(driver.app.text_entry().is_empty());
+    assert_eq!(driver.corners().len(), 4);
+    assert_eq!(driver.app.tool(), Tool::Text);
+}

@@ -23,6 +23,7 @@ pub mod select_tool;
 pub mod selection;
 pub mod shape_entry;
 pub mod shapes;
+pub mod shortcuts;
 pub mod sprite;
 pub mod style;
 pub mod style_menu;

@@ -58,19 +58,31 @@ pub fn paste(
     clipboard: &DrawDocument,
     pointer: Coord,
 ) {
-    let mut objects: Vec<_> = clipboard
-        .objects
-        .iter()
-        .filter(is_pasted)
-        .cloned()
-        .collect();
+    let objects = objects_to_paste(clipboard, |name| font_number(doc, selection, name));
+    paste_objects(doc, selection, objects, pointer);
+}
+
+/// The objects that [`paste`] adds. `number` finds the number of a font by its name.
+pub(crate) fn objects_to_paste(
+    clipboard: &DrawDocument,
+    number: impl FnMut(&str) -> u8,
+) -> Vec<DrawObject> {
+    let objects = clipboard.objects.iter().filter(is_pasted);
+    let mut objects: Vec<_> = objects.cloned().collect();
+    renumber_fonts(&mut objects, &clipboard.objects, number);
+    objects
+}
+
+/// The rest of [`paste`], once the fonts have their numbers in this drawing.
+pub(crate) fn paste_objects(
+    doc: &mut Vec<DrawObject>,
+    selection: &mut Selection,
+    objects: Vec<DrawObject>,
+    pointer: Coord,
+) {
     if objects.is_empty() {
         return;
     }
-    renumber_fonts(&mut objects, &clipboard.objects, |name| {
-        font_number(doc, selection, name)
-    });
-
     let replaced = selection.objects().iter().filter_map(|&i| doc.get(i));
     let to = union(replaced.filter_map(selectable_bbox)).map_or(pointer, |b| (b.x0, b.y0));
     take(doc, selection);

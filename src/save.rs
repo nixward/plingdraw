@@ -66,7 +66,7 @@ pub fn document(
 
 /// The fonts that text uses (`0x156b4`). `!Draw` does not look in tagged objects, so with
 /// those all fonts are kept: see `docs/fixes.md`.
-fn fonts_used(objects: &mut [DrawObject], fonts: &DrawingFonts) -> Vec<FontEntry> {
+pub(crate) fn fonts_used(objects: &mut [DrawObject], fonts: &DrawingFonts) -> Vec<FontEntry> {
     let keep_all = contains(objects, &|object_type, _| object_type == TAGGED);
     let mut used = BTreeSet::new();
     for_each_font(objects, &mut |font_id| {
