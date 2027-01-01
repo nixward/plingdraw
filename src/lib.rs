@@ -26,6 +26,7 @@ pub mod path_entry;
 pub mod path_menu;
 mod payload;
 mod pdf;
+mod pictures;
 pub mod point_tool;
 pub mod print;
 mod raw;

@@ -18,6 +18,8 @@
 
 ### Changed
 
+- Large drawings, and those with much text or many pictures, are drawn faster. Undo no longer keeps more copies of
+  pictures that did not change.
 - The pictures in the toolbox are sharp on screens with a high resolution.
 - Files dropped on the window go to the pointer, and do not replace the selected objects.
 - `F8` undoes the same as `Ctrl+Z`.

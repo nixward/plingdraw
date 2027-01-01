@@ -6,14 +6,14 @@ use crate::drawfile::{
 };
 use crate::fonts::{DrawingFonts, system_outlines};
 use crate::grid::{Grid, GridKind, SIN_60};
-use crate::jpeg;
 use crate::object_type::{JPEG, SPRITE, TAGGED, TEXT_AREA, TRANSFORMED_SPRITE, TRANSFORMED_TEXT};
+use crate::pictures;
 use crate::raw::{Jpeg, TransformedSprite, TransformedText};
-use crate::sprite::{DESKTOP_COLOURS, Sprite};
+use crate::sprite::DESKTOP_COLOURS;
 use crate::stroke;
 use crate::text_area;
-use crate::transform::{FontMetrics, TextFlags, affine, field, natural_size, point};
-use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
+use crate::transform::{FontMetrics, TextFlags, affine, field, point};
+use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Vec2};
 use tiny_skia::{
     FillRule, LineCap, LineJoin, Mask, Paint, PathBuilder, Pixmap, PixmapMut, PixmapPaint, Stroke,
     StrokeDash, Transform,
@@ -411,11 +411,9 @@ pub(crate) fn draw_objects(
             } => {
                 // The picture fills the box (`0xd3bc`).
                 let area = bbox.to_kurbo_rect();
-                let place = |_: &Sprite| {
-                    Affine::translate(area.origin().to_vec2())
-                        * Affine::scale_non_uniform(area.width(), area.height())
-                };
-                draw_sprite(surface, &payload[field::SPRITE..], *bbox, place);
+                let place = Affine::translate(area.origin().to_vec2())
+                    * Affine::scale_non_uniform(area.width(), area.height());
+                draw_sprite(surface, &payload[field::SPRITE..], *bbox, |_| place);
             }
             DrawObject::Raw {
                 object_type: TRANSFORMED_SPRITE,
@@ -424,10 +422,7 @@ pub(crate) fn draw_objects(
             } => {
                 if let Some(object) = TransformedSprite::new(payload) {
                     let matrix = affine(object.matrix());
-                    let place = |sprite: &Sprite| {
-                        let size = natural_size(sprite);
-                        matrix * Affine::scale_non_uniform(size.x, size.y)
-                    };
+                    let place = |size: Vec2| matrix * Affine::scale_non_uniform(size.x, size.y);
                     draw_sprite(surface, object.sprite(), *bbox, place);
                 }
             }
@@ -451,34 +446,25 @@ pub(crate) fn draw_objects(
     }
 }
 
-/// Draws a sprite. `place` is as for [`Surface::picture`]. One that cannot be decoded becomes
-/// an error.
+/// Draws a sprite. `place` is as for [`Surface::picture`], from the natural size of the sprite.
+/// One that cannot be decoded becomes an error.
 fn draw_sprite(
     surface: &mut impl Surface,
     sprite: &[u8],
     bbox: DrawBBox,
-    place: impl FnOnce(&Sprite) -> Affine,
+    place: impl FnOnce(Vec2) -> Affine,
 ) {
-    let sprite = match Sprite::parse(sprite) {
-        Ok(sprite) => sprite,
-        Err(error) => return draw_error(surface, &error.to_string(), bbox),
-    };
-    let Some(mut picture) = Pixmap::new(sprite.width as u32, sprite.height as u32) else {
-        return;
-    };
-    let colours = sprite.to_rgba8();
-    for (pixel, colour) in picture.pixels_mut().iter_mut().zip(colours.chunks_exact(4)) {
-        let [r, g, b, a] = [0, 1, 2, 3].map(|channel| colour[channel]);
-        *pixel = tiny_skia::ColorU8::from_rgba(r, g, b, a).premultiply();
+    match pictures::sprite(sprite) {
+        Ok(sprite) => surface.picture(&Picture::Sprite(&sprite.pixels), place(sprite.size)),
+        Err(error) => draw_error(surface, &error.to_string(), bbox),
     }
-    surface.picture(&Picture::Sprite(&picture), place(&sprite));
 }
 
 /// Draws a JPEG. One that cannot be decoded becomes an error.
 fn draw_jpeg(surface: &mut impl Surface, jpeg: Jpeg<'_>, bbox: DrawBBox) {
-    match jpeg::decode(jpeg.file()) {
+    match pictures::jpeg(jpeg.file()) {
         Ok(picture) => surface.picture(&Picture::Jpeg(&picture, jpeg.file()), jpeg.place()),
-        Err(error) => draw_error(surface, &error, bbox),
+        Err(error) => draw_error(surface, &error.to_string(), bbox),
     }
 }
 

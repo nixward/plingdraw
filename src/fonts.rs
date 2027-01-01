@@ -12,7 +12,7 @@ use cosmic_text::fontdb::{Database, Family, Query, Style, Weight};
 use cosmic_text::ttf_parser::{Face, GlyphId, OutlineBuilder};
 use kurbo::{Affine, BezPath, Point, Rect, Shape};
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 /// Draw units in an OS unit, which the Font Manager measures whole fonts in.
 const OS_UNIT: f64 = 256.0;
@@ -52,7 +52,7 @@ impl Underline {
 const SYSTEM_FONTS: &[&str] = &["DejaVu Sans Mono", "Liberation Mono", "Nimbus Mono PS"];
 
 /// What the characters in a font mean.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Encoding {
     /// RISC OS Latin-1.
     Latin1,
@@ -174,11 +174,46 @@ pub fn available_fonts() -> &'static [&'static str] {
 struct FontFile {
     data: Vec<u8>,
     index: u32,
+    units_per_em: f64,
+    /// Characters that were used before. Drawings have at most 256 different ones.
+    characters: Mutex<HashMap<(Encoding, char), Option<Character>>>,
+}
+
+/// A character in the font's own units.
+#[derive(Clone)]
+struct Character {
+    outline: Arc<BezPath>,
+    advance: f64,
 }
 
 impl FontFile {
     fn face(&self) -> Option<Face<'_>> {
         Face::parse(&self.data, self.index).ok()
+    }
+
+    /// Finds characters. Those that are not in the font are `None`.
+    fn characters(
+        &self,
+        encoding: Encoding,
+        text: impl IntoIterator<Item = char>,
+    ) -> Vec<Option<Character>> {
+        let mut known = self
+            .characters
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut face = None;
+        let characters = text.into_iter().map(|c| {
+            let character = known.entry((encoding, c)).or_insert_with(|| {
+                let face = face.get_or_insert_with(|| self.face()).as_ref()?;
+                let glyph = glyph(face, encoding, c)?;
+                Some(Character {
+                    outline: Arc::new(outline(face, glyph)),
+                    advance: face.glyph_hor_advance(glyph).unwrap_or(0).into(),
+                })
+            });
+            character.clone()
+        });
+        characters.collect()
     }
 }
 
@@ -206,11 +241,15 @@ fn installed(families: &[&'static str], bold: bool, italic: bool) -> Option<Arc<
                     style: if italic { Style::Italic } else { Style::Normal },
                     ..Query::default()
                 })?;
-                let file = INSTALLED.with_face_data(id, |data, index| FontFile {
-                    data: data.to_vec(),
+                let (data, index) =
+                    INSTALLED.with_face_data(id, |data, index| (data.to_vec(), index))?;
+                let units_per_em = Face::parse(&data, index).ok()?.units_per_em().into();
+                Some(Arc::new(FontFile {
+                    data,
                     index,
-                })?;
-                file.face().is_some().then(|| Arc::new(file))
+                    units_per_em,
+                    characters: Mutex::default(),
+                }))
             })
             .clone()
     })
@@ -261,21 +300,30 @@ impl Font {
         &self,
         size: (f64, f64),
         text: impl IntoIterator<Item = char>,
-    ) -> Option<Vec<Letter>> {
-        let face = self.file.face()?;
-        let em = f64::from(face.units_per_em());
+    ) -> Vec<Letter> {
+        let em = self.file.units_per_em;
         let scale = Affine::scale_non_uniform(size.0 / em, size.1 / em);
-        let letters = text.into_iter().map(|c| {
-            // As in RISC OS, a character that is not in the font takes no space.
-            let Some(glyph) = glyph(&face, self.encoding, c) else {
-                return Letter::default();
-            };
-            Letter {
-                outline: scale * outline(&face, glyph),
-                advance: f64::from(face.glyph_hor_advance(glyph).unwrap_or(0)) * size.0 / em,
-            }
+        let characters = self.file.characters(self.encoding, text).into_iter();
+        // As in RISC OS, a character that is not in the font takes no space.
+        let letters = characters.map(|character| {
+            character.map_or_else(Letter::default, |character| Letter {
+                outline: scale * &*character.outline,
+                advance: character.advance * size.0 / em,
+            })
         });
-        Some(letters.collect())
+        letters.collect()
+    }
+
+    /// Where text that starts at the origin ends, without kerning.
+    fn width(&self, size: f64, text: &str) -> f64 {
+        let characters = self.file.characters(self.encoding, text.chars());
+        let advances = characters
+            .iter()
+            .flatten()
+            .map(|character| character.advance);
+        advances.fold(0.0, |x, advance| {
+            x + advance * size / self.file.units_per_em
+        })
     }
 
     /// Changes to the spaces after each character, for a font size of 1.
@@ -308,9 +356,9 @@ impl Font {
     }
 
     /// The outlines of some text that starts at the origin, and where it ends.
-    fn set(&self, size: (i32, i32), flags: TextFlags, text: &str) -> Option<(Vec<BezPath>, f64)> {
+    fn set(&self, size: (i32, i32), flags: TextFlags, text: &str) -> (Vec<BezPath>, f64) {
         let size = (f64::from(size.0), f64::from(size.1));
-        let letters = self.letters(size, text.chars())?;
+        let letters = self.letters(size, text.chars());
         let kerning = if flags.kerned {
             self.kerning(text)
         } else {
@@ -330,7 +378,7 @@ impl Font {
             outline
         });
         let outlines = outlines.collect();
-        Some((outlines, x))
+        (outlines, x)
     }
 }
 
@@ -403,7 +451,7 @@ impl FontMetrics for DrawingFonts {
         flags: TextFlags,
         text: &str,
     ) -> Option<Rect> {
-        let (letters, _) = self.font(font_id)?.set(size, flags, text)?;
+        let (letters, _) = self.font(font_id)?.set(size, flags, text);
         // Each letter's box is transformed, not its outline: see `docs/quirks.md`.
         let ink = letters
             .iter()
@@ -433,7 +481,7 @@ impl FontMetrics for DrawingFonts {
         flags: TextFlags,
         text: &str,
     ) -> Option<Vec<BezPath>> {
-        let (mut letters, _) = self.font(font_id)?.set(size, flags, text)?;
+        let (mut letters, _) = self.font(font_id)?.set(size, flags, text);
         for letter in &mut letters {
             letter.apply_affine(transform);
         }
@@ -451,13 +499,12 @@ impl FontMetrics for DrawingFonts {
         if !flags.underlined {
             return None;
         }
-        let (_, end) = self.font(font_id)?.set(size, flags, text)?;
+        let (_, end) = self.font(font_id)?.set(size, flags, text);
         Some(transform * Underline::DEFAULT.path(size.1.into(), 0.0, end))
     }
 
     fn text_width(&self, font_id: u8, size: (i32, i32), text: &str) -> Option<f64> {
-        let (_, end) = self.font(font_id)?.set(size, TextFlags::default(), text)?;
-        Some(end)
+        Some(self.font(font_id)?.width(size.0.into(), text))
     }
 }
 
@@ -470,30 +517,27 @@ pub fn system_outlines(size: (i32, i32), baseline: Point, text: &str) -> Vec<Bez
     let Some(file) = installed(SYSTEM_FONTS, true, false) else {
         return Vec::new();
     };
-    let Some(face) = file.face() else {
+    let known = file.characters(Encoding::Latin1, ['d', 'p']);
+    let [Some(tall), Some(deep)] = &known[..] else {
         return Vec::new();
     };
-    let edges = |c| {
-        face.glyph_index(c)
-            .map(|glyph| outline(&face, glyph).bounding_box())
+    let advance = if tall.advance > 0.0 {
+        tall.advance
+    } else {
+        1.0
     };
-    let (Some(tall), Some(deep)) = (edges('d'), edges('p')) else {
-        return Vec::new();
-    };
-    let advance = face
-        .glyph_index('d')
-        .and_then(|glyph| face.glyph_hor_advance(glyph))
-        .unwrap_or(1);
+    let (tall, deep) = (tall.outline.bounding_box(), deep.outline.bounding_box());
     let (width, height) = (f64::from(size.0), f64::from(size.1));
-    let scale_x = width / f64::from(advance);
+    let scale_x = width / advance;
     let above = Affine::scale_non_uniform(scale_x, height * 7.0 / 8.0 / tall.y1);
     let below = Affine::scale_non_uniform(scale_x, height / 8.0 / -deep.y0);
-    let letters = (0..).zip(text.chars()).map(|(column, c)| {
-        let Some(glyph) = glyph(&face, Encoding::Latin1, c) else {
+    let characters = file.characters(Encoding::Latin1, text.chars());
+    let letters = (0..).zip(characters).map(|(column, character)| {
+        let Some(character) = character else {
             return BezPath::new();
         };
         let cell = baseline.to_vec2() + kurbo::Vec2::new(f64::from(column) * width, 0.0);
-        map_points(&outline(&face, glyph), |p| {
+        map_points(&character.outline, |p| {
             (if p.y < 0.0 { below } else { above }) * p + cell
         })
     });

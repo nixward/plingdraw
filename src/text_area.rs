@@ -530,7 +530,7 @@ impl Reader<'_> {
 
     fn letter(&self, state: &State, c: char) -> Option<(Letter, f64)> {
         let font = self.fonts.get(state.font?)?.as_ref()?;
-        let letter = font.font.letters(font.size, [c])?.pop()?;
+        let letter = font.font.letters(font.size, [c]).pop()?;
         Some((letter, font.size.1))
     }
 
