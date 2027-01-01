@@ -2,9 +2,10 @@
 //! it makes with the printer driver of RISC OS.
 
 use crate::drawdefs::UNITS_PER_INCH;
-use crate::drawfile::{DRAW_UNITS_PER_POINT, DrawObject};
+use crate::drawfile::{DRAW_UNITS_PER_POINT, DrawBBox, DrawObject};
 use crate::eps::{Eps, Inline};
 use crate::fonts::DrawingFonts;
+use crate::pdf::{Pdf, Separate};
 use crate::render::{ViewTransform, draw_objects, render_for_export};
 use crate::selection::selectable_bbox;
 use crate::svg::Svg;
@@ -39,17 +40,19 @@ pub enum ExportError {
 pub enum Format {
     Png,
     Svg,
+    Pdf,
     /// Encapsulated PostScript, which `!Draw` can save too.
     Eps,
 }
 
 impl Format {
-    pub const ALL: [Self; 3] = [Self::Png, Self::Svg, Self::Eps];
+    pub const ALL: [Self; 4] = [Self::Png, Self::Svg, Self::Pdf, Self::Eps];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Png => "PNG",
             Self::Svg => "SVG",
+            Self::Pdf => "PDF",
             Self::Eps => "PostScript",
         }
     }
@@ -58,6 +61,7 @@ impl Format {
         match self {
             Self::Png => "png",
             Self::Svg => "svg",
+            Self::Pdf => "pdf",
             Self::Eps => "eps",
         }
     }
@@ -88,6 +92,7 @@ impl Format {
                 draw_objects(&mut svg, objects, fonts);
                 Ok(svg.finish(DRAW_UNITS_PER_POINT).into_bytes())
             }
+            Self::Pdf => Ok(pdf_of(objects, fonts, bounds(objects)?)),
             Self::Eps => {
                 let bounds = bounds(objects)?;
                 let mut eps = Eps::new(bounds.origin(), Inline);
@@ -110,6 +115,23 @@ impl Format {
             _ => self.export(objects, fonts),
         }
     }
+}
+
+/// A PDF of a page of the drawing, for printing. Objects outside it are not shown.
+pub fn page_pdf(
+    objects: &[DrawObject],
+    fonts: &DrawingFonts,
+    page: DrawBBox,
+) -> Result<Vec<u8>, ExportError> {
+    // Checks that there is something.
+    bounds(objects)?;
+    Ok(pdf_of(objects, fonts, page.to_kurbo_rect()))
+}
+
+fn pdf_of(objects: &[DrawObject], fonts: &DrawingFonts, area: Rect) -> Vec<u8> {
+    let mut pdf = Pdf::new(area.origin(), Separate::default());
+    draw_objects(&mut pdf, objects, fonts);
+    pdf.finish(area)
 }
 
 /// The part of the drawing with objects in it.

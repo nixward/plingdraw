@@ -61,12 +61,13 @@ Section: graphics
 Priority: optional
 Description: vector drawing editor for RISC OS DrawFiles
  Opens, edits and saves the drawings made by !Draw on RISC OS. It can also insert
- sprites, JPEGs and text files, and export drawings as PNG and SVG.
+ sprites, JPEGs and text files, print, and export drawings as PNG, SVG, PDF and
+ PostScript.
  .
  Lines, curves, rectangles, ellipses and text can be added. Objects can be
  selected, moved, scaled, rotated and styled, and the points of paths edited.
  .
- This is an early version. It cannot print.
+ This is an early version.
 CONTROL
 
 dpkg-deb --root-owner-group --build "$root" "$deb"

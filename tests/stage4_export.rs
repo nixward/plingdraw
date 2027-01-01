@@ -1,6 +1,6 @@
 //! Stage 4 Verification Tests:
-//! - Exporting a drawing as a PNG, an SVG or PostScript
-//! - Other programs draw the last two in the same way as the port
+//! - Exporting a drawing as a PNG, an SVG, a PDF or PostScript
+//! - Other programs draw the last three in the same way as the port
 
 use plingdraw::drawfile::{DrawBBox, DrawColor, DrawDocument, DrawObject};
 use plingdraw::export::{ExportError, Format};
@@ -193,11 +193,36 @@ fn assert_same_as_ours(name: &str, file: &[u8]) {
     };
     // The port makes lines at least a pixel wide on the screen, but not in a file.
     assert_close("SVG", 7.0, compare(&doc, &drawn_svg(&doc)));
-    let eps = Format::Eps.export(&doc.objects, &DrawingFonts::new(&doc.objects));
+    let fonts = DrawingFonts::new(&doc.objects);
+    let pdf = Format::Pdf.export(&doc.objects, &fonts);
+    if let Some(drawn) = poppler(&pdf.unwrap()) {
+        // Poppler changes the width of thin lines a little.
+        assert_close("PDF", 14.0, compare(&doc, &drawn));
+    }
+    let eps = Format::Eps.export(&doc.objects, &fonts);
     if let Some(drawn) = ghostscript(&eps.unwrap()) {
         // Ghostscript makes small letters darker.
         assert_close("EPS", 20.0, compare(&doc, &drawn));
     }
+}
+
+/// Draws a PDF, if this computer has a program for that.
+fn poppler(file: &[u8]) -> Option<tiny_skia::Pixmap> {
+    /// It can only place lines on whole pixels, so it draws this much larger first.
+    const LARGER: u32 = 4;
+    let mut command = Command::new("pdftoppm");
+    let large = drawn_by(command.args(["-png", "-r", "360", "-"]), file)?;
+    let (width, height) = (large.width() / LARGER, large.height() / LARGER);
+    let mut drawn = tiny_skia::Pixmap::new(width, height).unwrap();
+    for (index, pixel) in drawn.data_mut().iter_mut().enumerate() {
+        let (at, channel) = (index as u32 / 4, index % 4);
+        let (left, top) = (at % width * LARGER, at / width * LARGER);
+        let rows = (top..top + LARGER).map(|y| (y * large.width() + left) as usize * 4);
+        let values = rows.flat_map(|row| (0..LARGER as usize).map(move |x| row + x * 4 + channel));
+        let total: u32 = values.map(|at| u32::from(large.data()[at])).sum();
+        *pixel = (total / (LARGER * LARGER)) as u8;
+    }
+    Some(drawn)
 }
 
 /// Draws a PostScript file, if this computer has a program for that.

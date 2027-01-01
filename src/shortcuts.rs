@@ -21,6 +21,7 @@ pub enum Command {
     SaveAs,
     /// Saves what is selected, or something in it.
     SavePart(SavedPart),
+    Print,
     Quit,
     /// Removes the last letter instead while a line of text is being typed.
     Undo,
@@ -66,6 +67,7 @@ impl Command {
                 | Self::Save
                 | Self::SaveAs
                 | Self::SavePart(_)
+                | Self::Print
                 | Self::Quit
                 | Self::Tool(_)
                 | Self::Path { .. }
@@ -94,6 +96,8 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     // The menu of `!Draw` has this key for JPEGs as well.
     (CTRL, Key::F3, Command::SavePart(SavedPart::Sprites)),
     (CTRL_SHIFT, Key::F3, Command::SavePart(SavedPart::TextArea)),
+    // `!Draw` uses the Print key, which the desktop keeps for pictures of the screen.
+    (CTRL, Key::P, Command::Print),
     (CTRL, Key::Q, Command::Quit),
     (CTRL, Key::W, Command::Quit),
     (CTRL, Key::Z, Command::Undo),

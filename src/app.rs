@@ -5,11 +5,11 @@ use crate::blend::{Blend, MAX_GRADATIONS, blend, can_blend};
 use crate::clipboard::{self, is_pasted, renumber_fonts};
 use crate::desktop_clipboard::{Copied, DesktopClipboard};
 use crate::draw_tool::DrawTool;
-use crate::drawdefs::ZOOM_MAX;
+use crate::drawdefs::{UNITS_PER_INCH, ZOOM_MAX};
 use crate::drawfile::{
     DRAW_MAJOR_VERSION, DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, PathObject,
 };
-use crate::export::Format;
+use crate::export::{ExportError, Format, page_pdf};
 use crate::fonts::DrawingFonts;
 use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUnit};
 use crate::history::{History, Step, Tool};
@@ -19,6 +19,7 @@ use crate::path_edit::PointKind;
 use crate::path_entry::{Coord, PathTool};
 use crate::path_menu::{MenuEntry, entered_units};
 use crate::point_tool::{PointTool, selected_path};
+use crate::print::{self, Job};
 use crate::render::{render_grid, render_objects, render_paper_limits};
 use crate::save;
 use crate::save_part::{SavedPart, selected_drawing};
@@ -150,6 +151,9 @@ enum Exporting {
     Part(Vec<u8>),
 }
 
+/// Asks the user how to print a page, then prints it. Returns false if the user cancels.
+type Print = dyn Fn(&Job) -> Result<bool, String> + Send + Sync;
+
 /// Opens an empty window.
 type OpenWindow = dyn Fn() -> std::io::Result<()>;
 
@@ -212,6 +216,9 @@ pub struct PlingDrawApp {
     ask_where_to_save: Arc<AskForFile>,
     save_as: Option<Answer>,
     export: Option<(Exporting, Answer)>,
+    print: Arc<Print>,
+    /// Gets the result while the user is being asked how to print.
+    printing: Option<Receiver<Result<bool, String>>>,
     ask_what_to_open: Arc<AskForFile>,
     ask_what_to_insert: Arc<AskForFile>,
     open: Option<(Loading, Answer)>,
@@ -286,6 +293,8 @@ impl Default for PlingDrawApp {
             ask_where_to_save: Arc::new(ask_where_to_save),
             save_as: None,
             export: None,
+            print: Arc::new(print::print),
+            printing: None,
             ask_what_to_open: Arc::new(ask_what_to_open),
             ask_what_to_insert: Arc::new(ask_what_to_insert),
             open: None,
@@ -612,6 +621,14 @@ impl PlingDrawApp {
         self.open_window = Some(Box::new(open));
     }
 
+    /// Replaces the desktop's print window.
+    pub fn set_print(
+        &mut self,
+        print: impl Fn(&Job) -> Result<bool, String> + Send + Sync + 'static,
+    ) {
+        self.print = Arc::new(print);
+    }
+
     /// Shares copied objects with other programs, and pastes those of other windows.
     pub fn set_desktop_clipboard(&mut self, clipboard: impl DesktopClipboard + 'static) {
         self.desktop_clipboard = Some(Box::new(clipboard));
@@ -839,6 +856,69 @@ impl PlingDrawApp {
         }
     }
 
+    /// Prints the page inside the outer paper limits, as in `!Draw`, at its real size.
+    fn print(&mut self, ctx: &egui::Context) {
+        if self.printing.is_some() {
+            return;
+        }
+        self.complete_entry();
+        self.update_boxes();
+        let paper = self.view.paper();
+        let page = paper.outer_limits();
+        let pdf = match page_pdf(self.objects(), &self.fonts, page) {
+            Ok(pdf) => pdf,
+            Err(ExportError::Empty) => {
+                self.status_message = "Nothing to print".to_owned();
+                return;
+            }
+            Err(error) => {
+                self.status_message = format!("Cannot print: {error}");
+                return;
+            }
+        };
+        let size = paper.size().filter(|_| page == paper.sheet());
+        let millimetres = |from: i32, to: i32| {
+            (f64::from(to) - f64::from(from)) / f64::from(UNITS_PER_INCH) * 25.4
+        };
+        let title = self.start_path();
+        let title = title.file_name().unwrap_or_default().to_string_lossy();
+        let job = Job {
+            title: title.into_owned(),
+            paper: size.map(|size| format!("iso_{size:?}").to_ascii_lowercase()),
+            size: (millimetres(page.x0, page.x1), millimetres(page.y0, page.y1)),
+            pdf,
+        };
+        let (sender, result) = channel();
+        let (print, ctx) = (Arc::clone(&self.print), ctx.clone());
+        std::thread::spawn(move || {
+            // Nobody is waiting if the app was closed.
+            let _ = sender.send(print(&job));
+            ctx.request_repaint();
+        });
+        self.printing = Some(result);
+    }
+
+    fn finish_print(&mut self) {
+        let Some(result) = &self.printing else {
+            return;
+        };
+        let error = match result.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Ok(Ok(printed)) => {
+                if printed {
+                    self.status_message = "Sent to the printer".to_owned();
+                }
+                None
+            }
+            Ok(Err(error)) => Some(error),
+            Err(TryRecvError::Disconnected) => Some("no answer".to_owned()),
+        };
+        if let Some(error) = error {
+            self.status_message = format!("Cannot print: {error}");
+        }
+        self.printing = None;
+    }
+
     /// Leaves the drawing, or asks first if it has changes that are not saved.
     fn ask_to_leave(&mut self, ctx: &egui::Context, leaving: Leaving) {
         if self.is_modified() {
@@ -904,6 +984,7 @@ impl PlingDrawApp {
     pub fn show(&mut self, ctx: &egui::Context) {
         self.finish_save_as(ctx);
         self.finish_export();
+        self.finish_print();
         // `egui` would use the keys for zoom to change the size of the menus.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
         if ctx.input(|input| input.viewport().close_requested()) && !self.quitting {
@@ -1103,6 +1184,7 @@ impl PlingDrawApp {
             Command::Save => self.save(ctx),
             Command::SaveAs => self.save_as(ctx),
             Command::SavePart(part) => self.save_part(ctx, part),
+            Command::Print => self.print(ctx),
             Command::Quit => self.ask_to_leave(ctx, Leaving::Quit),
             Command::Undo => self.undo_typing_or_step(),
             Command::UndoStep => self.undo(),
@@ -1441,6 +1523,8 @@ impl PlingDrawApp {
                 ui.close_menu();
             }
         }
+        ui.separator();
+        item(ui, true, "Print", Command::Print, &mut chosen);
         ui.separator();
         item(ui, true, "Quit", Command::Quit, &mut chosen);
         self.run_chosen(ui, chosen);

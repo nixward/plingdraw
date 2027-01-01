@@ -1056,6 +1056,21 @@ port. The entries are in the File menu, and use the same window for choosing a f
   pixels of sprites are mixed with white. **Verified** by drawing it with Ghostscript.
 - Thin lines are 1/90 inch wide in all of them, which is a pixel at 1:1 in `!Draw`.
 
+- A PDF has one page, as large as the objects. Text and some lines become shapes, as in an SVG. JPEGs are unchanged.
+  **Verified** by drawing it with Poppler.
+
+## Printing
+
+Implemented in `src/print.rs` and `PlingDrawApp::print` in `src/app.rs`. `!Draw` prints the page inside the outer paper limits
+through the printer driver, after its `printerInfo` window has asked for the number of copies. In the port:
+
+- `^P` makes a PDF of that page at its real size. Objects outside it are not printed.
+- The print window of the desktop opens, through the Print portal of `xdg-desktop-portal`, with the paper and orientation
+  of the drawing. It has the printers, copies and scale.
+- Without the portal, the status bar says that the drawing cannot be printed. Export PDF still works.
+- **Verified** with the real window of the GTK portal, by printing to a file. It has not been tried with a printer.
+- The `ashpd` crate is not used for this, because version 0.14.3 cannot read the answer of that window.
+
 ## Opening
 
 Implemented in `load_file` in `src/app.rs`, with the settings in `View::open` and the kinds of file in `src/import.rs`. `0x164A8` loads a file, by its type, into a

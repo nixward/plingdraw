@@ -668,6 +668,51 @@ fn stage4_ctrl_n_q_and_w_ask_before_changes_are_lost() {
 }
 
 #[test]
+fn stage4_the_page_inside_the_paper_limits_is_printed() {
+    let mut driver = Driver::new(None);
+    let (sent, jobs) = channel();
+    let answers = Mutex::new(vec![Err("no paper".to_owned()), Ok(false), Ok(true)]);
+    driver.app.set_print(move |job| {
+        sent.send(job.clone()).unwrap();
+        answers.lock().unwrap().pop().unwrap()
+    });
+    let print = |driver: &mut Driver| driver.key(Key::P, Modifiers::CTRL);
+    print(&mut driver);
+    driver.frames();
+    assert!(driver.shows("Nothing to print"));
+    assert_eq!(jobs.try_iter().count(), 0);
+
+    driver.type_line("on paper");
+    print(&mut driver);
+    driver.wait_for(|driver| driver.shows("Sent to the printer"));
+    let job = jobs.try_recv().unwrap();
+    assert!(driver.app.is_modified(), "printing is not saving");
+    assert_eq!(job.title, "DrawFile.aff");
+    assert_eq!(job.paper.as_deref(), Some("iso_a4"));
+    // As the paper sizes of `!Draw` are rounded.
+    let (width, height) = job.size;
+    assert!((width - 210.0).abs() < 0.5 && (height - 297.0).abs() < 0.5);
+    assert!(job.pdf.starts_with(b"%PDF"));
+    // The page is the paper, not just the text on it.
+    let page = String::from_utf8_lossy(&job.pdf).into_owned();
+    let size = page.split("/MediaBox [").nth(1).unwrap();
+    let size: Vec<f64> = size[..size.find(']').unwrap()]
+        .split(' ')
+        .map(|number| number.parse().unwrap())
+        .collect();
+    assert!((size[2] - width / 25.4 * 72.0).abs() < 0.1, "{size:?}");
+    assert!((size[3] - height / 25.4 * 72.0).abs() < 0.1, "{size:?}");
+
+    // Cancelling says nothing, and an error is shown.
+    print(&mut driver);
+    std::thread::sleep(Duration::from_millis(50));
+    driver.frames();
+    assert!(driver.shows("Sent to the printer"));
+    print(&mut driver);
+    driver.wait_for(|driver| driver.shows("Cannot print: no paper"));
+}
+
+#[test]
 fn stage4_another_window_leaves_the_drawing_alone() {
     let mut driver = Driver::new(None);
     let (opened, windows) = channel();

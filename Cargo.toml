@@ -17,6 +17,10 @@ png = "0.17"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 thiserror = "2"
 flate2 = "1"
+pdf-writer = "0.16"
+zbus = { version = "6.12", default-features = false, features = ["default-rt", "proxy"] }
+futures-lite = "2"
+serde = "1"
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 base64 = "0.22"
 clipboard-rs = { version = "0.3.7", default-features = false }
