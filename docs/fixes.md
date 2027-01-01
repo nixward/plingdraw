@@ -178,8 +178,8 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 ## Quirks changed for users
 
 These are not rules broken by `!Draw`, and a user can live with each of them. The user asked for the quirks to be
-reviewed, and for those to be fixed where that helps more than being the same as `!Draw`. None of them changes how a
-drawing from `!Draw` is saved. The quirks that were kept, and a table of these with the reasons, are in [quirks.md](quirks.md).
+reviewed, and for those to be fixed where that helps more than being the same as `!Draw`. None of them changes the
+objects of a drawing from `!Draw` when it is saved. The quirks that were kept, and a table of these with the reasons, are in [quirks.md](quirks.md).
 
 ### Cancelling the drag of a point
 
@@ -391,6 +391,15 @@ drawing from `!Draw` is saved. The quirks that were kept, and a table of these w
 - **Port:** the new window starts as a copy of that window, at the same place in the drawing. `PlingDrawApp::new_view` in
   `src/app.rs`.
 - **Test:** `stage4_a_new_view_starts_as_a_copy_of_its_window`.
+
+### Which view is saved
+
+- **`!Draw`:** a file has one zoom and grid. With several views, they are those of the window opened last, whichever is used to
+  save (`0x1449C`).
+- **Known from:** the code only.
+- **Port:** they are those of the window used to save. If that is closed before a file is chosen, another one is used.
+  `PlingDrawApp::save_file` in `src/app.rs`.
+- **Test:** `stage4_the_settings_of_the_view_used_to_save_are_saved`.
 
 ## Keys changed to those of other programs
 

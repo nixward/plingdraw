@@ -407,16 +407,22 @@ fn stage4_a_new_view_starts_as_a_copy_of_its_window() {
 }
 
 #[test]
-fn stage4_the_newest_view_is_saved_like_draw() {
+fn stage4_the_settings_of_the_view_used_to_save_are_saved() {
     let mut driver = Driver::with_square(OptionsObject::default());
     driver.new_view(0);
     driver.key(1, CTRL, Key::Minus);
-    let file = temp_file("newest");
-    assert!(driver.app.save_file(&file));
+    driver.key(1, NONE, Key::F1);
+    let file = temp_file("used");
+    // With the window that asks for a name, and then to the same file.
+    driver.save_as(0, &file);
+    for (window, expected) in [(0, (1, 0)), (1, (2, 1)), (0, (1, 0))] {
+        driver.key(window, CTRL, Key::S);
+        let options = saved_options(&file);
+        assert_eq!((options.zoom_divider, options.grid_shown), expected);
+    }
+    std::fs::remove_file(&file).unwrap();
+    driver.save_as(1, &file);
     assert_eq!(saved_options(&file).zoom_divider, 2);
-    driver.close(1);
-    assert!(driver.app.save_file(&file));
-    assert_eq!(saved_options(&file).zoom_divider, 1);
     std::fs::remove_file(&file).unwrap();
 }
 

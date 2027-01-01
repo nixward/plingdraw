@@ -731,11 +731,14 @@ impl PlingDrawApp {
     }
 
     /// Saves the drawing as a DrawFile. Returns whether it worked.
+    ///
+    /// The zoom and grid are those of the window in use. `!Draw` takes them from the window that
+    /// was opened last (`0x1449c`): see `docs/fixes.md`.
     pub fn save_file(&mut self, path: &Path) -> bool {
         // The line being typed is not one of the objects yet.
         self.complete_entry();
         self.update_boxes();
-        let document = save::document(self.objects(), &self.fonts, &self.newest_view(), self.tool);
+        let document = save::document(self.objects(), &self.fonts, &self.window.view, self.tool);
         match save::write_file(path, &document.to_bytes()) {
             Ok(()) => {
                 self.saved = self.objects().to_vec();
@@ -748,17 +751,6 @@ impl PlingDrawApp {
                 false
             }
         }
-    }
-
-    /// The view whose zoom and grid are saved. As in `!Draw`, it is that of the window opened last,
-    /// even if another one is used to save (`0x1449c`).
-    fn newest_view(&self) -> View {
-        let windows = std::iter::once(&self.window).chain(&self.others);
-        let open = windows.filter(|window| window.id != 0 || !self.first_closed);
-        let newest = open.max_by_key(|window| window.id);
-        let mut view = newest.map_or(self.window.view, |window| window.view);
-        view.share_paper(self.window.view.paper());
-        view
     }
 
     /// Saves to the same file as before, or asks where if there is none.

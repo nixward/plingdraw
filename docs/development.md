@@ -17,9 +17,9 @@ saves the same DrawFiles.
 
 - **Compatibility:** files saved by `!Draw` are saved again byte for byte, apart from the tool that was in use, which
   the test does not compare. A drawing with every type of object, saved by the port, loads in the real `!Draw` without errors.
-- **Differences:** 16 mistakes in `!Draw` are fixed, and 25 of its quirks were changed to help users. 49 other quirks
+- **Differences:** 16 mistakes in `!Draw` are fixed, and 26 of its quirks were changed to help users. 48 other quirks
   are still copied. The keys and menus follow current Linux programs.
-- **Tests:** 416 pass. One more is ignored because it only writes the file for the check in `!Draw`.
+- **Tests:** 417 pass. One more is ignored because it only writes the file for the check in `!Draw`.
 - **Not confirmed:** some behaviour was only read from the code of `!Draw`, and much of the app has only been tested
   without a window. See [What has been checked](#what-has-been-checked).
 
@@ -113,7 +113,7 @@ font is a stretched DejaVu Sans Mono, which takes the same space but does not lo
 
 ### Quirks that are copied
 
-49 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
+48 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
 `!Draw`, they need something that a DrawFile cannot hold, or a change would hardly help anyone. For example:
 
 - Rotating a path also moves it one unit down and left each time.
@@ -171,6 +171,7 @@ program, and "code" that it was only read from its code.
 - Paper limits follow the chosen paper size, all four lines can be seen, and Reset always resets them.
 - Zooming to a box with Zoom lock shows the whole box.
 - Drawings open at the top of the sheet.
+- A new view starts as a copy of its window, and the zoom and grid that are saved are those of the window used to save.
 - Moving objects scrolls the window at its edges. A drag that starts near an edge does not scroll at once.
 
 ### Keys
@@ -268,4 +269,4 @@ editing text and the selection of single columns have only been tested without a
 
 This document was written from the Git history, the other documents in this folder and the saved logs of the sessions with
 the AI agents. The logs are not in the repository. What they say about checks by hand may be incomplete, and the test count is
-from a run at `0c4a446`.
+from 1 January 2027.

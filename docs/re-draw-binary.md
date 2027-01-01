@@ -242,7 +242,8 @@ in the live program.
 - `+0x1BC` in the drawing counts its windows. If there is more than one, the number is in every title (`0xAF68`).
 - Closing a window asks about changes only if it is the last one (`0x8F8C`, `0x8EE4`).
 - New windows go at the front of a list at `+0x10` of the drawing. Saving takes the zoom and grid from the first in the
-  list (`0x1449C`), which is the one opened last.
+  list (`0x1449C`), which is the one opened last. The port uses
+  the window that is used to save: see [fixes.md](fixes.md#which-view-is-saved).
 
 These are choices of the port:
 

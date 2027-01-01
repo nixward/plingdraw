@@ -68,7 +68,6 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Paper: an unknown size in a file counts as A4, with no size ticked in the menu | `0xBC7C` | `Paper::sheet` in `src/paper.rs` | Code | `stage3_unknown_paper_size_is_a4_like_draw` |
 | New drawings: opening a file changes the zoom of new drawings, but not their paper, grid or Zoom lock | `0xB72C` | `View::open` in `src/view.rs` | Code | `stage4_opening_a_drawing_keeps_only_its_zoom_for_new_ones_like_draw` |
 | New drawings: Zoom lock is kept for them if chosen in the menu, but not with `^L` | `0x1CBF4` | `View::apply` in `src/view.rs` | Code | `stage4_zoom_lock_by_key_is_not_kept_for_new_drawings_like_draw` |
-| Several views: the zoom and grid that are saved are those of the window opened last, whichever is used to save | `0x1449C` | `PlingDrawApp::newest_view` in `src/app.rs` | Code | `stage4_the_newest_view_is_saved_like_draw` |
 | Undo: each click that changes the selection is a step, so undoing a drag of an unselected object takes two: the move, then the selection | `0x20A3C` | `SelectTool::press` in `src/select_tool.rs` | Live for a click with Adjust, otherwise code | `stage4_undo_and_redo_go_through_clicks_and_moves_like_draw` |
 | Text areas: a missing font is replaced by the first font that is there, not the system font | `0x24670` | `src/text_area.rs` | Live | `stage3_text_areas_are_split_into_the_same_lines_as_draw` |
 | Text areas: if the last colour in a paragraph is transparent, the whole paragraph is hidden, even text before it | `0x257F4` | `src/text_area.rs` | Code | None |
@@ -119,6 +118,7 @@ for each of these changes. The addresses, code and tests are in [fixes.md](fixes
 | Undo does nothing while typing or while points are edited | `^Z` undoes the last letter or change. `F8` still does nothing | Undo works while typing in other programs | [Keys changed to those of other programs](fixes.md#keys-changed-to-those-of-other-programs) |
 | Pasting replaces the selection | The copy goes beside it | Pasting straight after copying seemed to do nothing | [Keys changed to those of other programs](fixes.md#keys-changed-to-those-of-other-programs) |
 | A new view starts with the zoom and grid of new drawings | It starts as a copy of the window where it was chosen | The grid in use was missing, and the zoom could be that of another window | [How a new view starts](fixes.md#how-a-new-view-starts) |
+| With several views, the zoom and grid of the one opened last are saved | Those of the window used to save are | The drawing opened again with settings from a window that the user was not working in | [Which view is saved](fixes.md#which-view-is-saved) |
 | One menu at the pointer has all the commands | There is a menu bar, and a short menu at the pointer | People look for commands there | [Menus changed to those of other programs](fixes.md#menus-changed-to-those-of-other-programs) |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
