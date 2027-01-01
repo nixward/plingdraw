@@ -14,6 +14,10 @@ pub enum Command {
     New,
     /// Opens an empty window next to this one.
     NewWindow,
+    /// Opens another window on the same drawing.
+    NewView,
+    /// Closes this window on the drawing, or quits if there is no other.
+    CloseWindow,
     Open,
     Insert,
     /// Saves to the file that was opened or saved last, or asks if there is none.
@@ -62,6 +66,8 @@ impl Command {
             self,
             Self::New
                 | Self::NewWindow
+                | Self::NewView
+                | Self::CloseWindow
                 | Self::Open
                 | Self::Insert
                 | Self::Save
@@ -99,7 +105,7 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     // `!Draw` uses the Print key, which the desktop keeps for pictures of the screen.
     (CTRL, Key::P, Command::Print),
     (CTRL, Key::Q, Command::Quit),
-    (CTRL, Key::W, Command::Quit),
+    (CTRL, Key::W, Command::CloseWindow),
     (CTRL, Key::Z, Command::Undo),
     (NONE, Key::F8, Command::UndoStep),
     (CTRL_SHIFT, Key::Z, Command::Redo),

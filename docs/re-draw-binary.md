@@ -229,6 +229,30 @@ The settings for new diagrams are at `0x3BA80`, in the layout of the Options obj
   starts shown, and hiding it with `^F1` lasts until the app is closed. The setting in a file is kept but not used.
 - Clicks and drags that move the limits snap to the grid if it is locked (`0x8AD8`, `0x8CC8`).
 
+## Several windows on a drawing
+
+Implemented in `src/app.rs`: `new_view`, `swap_window` and `close_window`. **From the code only**: none of it has been tried
+in the live program.
+
+- New view in the Misc menu (`0x1BC9C`) makes another window with `0xB4B8`, the function that also makes the first one.
+  It gets only the drawing, so its zoom, Zoom lock and grid are those of [new diagrams](#new-diagrams), not of the window
+  where it was chosen.
+- The paper and its limits belong to the drawing (`0xBC7C`). So do the tool, the selection and the undo buffer. The zoom,
+  grid and toolbox belong to the window.
+- `+0x1BC` in the drawing counts its windows. If there is more than one, the number is in every title (`0xAF68`).
+- Closing a window asks about changes only if it is the last one (`0x8F8C`, `0x8EE4`).
+- New windows go at the front of a list at `+0x10` of the drawing. Saving takes the zoom and grid from the first in the
+  list (`0x1449C`), which is the one opened last.
+
+These are choices of the port:
+
+- New view and Close view are in the View menu, and `^W` is Close view. If there is only one window, `^W` quits.
+- All the windows are in one program, so they show changes at once. The first can be closed before the others. It is
+  only hidden then, as `eframe` ends the program without it.
+- Opening another drawing, or New, shows it in every window of the program.
+- While one window has a prompt, the others do nothing but say so.
+- **Verified** with real windows on a virtual X server: editing in one and undoing in the other, and closing them in order.
+
 ## Scrolling during a drag
 
 Implemented by `View::scroll_at_edge` in `src/view.rs`, and `scroll_at_edge` in `src/app.rs`. **From the code only**:

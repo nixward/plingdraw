@@ -132,6 +132,13 @@ impl View {
         view
     }
 
+    /// Uses the paper of another window on the same drawing. In `!Draw` it belongs to the drawing,
+    /// unlike the zoom and the grid (`0xbc7c`).
+    pub fn share_paper(&mut self, paper: &Paper) {
+        self.paper = *paper;
+        self.keep_on_sheet();
+    }
+
     /// Puts the settings in those to be saved (`0x1449c`).
     pub fn store(&self, options: &mut OptionsObject) {
         self.paper.store(options);

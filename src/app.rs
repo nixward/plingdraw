@@ -44,7 +44,8 @@ use egui::scroll_area::ScrollBarVisibility;
 use egui::style::ScrollStyle;
 use egui::{
     Color32, ColorImage, CursorIcon, Event, Key, Modal, Modifiers, Painter, PointerButton, Pos2,
-    ScrollArea, Sense, Shape, TextureHandle, TextureOptions, Ui, Vec2, ViewportCommand, pos2, vec2,
+    ScrollArea, Sense, Shape, TextureHandle, TextureOptions, Ui, Vec2, ViewportBuilder,
+    ViewportCommand, ViewportId, pos2, vec2,
 };
 use kurbo::{Affine, BezPath, PathEl, Shape as _};
 use std::path::{Path, PathBuf};
@@ -60,6 +61,9 @@ const OS_UNITS_PER_POINT: f32 = 2.0;
 const EDGE_SCROLL_INTERVAL: f64 = 0.04;
 /// The name suggested for a new drawing, which is `DrawFile` in `!Draw`.
 const DEFAULT_NAME: &str = "DrawFile.aff";
+const APP_NAME: &str = "plingdraw";
+/// Size of the window of a new view, in points. The first window is larger.
+const NEW_VIEW_SIZE: [f32; 2] = [800.0, 600.0];
 const NOTHING_TO_PASTE: &str = "There are no objects on the clipboard";
 /// Seconds to wait for the position of the pointer after files are dropped on the window.
 const DROP_WAIT: f64 = 0.5;
@@ -209,21 +213,89 @@ impl CoordinateEntry {
     }
 }
 
-/// Everything that the picture on the canvas depends on, except for the document.
+/// Everything that the picture on the canvas depends on.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct RenderKey {
     size: [u32; 2],
     pixels_per_point: f32,
     view: View,
+    /// [`PlingDrawApp::drawn`], for the document and the text being typed.
+    drawn: u64,
+}
+
+/// One of the windows on the drawing. Each has its own zoom and grid, and the rest is shared.
+struct Window {
+    /// 0 is the window that the program starts with. Later ones have higher numbers.
+    id: u32,
+    /// Its paper is that of the drawing, so [`PlingDrawApp::swap_window`] copies it.
+    view: View,
+    /// The title that the window has now.
+    title: String,
+    /// Whether the user has closed it.
+    closed: bool,
+    /// Where the drawing was on the screen in the last frame, without the scroll bars.
+    canvas_rect: egui::Rect,
+    /// Where the pointer last was in the window, from the top left.
+    pointer: Vec2,
+    /// The menu at the pointer, if it is open.
+    context_menu: MenuRootManager,
+    last_press: Option<Press>,
+    canvas: Option<(RenderKey, TextureHandle)>,
+    dropped: Option<Dropped>,
+    toolbox_shown: bool,
+    style_panel_shown: bool,
+    /// Whether the last frame ended with the keys going to a box in a menu.
+    keys_in_menu: bool,
+}
+
+impl Window {
+    fn new(id: u32, view: View) -> Self {
+        Self {
+            id,
+            view,
+            title: String::new(),
+            closed: false,
+            canvas_rect: egui::Rect::ZERO,
+            pointer: Vec2::ZERO,
+            context_menu: MenuRootManager::default(),
+            last_press: None,
+            canvas: None,
+            dropped: None,
+            toolbox_shown: true,
+            style_panel_shown: true,
+            keys_in_menu: false,
+        }
+    }
+}
+
+/// How `egui` knows a window.
+fn viewport_id(window: u32) -> ViewportId {
+    match window {
+        0 => ViewportId::ROOT,
+        _ => ViewportId::from_hash_of(("view", window)),
+    }
 }
 
 pub struct PlingDrawApp {
+    /// The window being drawn or used. Between frames it is the first one.
+    window: Window,
+    /// The other windows. While one of them is being drawn, the first is here in its place.
+    others: Vec<Window>,
+    /// The first window was closed but others were not. It is hidden, as the program would end
+    /// without it.
+    first_closed: bool,
+    /// The number for the next window.
+    next_window: u32,
+    /// The window in which the user was asked for a file.
+    asked_in: u32,
+    /// The window with the question that has to be answered first.
+    prompt_in: Option<u32>,
+    /// How many times something changed that is part of the picture on the canvas.
+    drawn: u64,
     document: Option<DrawDocument>,
     fonts: DrawingFonts,
     loaded_path: Option<PathBuf>,
     status_message: String,
-    /// The title that the window has now.
-    title: String,
     /// The objects when the drawing was last saved or loaded.
     saved: Vec<DrawObject>,
     ask_where_to_save: Arc<AskForFile>,
@@ -235,13 +307,11 @@ pub struct PlingDrawApp {
     ask_what_to_open: Arc<AskForFile>,
     ask_what_to_insert: Arc<AskForFile>,
     open: Option<(Loading, Answer)>,
-    dropped: Option<Dropped>,
     /// What to do after saving.
     after_saving: Option<Leaving>,
     /// What to do once the user has said whether to save.
     unsaved_prompt: Option<Leaving>,
     quitting: bool,
-    view: View,
     new_drawing: NewDrawing,
     printer: Printer,
     tool: Tool,
@@ -274,36 +344,30 @@ pub struct PlingDrawApp {
     gradations: u32,
     /// What is in each box of the Transform menu, which stays there for the next time.
     transforms: [String; TRANSFORMS.len()],
-    /// Where the drawing was on the screen in the last frame, without the scroll bars.
-    canvas_rect: egui::Rect,
-    /// Where the pointer last was in the window, from the top left.
-    pointer: Vec2,
     drag: Option<Drag>,
-    /// The menu at the pointer, if it is open.
-    context_menu: MenuRootManager,
     /// When a drag at the edge can scroll the window again.
     next_edge_scroll: f64,
     /// Whether the pointer has been away from the edges of the window during this drag, or outside.
     can_edge_scroll: bool,
-    last_press: Option<Press>,
-    canvas: Option<(RenderKey, TextureHandle)>,
-    toolbox_shown: bool,
-    style_panel_shown: bool,
     /// Loaded when they are first shown.
     icons: Option<Icons>,
-    /// Whether the last frame ended with the keys going to a box in a menu.
-    keys_in_menu: bool,
 }
 
 impl Default for PlingDrawApp {
     fn default() -> Self {
         let (new_drawing, printer) = (NewDrawing::default(), Printer::default());
         Self {
+            window: Window::new(0, View::new(&new_drawing, &printer)),
+            others: Vec::new(),
+            first_closed: false,
+            next_window: 1,
+            asked_in: 0,
+            prompt_in: None,
+            drawn: 0,
             document: None,
             fonts: DrawingFonts::default(),
             loaded_path: None,
             status_message: "Ready — open a RISC OS DrawFile, sprite, JPEG or text".to_owned(),
-            title: String::new(),
             saved: Vec::new(),
             ask_where_to_save: Arc::new(ask_where_to_save),
             save_as: None,
@@ -313,11 +377,9 @@ impl Default for PlingDrawApp {
             ask_what_to_open: Arc::new(ask_what_to_open),
             ask_what_to_insert: Arc::new(ask_what_to_insert),
             open: None,
-            dropped: None,
             after_saving: None,
             unsaved_prompt: None,
             quitting: false,
-            view: View::new(&new_drawing, &printer),
             new_drawing,
             printer,
             tool: Tool::default(),
@@ -339,18 +401,10 @@ impl Default for PlingDrawApp {
             last_justify: Justify::Left,
             gradations: 8,
             transforms: TRANSFORMS.map(|(_, _, _, start)| start.to_owned()),
-            canvas_rect: egui::Rect::ZERO,
-            pointer: Vec2::ZERO,
             drag: None,
-            context_menu: MenuRootManager::default(),
             next_edge_scroll: 0.0,
             can_edge_scroll: false,
-            last_press: None,
-            canvas: None,
-            toolbox_shown: true,
-            style_panel_shown: true,
             icons: None,
-            keys_in_menu: false,
         }
     }
 }
@@ -365,11 +419,11 @@ impl PlingDrawApp {
     }
 
     pub fn view(&self) -> &View {
-        &self.view
+        &self.window.view
     }
 
     pub fn canvas_rect(&self) -> egui::Rect {
-        self.canvas_rect
+        self.window.canvas_rect
     }
 
     pub fn tool(&self) -> Tool {
@@ -403,7 +457,7 @@ impl PlingDrawApp {
         self.document = None;
         self.fonts = DrawingFonts::default();
         self.loaded_path = None;
-        self.view = View::new(&self.new_drawing, &self.printer);
+        self.window.view = View::new(&self.new_drawing, &self.printer);
         self.reset_tools();
         self.status_message = "New drawing".to_owned();
     }
@@ -416,7 +470,7 @@ impl PlingDrawApp {
         self.export = None;
         self.open
             .take_if(|(loading, _)| *loading == Loading::Insert);
-        self.dropped = None;
+        self.window.dropped = None;
         self.after_saving = None;
         self.unsaved_prompt = None;
         self.tool = Tool::default();
@@ -429,7 +483,17 @@ impl PlingDrawApp {
         self.style = CurrentStyle::default();
         self.history = History::default();
         self.drag = None;
-        self.canvas = None;
+        for other in &mut self.others {
+            other.view = self.window.view;
+            other.last_press = None;
+            other.dropped = None;
+        }
+        self.redraw();
+    }
+
+    /// Makes every window draw its picture again.
+    fn redraw(&mut self) {
+        self.drawn += 1;
     }
 
     /// Opens a file in place of the drawing, which stays if that fails. Anything but a
@@ -438,7 +502,7 @@ impl PlingDrawApp {
         match import::read_file(path) {
             Ok(Contents::Drawing(doc)) => {
                 let count = doc.objects.len();
-                self.view = View::open(&doc, &mut self.new_drawing, &self.printer);
+                self.window.view = View::open(&doc, &mut self.new_drawing, &self.printer);
                 self.fonts = DrawingFonts::new(&doc.objects);
                 self.document = Some(doc);
                 self.loaded_path = Some(path.to_path_buf());
@@ -503,9 +567,9 @@ impl PlingDrawApp {
         self.complete_entry();
         self.cancel();
         self.finish_points(true);
-        self.last_press = None;
+        self.window.last_press = None;
         let was_empty = !self.has_objects();
-        let scale = HitScale::new(self.view.zoom().factor().value());
+        let scale = HitScale::new(self.window.view.zoom().factor().value());
         let objects = &mut self.document.get_or_insert_with(empty_document).objects;
 
         let old = self.select.selection_mut();
@@ -535,7 +599,7 @@ impl PlingDrawApp {
                     add_area_fonts(&mut self.fonts, &added);
                     if first {
                         // The drawing becomes that file, so nothing is moved.
-                        self.view = View::open(&doc, &mut self.new_drawing, &self.printer);
+                        self.window.view = View::open(&doc, &mut self.new_drawing, &self.printer);
                         self.loaded_path = Some(path.to_path_buf());
                         steps.extend(added.iter().map(|_| Step::Add(None)));
                         objects.extend(added);
@@ -571,7 +635,7 @@ impl PlingDrawApp {
             selection.add(index);
         }
         self.history.push(Step::All(steps));
-        self.canvas = None;
+        self.redraw();
     }
 
     /// Inserts files that were dropped on the window, which is at `rect` on the screen.
@@ -587,17 +651,17 @@ impl PlingDrawApp {
         });
         // The prompt is about the drawing as it is, and the window about the selection.
         if self.unsaved_prompt.is_some() || self.edited_text.is_some() {
-            self.dropped = None;
+            self.window.dropped = None;
             return;
         }
         if !files.is_empty() {
-            let dropped = self.dropped.get_or_insert_with(|| Dropped {
+            let dropped = self.window.dropped.get_or_insert_with(|| Dropped {
                 files: Vec::new(),
                 time: now,
             });
             dropped.files.extend(files);
         }
-        let Some(Dropped { time, .. }) = self.dropped else {
+        let Some(Dropped { time, .. }) = self.window.dropped else {
             return;
         };
         // X11 does not report the pointer while files are dragged, only just after.
@@ -608,9 +672,9 @@ impl PlingDrawApp {
             return;
         }
         let at = moved.or(latest).map_or((0, 0), |position| {
-            pointer_in(&self.view, rect, rect.clamp(position)).snapped
+            pointer_in(&self.window.view, rect, rect.clamp(position)).snapped
         });
-        if let Some(dropped) = self.dropped.take() {
+        if let Some(dropped) = self.window.dropped.take() {
             self.insert_files(&dropped.files, at, true);
             ui.ctx().request_repaint();
         }
@@ -671,7 +735,7 @@ impl PlingDrawApp {
         // The line being typed is not one of the objects yet.
         self.complete_entry();
         self.update_boxes();
-        let document = save::document(self.objects(), &self.fonts, &self.view, self.tool);
+        let document = save::document(self.objects(), &self.fonts, &self.newest_view(), self.tool);
         match save::write_file(path, &document.to_bytes()) {
             Ok(()) => {
                 self.saved = self.objects().to_vec();
@@ -684,6 +748,17 @@ impl PlingDrawApp {
                 false
             }
         }
+    }
+
+    /// The view whose zoom and grid are saved. As in `!Draw`, it is that of the window opened last,
+    /// even if another one is used to save (`0x1449c`).
+    fn newest_view(&self) -> View {
+        let windows = std::iter::once(&self.window).chain(&self.others);
+        let open = windows.filter(|window| window.id != 0 || !self.first_closed);
+        let newest = open.max_by_key(|window| window.id);
+        let mut view = newest.map_or(self.window.view, |window| window.view);
+        view.share_paper(self.window.view.paper());
+        view
     }
 
     /// Saves to the same file as before, or asks where if there is none.
@@ -703,6 +778,7 @@ impl PlingDrawApp {
         if self.save_as.is_some() {
             return;
         }
+        self.asked_in = self.window.id;
         self.save_as = Some(self.ask_for_file(&self.ask_where_to_save, self.start_path(), ctx));
     }
 
@@ -724,6 +800,7 @@ impl PlingDrawApp {
                 Loading::Open => &self.ask_what_to_open,
                 Loading::Insert => &self.ask_what_to_insert,
             };
+            self.asked_in = self.window.id;
             self.open = Some((loading, self.ask_for_file(ask, self.start_path(), ctx)));
         }
     }
@@ -839,6 +916,7 @@ impl PlingDrawApp {
         // One window at a time.
         if self.open.is_none() && self.save_as.is_none() && self.export.is_none() {
             let answer = self.ask_for_file(&self.ask_where_to_save, start, ctx);
+            self.asked_in = self.window.id;
             self.export = Some((what, answer));
         }
     }
@@ -879,7 +957,7 @@ impl PlingDrawApp {
         }
         self.complete_entry();
         self.update_boxes();
-        let paper = self.view.paper();
+        let paper = self.window.view.paper();
         let page = paper.outer_limits();
         let pdf = match page_pdf(self.objects(), &self.fonts, page) {
             Ok(pdf) => pdf,
@@ -950,7 +1028,8 @@ impl PlingDrawApp {
             Leaving::Open(path) => self.load_file(&path),
             Leaving::Quit => {
                 self.quitting = true;
-                ctx.send_viewport_cmd(ViewportCommand::Close);
+                // Which closes the others too.
+                ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
             }
         }
     }
@@ -996,24 +1075,104 @@ impl PlingDrawApp {
         }
     }
 
-    /// Draws one frame and handles its input.
+    /// Opens another window on the same drawing (`0xb4b8`). It starts like the window of a new
+    /// drawing, as in `!Draw`, apart from the paper.
+    fn new_view(&mut self) {
+        let mut view = View::new(&self.new_drawing, &self.printer);
+        view.share_paper(self.window.view.paper());
+        self.others.push(Window {
+            toolbox_shown: self.window.toolbox_shown,
+            style_panel_shown: self.window.style_panel_shown,
+            ..Window::new(self.next_window, view)
+        });
+        self.next_window += 1;
+    }
+
+    /// How many windows are open on the drawing.
+    pub fn view_count(&self) -> usize {
+        self.others.len() + usize::from(!self.first_closed)
+    }
+
+    /// Closes this window. The drawing stays if it has others, and otherwise the program ends.
+    fn close_window(&mut self, ctx: &egui::Context) {
+        if self.view_count() > 1 {
+            if self.drag.is_some() {
+                self.cancel();
+            }
+            self.window.closed = true;
+        } else {
+            self.ask_to_leave(ctx, Leaving::Quit);
+        }
+    }
+
+    /// Makes one of the other windows the one in use, or puts it back.
+    fn swap_window(&mut self, index: usize) {
+        let paper = *self.window.view.paper();
+        std::mem::swap(&mut self.window, &mut self.others[index]);
+        self.window.view.share_paper(&paper);
+    }
+
+    /// Gives what the closed window was waiting for to one that is still open.
+    fn forget_window(&mut self, id: u32) {
+        let other = self.others.first().filter(|_| self.first_closed);
+        let heir = other.map_or(0, |window| window.id);
+        if self.asked_in == id {
+            self.asked_in = heir;
+        }
+        self.prompt_in.take_if(|window| *window == id);
+    }
+
+    /// Draws one frame of every window and handles its input.
     pub fn show(&mut self, ctx: &egui::Context) {
-        self.finish_save_as(ctx);
-        self.finish_export();
         self.finish_print();
         // `egui` would use the keys for zoom to change the size of the menus.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
+        if !self.first_closed {
+            self.show_window(ctx);
+            if std::mem::take(&mut self.window.closed) {
+                self.first_closed = true;
+                self.forget_window(0);
+                ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+            }
+        }
+        let mut index = 0;
+        // A window can open another one.
+        while index < self.others.len() {
+            self.swap_window(index);
+            let id = self.window.id;
+            let window = ViewportBuilder::default()
+                .with_app_id(APP_NAME)
+                .with_title(APP_NAME)
+                .with_inner_size(NEW_VIEW_SIZE);
+            ctx.show_viewport_immediate(viewport_id(id), window, |ctx, _| self.show_window(ctx));
+            self.swap_window(index);
+            if self.others[index].closed {
+                self.others.remove(index);
+                self.forget_window(id);
+                // The titles of the others say how many there are.
+                ctx.request_repaint();
+            } else {
+                index += 1;
+            }
+        }
+    }
+
+    fn show_window(&mut self, ctx: &egui::Context) {
+        if self.asked_in == self.window.id {
+            self.finish_save_as(ctx);
+            self.finish_export();
+        }
         if ctx.input(|input| input.viewport().close_requested()) && !self.quitting {
-            if self.is_modified() {
+            if self.is_modified() || self.view_count() > 1 {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             }
-            self.ask_to_leave(ctx, Leaving::Quit);
+            self.close_window(ctx);
         }
         self.update_title(ctx);
         // A prompt gets all the keys.
         let tab = !self.has_prompt() && self.keys(ctx);
 
-        egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
+        egui::TopBottomPanel::top(panel_id(ctx, "top_bar")).show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
                 ui.menu_button("File", |ui| self.file_menu(ui));
                 ui.menu_button("Edit", |ui| self.edit_menu(ui));
@@ -1024,11 +1183,11 @@ impl PlingDrawApp {
             });
         });
 
-        egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
+        egui::TopBottomPanel::bottom(panel_id(ctx, "status_bar")).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 use egui::{Align, Layout};
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(zoom_title(self.view.zoom().factor()));
+                    ui.label(zoom_title(self.window.view.zoom().factor()));
                     ui.separator();
                     ui.label(self.hint());
                     ui.separator();
@@ -1040,26 +1199,34 @@ impl PlingDrawApp {
             });
         });
 
-        if self.toolbox_shown {
+        if self.window.toolbox_shown {
             self.toolbox(ctx);
         }
-        if self.style_panel_shown {
+        if self.window.style_panel_shown {
             self.style_panel(ctx);
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| self.canvas(ui));
-        self.unsaved_prompt(ctx);
-        self.coordinate_prompt(ctx);
-        self.text_prompt(ctx);
-        self.finish_open(ctx);
+        if self.prompt_is_here() {
+            self.unsaved_prompt(ctx);
+            self.coordinate_prompt(ctx);
+            self.text_prompt(ctx);
+        } else {
+            self.wait_for_prompt(ctx);
+        }
+        if self.asked_in == self.window.id {
+            self.finish_open(ctx);
+            // So that no other window shows what this one asks.
+            self.prompt_is_here();
+        }
 
         ctx.memory_mut(|memory| {
             // `egui` also takes Tab as a move to the first button.
             if tab && let Some(id) = memory.focused() {
                 memory.surrender_focus(id);
             }
-            self.keys_in_menu = memory.focused().is_some();
+            self.window.keys_in_menu = memory.focused().is_some();
         });
     }
 
@@ -1068,16 +1235,21 @@ impl PlingDrawApp {
         let name = self.loaded_path.as_deref().and_then(Path::file_name);
         let name = name.map_or("Untitled".into(), |name| name.to_string_lossy());
         let star = if self.is_modified() { "*" } else { "" };
-        let title = format!("{star}{name} - plingdraw");
-        if title != self.title {
+        // `!Draw` also has the number of windows in the title (`0xaf68`).
+        let views = match self.view_count() {
+            1 => String::new(),
+            count => format!(" ({count} views)"),
+        };
+        let title = format!("{star}{name}{views} - {APP_NAME}");
+        if title != self.window.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
-            self.title = title;
+            self.window.title = title;
         }
     }
 
     fn toolbox(&mut self, ctx: &egui::Context) {
         let can_move = self.draw.can_end_subpath();
-        let panel = egui::SidePanel::left("toolbox")
+        let panel = egui::SidePanel::left(panel_id(ctx, "toolbox"))
             .resizable(false)
             .exact_width(toolbox::WIDTH)
             .frame(egui::Frame::side_top_panel(&ctx.style()).inner_margin(toolbox::MARGIN))
@@ -1098,7 +1270,7 @@ impl PlingDrawApp {
     /// tool was Tab.
     fn keys(&mut self, ctx: &egui::Context) -> bool {
         // `egui` has already handled an Escape that leaves a box.
-        let in_box = self.keys_in_menu || ctx.wants_keyboard_input();
+        let in_box = self.window.keys_in_menu || ctx.wants_keyboard_input();
         let mut tab = false;
         let events = ctx.input_mut(|input| std::mem::take(&mut input.events));
         let mut unused = Vec::with_capacity(events.len());
@@ -1128,7 +1300,7 @@ impl PlingDrawApp {
             return true;
         }
         if !in_box && !self.text.is_empty() && self.type_text(event) {
-            self.canvas = None;
+            self.redraw();
             return true;
         }
         if !in_box
@@ -1195,6 +1367,8 @@ impl PlingDrawApp {
                     self.status_message = format!("Cannot open a window: {error}");
                 }
             }
+            Command::NewView => self.new_view(),
+            Command::CloseWindow => self.close_window(ctx),
             Command::Open => self.open(ctx),
             Command::Insert => self.insert(ctx),
             Command::Save => self.save(ctx),
@@ -1211,15 +1385,15 @@ impl PlingDrawApp {
                 closed: self.auto_close,
             })),
             Command::View(command) => self.apply(command),
-            Command::Toolbox => self.toolbox_shown = !self.toolbox_shown,
+            Command::Toolbox => self.window.toolbox_shown = !self.window.toolbox_shown,
             Command::SelectAll => self.select_all(),
             Command::ClearSelection => self.change_selection(Selection::default()),
             Command::Duplicate if self.select.selection().is_empty() => {
                 self.apply(ViewCommand::ZoomReset);
             }
             Command::Duplicate => {
-                let grid = self.view.resolved_grid();
-                let by = grid.nudge(self.view.grid().locked);
+                let grid = self.window.view.resolved_grid();
+                let by = grid.nudge(self.window.view.grid().locked);
                 self.arrange(|doc, selection, _| arrange::duplicate(doc, selection, by));
             }
             Command::Cut => {
@@ -1247,7 +1421,7 @@ impl PlingDrawApp {
             Command::Ungroup => self.arrange(|doc, selection, _| arrange::ungroup(doc, selection)),
             Command::SnapToGrid => {
                 if self.can_snap() {
-                    let grid = self.view.resolved_grid();
+                    let grid = self.window.view.resolved_grid();
                     self.arrange(|doc, selection, _| {
                         arrange::snap_to_grid(doc, selection, &grid);
                     });
@@ -1283,8 +1457,8 @@ impl PlingDrawApp {
         if !steps.is_empty() {
             self.history.push(Step::All(steps));
             // The next press is not the second half of a double-click on what was there.
-            self.last_press = None;
-            self.canvas = None;
+            self.window.last_press = None;
+            self.redraw();
         }
     }
 
@@ -1309,7 +1483,7 @@ impl PlingDrawApp {
 
     /// Snap to grid needs the grid to be shown or locked (`0x18fa4`).
     fn can_snap(&self) -> bool {
-        let grid = self.view.grid();
+        let grid = self.window.view.grid();
         grid.shown || grid.locked
     }
 
@@ -1379,10 +1553,10 @@ impl PlingDrawApp {
         self.cancel();
         self.finish_points(true);
         let window = egui::Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
-        let pointer = pointer_in(&self.view, window, self.pointer.to_pos2()).snapped;
+        let pointer = pointer_in(&self.window.view, window, self.window.pointer.to_pos2()).snapped;
         self.document.get_or_insert_with(empty_document);
-        let grid = self.view.resolved_grid();
-        let by = grid.nudge(self.view.grid().locked);
+        let grid = self.window.view.resolved_grid();
+        let by = grid.nudge(self.window.view.grid().locked);
         self.arrange(|doc, selection, _| {
             let selected = selection.objects().iter().filter_map(|&i| doc.get(i));
             let beside = union(selected.filter_map(selectable_bbox));
@@ -1439,14 +1613,14 @@ impl PlingDrawApp {
             && points.is_dragging()
         {
             points.cancel_drag(&mut document.objects);
-            self.canvas = None;
+            self.redraw();
         }
         self.select.cancel();
         self.drag = None;
         self.draw.cancel();
         if !self.text.is_empty() {
             self.text.cancel();
-            self.canvas = None;
+            self.redraw();
         }
     }
 
@@ -1472,7 +1646,7 @@ impl PlingDrawApp {
         if self.draw.is_empty() {
             self.cancel();
         }
-        self.last_press = None;
+        self.window.last_press = None;
         steps.push(Step::Tool(std::mem::replace(&mut self.tool, tool)));
         if !self.select.selection().is_empty() {
             steps.push(Step::Select(std::mem::take(self.select.selection_mut())));
@@ -1507,7 +1681,7 @@ impl PlingDrawApp {
     fn add_object(&mut self, object: DrawObject) -> Step {
         let document = self.document.get_or_insert_with(empty_document);
         document.objects.push(object);
-        self.canvas = None;
+        self.redraw();
         Step::Add(None)
     }
 
@@ -1586,23 +1760,23 @@ impl PlingDrawApp {
 
     fn view_menu(&mut self, ui: &mut Ui) {
         let mut chosen = None;
-        let factor = self.view.zoom().factor();
+        let factor = self.window.view.zoom().factor();
         ui.menu_button(zoom_title(factor), |ui| chosen = zoom_menu(ui, factor));
         let by_key = Command::View(ViewCommand::ToggleZoomLockByKey);
-        let locked = self.view.zoom().locked;
+        let locked = self.window.view.zoom().locked;
         if ticked_item(ui, locked, "Zoom lock", by_key) {
             chosen = Some(ViewCommand::ToggleZoomLock);
         }
         ui.separator();
-        let grid = self.view.grid();
+        let grid = self.window.view.grid();
         ui.menu_button("Grid", |ui| chosen = chosen.or(grid_menu(ui, grid)));
-        let view = &self.view;
+        let view = &self.window.view;
         ui.menu_button("Paper", |ui| chosen = chosen.or(paper_menu(ui, view)));
         ui.separator();
-        if ticked_item(ui, self.toolbox_shown, "Toolbox", Command::Toolbox) {
-            self.toolbox_shown = !self.toolbox_shown;
+        if ticked_item(ui, self.window.toolbox_shown, "Toolbox", Command::Toolbox) {
+            self.window.toolbox_shown = !self.window.toolbox_shown;
         }
-        let shown = &mut self.style_panel_shown;
+        let shown = &mut self.window.style_panel_shown;
         if ui.selectable_label(*shown, "Style panel").clicked() {
             *shown = !*shown;
             ui.close_menu();
@@ -1610,6 +1784,12 @@ impl PlingDrawApp {
         if let Some(command) = chosen {
             self.apply(command);
         }
+        ui.separator();
+        let mut chosen = None;
+        item(ui, true, "New view", Command::NewView, &mut chosen);
+        let close = Command::CloseWindow;
+        item(ui, self.view_count() > 1, "Close view", close, &mut chosen);
+        self.run_chosen(ui, chosen);
     }
 
     /// `!Draw`'s Enter menu, and Select.
@@ -1817,7 +1997,7 @@ impl PlingDrawApp {
             (Tool::Select, count) => format!("{count} objects selected"),
             _ => "New objects".to_owned(),
         };
-        let panel = egui::SidePanel::right("style_panel")
+        let panel = egui::SidePanel::right(panel_id(ctx, "style_panel"))
             .resizable(false)
             .exact_width(STYLE_PANEL_WIDTH)
             .show(ctx, |ui| {
@@ -1871,7 +2051,7 @@ impl PlingDrawApp {
             self.style.change(change);
         }
         self.text.set_style(self.style.text);
-        self.canvas = None;
+        self.redraw();
     }
 
     /// Like `!Draw`, nothing can be undone or redone during a drag, while there is a caret, or
@@ -1901,7 +2081,7 @@ impl PlingDrawApp {
     fn undo_typing_or_step(&mut self) {
         if let (Some(points), Some(document)) = (&mut self.points, &mut self.document) {
             points.undo(&mut document.objects);
-            self.canvas = None;
+            self.redraw();
             return;
         }
         if !self.draw.is_empty() {
@@ -1916,7 +2096,7 @@ impl PlingDrawApp {
             self.cancel();
         } else {
             self.text.delete_char();
-            self.canvas = None;
+            self.redraw();
         }
     }
 
@@ -1924,7 +2104,7 @@ impl PlingDrawApp {
     fn redo_point_or_step(&mut self) {
         if let (Some(points), Some(document)) = (&mut self.points, &mut self.document) {
             points.redo(&mut document.objects);
-            self.canvas = None;
+            self.redraw();
             return;
         }
         self.redo();
@@ -1948,18 +2128,19 @@ impl PlingDrawApp {
         // Nothing was being entered, so nothing is completed.
         let _ = self.draw.set_tool(self.tool);
         // The next press is not the second half of a double-click on what was there before.
-        self.last_press = None;
-        self.canvas = None;
+        self.window.last_press = None;
+        self.redraw();
     }
 
     fn apply(&mut self, command: ViewCommand) {
-        self.view
+        self.window
+            .view
             .apply(command, &mut self.new_drawing, &self.printer);
     }
 
     fn canvas(&mut self, ui: &mut Ui) {
         let rect = self.scroll_area(ui);
-        self.canvas_rect = rect;
+        self.window.canvas_rect = rect;
         let size = rect.size();
         let response = ui.interact(rect, ui.id().with("canvas"), Sense::click_and_drag());
         self.mouse(ui, rect, &response);
@@ -1969,14 +2150,14 @@ impl PlingDrawApp {
             && let Some(at) = ui.input(|input| input.pointer.latest_pos())
         {
             ui.ctx()
-                .set_cursor_icon(self.cursor(pointer_in(&self.view, rect, at).at));
+                .set_cursor_icon(self.cursor(pointer_in(&self.window.view, rect, at).at));
         }
 
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 0.0, OUTSIDE_SHEET);
         // A `!Draw` window cannot show anything beyond the sheet.
-        let (width, _) = self.view.sheet_size();
-        let window = self.view.window();
+        let (width, _) = self.window.view.sheet_size();
+        let window = self.window.view.window();
         let sheet_end = Vec2::new((width - window.scroll_x) as f32, window.scroll_y as f32)
             / OS_UNITS_PER_POINT;
         let sheet = egui::Rect::from_min_size(rect.min, sheet_end.min(size));
@@ -2014,15 +2195,15 @@ impl PlingDrawApp {
         });
         if let Some((at, middle)) = pressed {
             let inside = |root: &MenuRoot| root.menu_state.read().area_contains(at);
-            if !self.context_menu.as_ref().is_some_and(inside) {
-                *self.context_menu = None;
+            if !self.window.context_menu.as_ref().is_some_and(inside) {
+                *self.window.context_menu = None;
                 if middle && response.contains_pointer() && self.drag.is_none() {
-                    self.select_for_menu(pointer_in(&self.view, rect, at).at);
-                    *self.context_menu = Some(MenuRoot::new(at, response.id));
+                    self.select_for_menu(pointer_in(&self.window.view, rect, at).at);
+                    *self.window.context_menu = Some(MenuRoot::new(at, response.id));
                 }
             }
         }
-        let mut menu = std::mem::take(&mut self.context_menu);
+        let mut menu = std::mem::take(&mut self.window.context_menu);
         menu.show(response, |ui| {
             if self.points.is_some() {
                 self.point_items(ui);
@@ -2036,14 +2217,14 @@ impl PlingDrawApp {
             self.arrange_items(ui, &mut chosen);
             self.run_chosen(ui, chosen);
         });
-        self.context_menu = menu;
+        self.window.context_menu = menu;
     }
 
     /// Selects the object here, or picks the point, so that the menu is about it, unless
     /// something is selected.
     fn select_for_menu(&mut self, at: Coord) {
         if let (Some(points), Some(document)) = (&mut self.points, &self.document) {
-            let scale = HitScale::new(self.view.zoom().factor().value());
+            let scale = HitScale::new(self.window.view.zoom().factor().value());
             points.pick_for_menu(&document.objects, at, scale);
             return;
         }
@@ -2051,7 +2232,7 @@ impl PlingDrawApp {
             return;
         }
         let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
-        let scale = HitScale::new(self.view.zoom().factor().value());
+        let scale = HitScale::new(self.window.view.zoom().factor().value());
         let step = self.select.press(objects, at, scale);
         // Nothing may have been there.
         if let Some(step) = step.filter(|_| !self.select.selection().is_empty()) {
@@ -2062,7 +2243,7 @@ impl PlingDrawApp {
     /// The shape of the pointer, which says what the mouse does here.
     fn cursor(&self, at: Coord) -> CursorIcon {
         if let Some(points) = &self.points {
-            let scale = HitScale::new(self.view.zoom().factor().value());
+            let scale = HitScale::new(self.window.view.zoom().factor().value());
             return match self.drag {
                 Some(Drag::Box(..)) => CursorIcon::Crosshair,
                 Some(_) => CursorIcon::Grabbing,
@@ -2074,7 +2255,7 @@ impl PlingDrawApp {
             (_, Some(Drag::Box(..))) | (Tool::Path(_) | Tool::Shape(_), _) => CursorIcon::Crosshair,
             (Tool::Text, _) => CursorIcon::Text,
             (Tool::Select, drag) => {
-                let scale = HitScale::new(self.view.zoom().factor().value());
+                let scale = HitScale::new(self.window.view.zoom().factor().value());
                 match self.select.part_at(self.objects(), at, scale) {
                     Some(Part::Body) => CursorIcon::Move,
                     Some(Part::Stretch) => CursorIcon::ResizeNwSe,
@@ -2123,8 +2304,8 @@ impl PlingDrawApp {
             handle_min_length: 2.0 * SCROLL_BAR_WIDTH,
             ..ScrollStyle::solid()
         };
-        let (width, height) = self.view.sheet_size();
-        let window = self.view.window();
+        let (width, height) = self.window.view.sheet_size();
+        let window = self.window.view.window();
         let points = |x: i32, y: i32| vec2(x as f32, y as f32) / OS_UNITS_PER_POINT;
         // `!Draw`'s window always has both bars.
         let area = ScrollArea::both()
@@ -2136,15 +2317,19 @@ impl PlingDrawApp {
 
         let size = area.inner_rect.size() * OS_UNITS_PER_POINT;
         let offset = (area.state.offset * OS_UNITS_PER_POINT).round();
-        self.view.resize(size.x as i32, size.y as i32);
-        self.view
+        self.window.view.resize(size.x as i32, size.y as i32);
+        self.window
+            .view
             .scroll_to(offset.x as i32, height - offset.y as i32);
         area.inner_rect
     }
 
     /// Where a point in the drawing is, if the top left of the window is at `origin`.
     fn on_screen(&self, origin: Pos2, x: f64, y: f64) -> Pos2 {
-        let pixels = self.view.transform(1.0 / f64::from(OS_UNITS_PER_POINT));
+        let pixels = self
+            .window
+            .view
+            .transform(1.0 / f64::from(OS_UNITS_PER_POINT));
         let point = pixels.map_point((x, y).into());
         origin + vec2(point.x as f32, point.y as f32)
     }
@@ -2261,7 +2446,10 @@ impl PlingDrawApp {
 
     /// Straight lines on the screen for each segment of a path.
     fn screen_lines(&self, origin: Pos2, mut path: BezPath) -> Vec<Vec<Pos2>> {
-        let pixels = self.view.transform(1.0 / f64::from(OS_UNITS_PER_POINT));
+        let pixels = self
+            .window
+            .view
+            .transform(1.0 / f64::from(OS_UNITS_PER_POINT));
         let to_screen = Affine::translate((origin.x.into(), origin.y.into())) * pixels.affine;
         path.apply_affine(to_screen);
         let mut lines = Vec::new();
@@ -2279,13 +2467,13 @@ impl PlingDrawApp {
 
     fn mouse(&mut self, ui: &Ui, rect: egui::Rect, response: &egui::Response) {
         let (modifiers, origin) = ui.input(|input| (input.modifiers, input.pointer.press_origin()));
-        let view = self.view;
+        let view = self.window.view;
         let pointer = |position: Pos2| pointer_in(&view, rect, position);
         let scale = HitScale::new(view.zoom().factor().value());
         let select = PointerButton::Primary;
         let adjust = PointerButton::Secondary;
         if let Some(at) = response.hover_pos() {
-            self.pointer = at - rect.min;
+            self.window.pointer = at - rect.min;
             self.draw.pointer_moved(pointer(at).snapped);
         }
         if self.drag.is_none() && response.contains_pointer() {
@@ -2295,7 +2483,7 @@ impl PlingDrawApp {
         if response.drag_started()
             && let Some(origin) = origin
         {
-            self.last_press = None;
+            self.window.last_press = None;
             let start = pointer(origin);
             // Setting the limits finishes editing (`0x921c`).
             if modifiers.ctrl {
@@ -2343,7 +2531,7 @@ impl PlingDrawApp {
             self.scroll_at_edge(ui, (to - rect.min) * OS_UNITS_PER_POINT);
         }
         // The window may have scrolled.
-        let view = self.view;
+        let view = self.window.view;
         let pointer = |position: Pos2| pointer_in(&view, rect, position);
         if matches!(self.drag, Some(Drag::Select))
             && let Some(to) = drag_position
@@ -2412,13 +2600,13 @@ impl PlingDrawApp {
             let input = &options.input_options;
             (input.max_double_click_delay, input.max_click_dist)
         });
-        let double = self.last_press.take().is_some_and(|last| {
+        let double = self.window.last_press.take().is_some_and(|last| {
             last.button == press.button
                 && press.time - last.time <= delay
                 && last.at.distance(press.at) <= distance
         });
         if !double {
-            self.last_press = Some(press);
+            self.window.last_press = Some(press);
         }
 
         let pointer = to_drawing(press.at);
@@ -2535,7 +2723,7 @@ impl PlingDrawApp {
         if let Some(document) = &self.document {
             let selection = self.select.selection_mut();
             self.points = PointTool::open_selected(&document.objects, selection);
-            self.last_press = None;
+            self.window.last_press = None;
         }
     }
 
@@ -2572,7 +2760,7 @@ impl PlingDrawApp {
         {
             points.end_drag(&document.objects);
             self.drag = None;
-            self.canvas = None;
+            self.redraw();
         }
     }
 
@@ -2585,7 +2773,7 @@ impl PlingDrawApp {
             if let Some(step) = points.finish(&mut document.objects, selection, reselect) {
                 self.history.push(step);
             }
-            self.canvas = None;
+            self.redraw();
         }
     }
 
@@ -2635,7 +2823,10 @@ impl PlingDrawApp {
     }
 
     fn choose_point_entry(&mut self, entry: MenuEntry) {
-        let (grid, locked) = (self.view.resolved_grid(), self.view.grid().locked);
+        let (grid, locked) = (
+            self.window.view.resolved_grid(),
+            self.window.view.grid().locked,
+        );
         let grid_in_use = self.can_snap();
         let (Some(points), Some(document)) = (&mut self.points, &mut self.document) else {
             return;
@@ -2649,8 +2840,9 @@ impl PlingDrawApp {
             self.coordinate = at.map(|at| CoordinateEntry::new(at, GridUnit::Inch));
             return;
         }
-        self.canvas = None;
-        if !points.choose(objects, entry, &grid, locked) {
+        let goes_on = points.choose(objects, entry, &grid, locked);
+        self.redraw();
+        if !goes_on {
             self.finish_points(false);
         }
     }
@@ -2658,6 +2850,30 @@ impl PlingDrawApp {
     /// Whether a window is open that the user has to answer first.
     fn has_prompt(&self) -> bool {
         self.unsaved_prompt.is_some() || self.coordinate.is_some() || self.edited_text.is_some()
+    }
+
+    /// Whether a prompt would be in this window, which is the one where it was opened.
+    fn prompt_is_here(&mut self) -> bool {
+        if !self.has_prompt() {
+            self.prompt_in = None;
+            return true;
+        }
+        *self.prompt_in.get_or_insert(self.window.id) == self.window.id
+    }
+
+    /// Keeps the user from changing the drawing here while another window has a prompt about it.
+    fn wait_for_prompt(&self, ctx: &egui::Context) {
+        let Some(window) = self.prompt_in else {
+            return;
+        };
+        let id = egui::Id::new(("waiting", ctx.viewport_id()));
+        let waiting = Modal::new(id).show(ctx, |ui| {
+            ui.label("Another window of this drawing has a question");
+            ui.button("Show it").clicked()
+        });
+        if waiting.inner {
+            ctx.send_viewport_cmd_to(viewport_id(window), ViewportCommand::Focus);
+        }
     }
 
     /// `!Draw`'s `NumPoint` window, for the position of the point that was picked.
@@ -2703,7 +2919,7 @@ impl PlingDrawApp {
                     self.coordinate = None;
                     if let (Some(points), Some(document)) = (&mut self.points, &mut self.document) {
                         points.move_to(&mut document.objects, to);
-                        self.canvas = None;
+                        self.redraw();
                     }
                 }
                 Err(error) => entry.error = error,
@@ -2764,7 +2980,7 @@ impl PlingDrawApp {
         match self.select.release(objects, &self.fonts) {
             Ok(Some(step)) => {
                 if matches!(step, Step::Move(..) | Step::Change(_)) {
-                    self.canvas = None;
+                    self.redraw();
                 }
                 self.history.push(step);
             }
@@ -2795,7 +3011,7 @@ impl PlingDrawApp {
     /// `!Draw` it scrolls at once: see `docs/fixes.md`.
     fn scroll_at_edge(&mut self, ui: &Ui, offset: Vec2) {
         let now = ui.input(|input| input.time);
-        let mut moved = self.view;
+        let mut moved = self.window.view;
         if !moved.scroll_at_edge(offset.x as i32, offset.y as i32) {
             self.can_edge_scroll = true;
             return;
@@ -2804,7 +3020,7 @@ impl PlingDrawApp {
             return;
         }
         if now >= self.next_edge_scroll {
-            self.view = moved;
+            self.window.view = moved;
             self.next_edge_scroll = (self.next_edge_scroll + EDGE_SCROLL_INTERVAL).max(now);
         }
         // Scrolling goes on while the pointer is still, which causes no events.
@@ -2820,18 +3036,24 @@ impl PlingDrawApp {
         let key = RenderKey {
             size: [pixels.x as u32, pixels.y as u32],
             pixels_per_point,
-            view: self.view,
+            view: self.window.view,
+            drawn: self.drawn,
         };
-        if self.canvas.as_ref().is_none_or(|(drawn, _)| *drawn != key) {
+        if self
+            .window
+            .canvas
+            .as_ref()
+            .is_none_or(|(drawn, _)| *drawn != key)
+        {
             let pixmap = self.render(key)?;
             let image = ColorImage::from_rgba_premultiplied(
                 [pixmap.width() as usize, pixmap.height() as usize],
                 pixmap.data(),
             );
             let texture = ctx.load_texture("draw_canvas", image, TextureOptions::LINEAR);
-            self.canvas = Some((key, texture));
+            self.window.canvas = Some((key, texture));
         }
-        self.canvas.as_ref().map(|(_, texture)| texture.id())
+        self.window.canvas.as_ref().map(|(_, texture)| texture.id())
     }
 
     fn render(&self, key: RenderKey) -> Option<Pixmap> {
@@ -2881,6 +3103,14 @@ impl PlingDrawApp {
 impl eframe::App for PlingDrawApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.show(ctx);
+    }
+}
+
+/// Each window needs panels of its own, or an open menu or a dragged scroll bar would be shared.
+fn panel_id(ctx: &egui::Context, name: &str) -> egui::Id {
+    match ctx.viewport_id() {
+        ViewportId::ROOT => egui::Id::new(name),
+        window => egui::Id::new((name, window)),
     }
 }
 

@@ -393,7 +393,7 @@ here are as in `!Draw`, including every function key.
 | `^Z` | Clear the selection | Undo | `⇧F6` |
 | `^S` | Snap to grid | Save to the same file | `⇧F5` |
 | `^Q` | Zoom out | Quit | `^-` |
-| `^W` | Zoom in | Quit, as each window is a program of its own | `^+` |
+| `^W` | Zoom in | Close this view of the drawing, or quit if there is no other | `^+` |
 
 New keys: `^N` for New, `^⇧N` for New window, `^P` for Print, `^⇧S` for Save as, `^Y` and `^⇧Z` for Redo, and `^+`, `^-` and `^0` for the zoom. `^D` is
 Duplicate with a selection and zoom 1:1 without one.
@@ -423,7 +423,7 @@ look for them. The commands do the same as in `!Draw`. The menus are in `src/app
 |---|---|
 | Save, and Insert file in Misc | File |
 | Undo and Redo in Misc; Select all, Clear, Cut, Copy, Paste, Duplicate and Delete in Select | Edit |
-| Zoom, Grid, Toolbox; Paper limits and Zoom lock in Misc | View |
+| Zoom, Grid, Toolbox; Paper limits, Zoom lock and New view in Misc | View |
 | Enter, and Select itself | Tools |
 | Transform | A menu in Object |
 | The rest of Select | Object, with Front and Back named Bring to front and Send to back |

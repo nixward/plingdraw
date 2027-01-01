@@ -179,7 +179,7 @@ program, and "code" that it was only read from its code.
 | `Ctrl+Z` | Clear the selection | Undo | `Shift+F6` |
 | `Ctrl+S` | Snap to grid | Save | `Shift+F5` |
 | `Ctrl+Q` | Zoom out | Quit | `Ctrl+-` |
-| `Ctrl+W` | Zoom in | Quit | `Ctrl++` |
+| `Ctrl+W` | Zoom in | Close this view, or quit if it is the only one | `Ctrl++` |
 
 - **New keys:** `Ctrl+P`, `Ctrl+N`, `Ctrl+Shift+N` for a new window, `Ctrl+O`, `Ctrl+Shift+S`, `Ctrl+Y`, `Ctrl+Shift+Z`, and `Ctrl` with `+`, `-` or `0`.
 - **Undo while working:** `Ctrl+Z` also removes typed letters and the last point of a path, and reverses single changes while
@@ -258,8 +258,6 @@ editing text and the selection of single columns have only been tested without a
 
 ## Known gaps
 
-- A drawing can only be shown in one window. New view in `!Draw` opens a second one, for example to see the whole drawing
-  while working on a part of it.
 - `!Draw` 1.46, in the ROM of RISC OS 5.30, is a different build from 1.47. It is not known whether it behaves differently.
 - Printing was only tried by printing to a file, and not with a printer.
 
