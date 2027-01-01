@@ -195,7 +195,7 @@ fn transformed_text() -> DrawObject {
     DrawObject::Raw {
         object_type: TRANSFORMED_TEXT,
         bbox: None,
-        payload,
+        payload: payload.into(),
     }
 }
 
@@ -230,7 +230,7 @@ fn stage3_edit_needs_a_single_text_object() {
     let sprite = DrawObject::Raw {
         object_type: 5,
         bbox: None,
-        payload: vec![0; 60],
+        payload: vec![0; 60].into(),
     };
     let mut doc = vec![text.clone(), sprite, text];
     let before = doc.clone();

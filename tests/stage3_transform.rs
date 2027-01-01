@@ -362,7 +362,7 @@ fn stage3_objects_with_missing_data_are_left_alone() {
         let original = DrawObject::Raw {
             object_type,
             bbox: Some(bbox(0, 0, 1000, 1000)),
-            payload: Vec::new(),
+            payload: Vec::new().into(),
         };
         let mut doc = vec![original.clone()];
         let selection = first_only();
@@ -407,7 +407,7 @@ fn tagged(contents: &DrawObject) -> DrawObject {
     DrawObject::Raw {
         object_type: 7,
         bbox: Some(bbox),
-        payload,
+        payload: payload.into(),
     }
 }
 

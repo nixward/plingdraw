@@ -109,7 +109,7 @@ fn tagged(contents: DrawObject) -> DrawObject {
     DrawObject::Raw {
         object_type: 7,
         bbox: Some(bbox),
-        payload,
+        payload: payload.into(),
     }
 }
 

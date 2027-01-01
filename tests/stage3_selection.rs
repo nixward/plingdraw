@@ -37,7 +37,7 @@ fn raw(object_type: u32, b: DrawBBox) -> DrawObject {
     DrawObject::Raw {
         object_type,
         bbox: Some(b),
-        payload: Vec::new(),
+        payload: Vec::new().into(),
     }
 }
 
@@ -227,7 +227,7 @@ fn stage3_tagged_objects_are_picked_by_their_contents() {
     let doc = [DrawObject::Raw {
         object_type: 7,
         bbox: Some(bbox(0, 0, 90_000, 90_000)),
-        payload,
+        payload: payload.into(),
     }];
     let mut selection = Selection::default();
     selection.click(&doc, (50_000, 50_000), SCALE);

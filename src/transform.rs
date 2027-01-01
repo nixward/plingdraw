@@ -9,7 +9,7 @@
 
 use crate::drawdefs::{MAX_COORDINATE, UNITS_PER_INCH};
 use crate::drawfile::{
-    DrawBBox, DrawObject, PathObject, TextObject, decode_latin1, edit_tagged_contents,
+    DrawBBox, DrawObject, PathObject, Payload, TextObject, decode_latin1, edit_tagged_contents,
     encode_latin1, pad_to_4, read_i32, tagged_contents, write_object,
 };
 use crate::object_type::{
@@ -607,7 +607,7 @@ fn make_transformable(object: &mut DrawObject) {
                 *object = DrawObject::Raw {
                     object_type: TRANSFORMED_SPRITE,
                     bbox: Some(*bbox),
-                    payload: new,
+                    payload: new.into(),
                 };
             }
         }
@@ -637,7 +637,7 @@ fn transformed_text(text: &TextObject) -> DrawObject {
     DrawObject::Raw {
         object_type: TRANSFORMED_TEXT,
         bbox: Some(text.bbox),
-        payload,
+        payload: payload.into(),
     }
 }
 
@@ -900,7 +900,7 @@ fn stretch_sprite_box(bbox: DrawBBox, stretch: Stretch, origin: Coord) -> DrawBB
 }
 
 /// Moves a text area and all its columns (`0x27060`).
-fn move_text_area(payload: &mut [u8], stored: &mut Option<DrawBBox>, by: Coord) {
+fn move_text_area(payload: &mut Payload, stored: &mut Option<DrawBBox>, by: Coord) {
     for column in columns(payload) {
         let bbox = shift_box(read_box(payload, column), by);
         write_box(payload, column, bbox);
@@ -912,7 +912,7 @@ fn move_text_area(payload: &mut [u8], stored: &mut Option<DrawBBox>, by: Coord) 
 
 /// Stretches a text area, unless it has several columns (`0x28104`).
 fn stretch_text_area(
-    payload: &mut [u8],
+    payload: &mut Payload,
     stored: &mut Option<DrawBBox>,
     stretch: Stretch,
     origin: Coord,
@@ -1252,8 +1252,12 @@ fn truncate(p: Point) -> Coord {
     (p.x as i32, p.y as i32)
 }
 
-fn set_bbox(payload: &mut [u8], stored: &mut Option<DrawBBox>, bbox: DrawBBox) {
-    if payload.len() >= field::BBOX + 16 {
+/// The box is in the contents too, so this is the only way to change it.
+fn set_bbox(payload: &mut Payload, stored: &mut Option<DrawBBox>, bbox: DrawBBox) {
+    // Writing the same box would copy contents that are shared.
+    if payload.len() >= field::BBOX + 16
+        && (*stored != Some(bbox) || read_box(payload, field::BBOX) != bbox)
+    {
         write_box(payload, field::BBOX, bbox);
         *stored = Some(bbox);
     }

@@ -26,7 +26,7 @@ fn raw(object_type: u32, edges: [i32; 4], rest: &[u8]) -> DrawObject {
     DrawObject::Raw {
         object_type,
         bbox: Some(DrawBBox { x0, y0, x1, y1 }),
-        payload,
+        payload: payload.into(),
     }
 }
 

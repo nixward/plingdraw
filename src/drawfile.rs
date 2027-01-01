@@ -6,6 +6,7 @@
 //! - Origin `(0, 0)` is bottom-left (Y increases upwards).
 
 use crate::object_type::{FONT_TABLE, GROUP, OPTIONS, PATH, TAGGED, TEXT};
+pub use crate::payload::Payload;
 use kurbo::{BezPath, PathEl, Point, QuadBez, Rect};
 use thiserror::Error;
 
@@ -275,7 +276,7 @@ pub enum DrawObject {
     Raw {
         object_type: u32,
         bbox: Option<DrawBBox>,
-        payload: Vec<u8>,
+        payload: Payload,
     },
 }
 
@@ -571,7 +572,7 @@ fn parse_single_object(
             Ok(DrawObject::Raw {
                 object_type,
                 bbox,
-                payload: body.to_vec(),
+                payload: body.to_vec().into(),
             })
         }
     }
@@ -597,7 +598,7 @@ pub(crate) fn tagged_contents(payload: &[u8]) -> Option<DrawObject> {
 }
 
 /// Changes the object in a tagged object, and keeps what follows it. A damaged one is left alone.
-pub(crate) fn edit_tagged_contents(payload: &mut Vec<u8>, edit: impl FnOnce(&mut DrawObject)) {
+pub(crate) fn edit_tagged_contents(payload: &mut Payload, edit: impl FnOnce(&mut DrawObject)) {
     let Some(before) = tagged_contents(payload) else {
         return;
     };

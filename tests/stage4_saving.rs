@@ -109,7 +109,7 @@ fn stage4_only_fonts_that_are_used_are_saved() {
     document.objects.push(DrawObject::Raw {
         object_type: 7,
         bbox: None,
-        payload: vec![0; 44],
+        payload: vec![0; 44].into(),
     });
     assert_eq!(resaved(&document).objects[0], all);
 }

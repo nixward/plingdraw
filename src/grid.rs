@@ -325,7 +325,7 @@ impl DrawingGrid {
         DrawObject::Raw {
             object_type: VIEW_SETTINGS,
             bbox: Some(OptionsObject::default().bbox),
-            payload,
+            payload: payload.into(),
         }
     }
 

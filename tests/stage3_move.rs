@@ -192,7 +192,7 @@ fn stage3_moving_objects_with_missing_data_does_not_panic() {
             x1: 9,
             y1: 9,
         }),
-        payload: Vec::new(),
+        payload: Vec::new().into(),
     };
     let original: Vec<_> = [5, 9, 12, 13, 16].map(empty).into();
     let mut doc = original.clone();

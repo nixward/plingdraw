@@ -350,6 +350,6 @@ fn raw(object_type: u32, bbox: DrawBBox, payload: Vec<u8>) -> DrawObject {
     DrawObject::Raw {
         object_type,
         bbox: Some(bbox),
-        payload,
+        payload: payload.into(),
     }
 }

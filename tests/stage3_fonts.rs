@@ -262,7 +262,7 @@ fn turned(font_id: u8) -> DrawObject {
     DrawObject::Raw {
         object_type: TRANSFORMED_TEXT,
         bbox: Some(AREA),
-        payload,
+        payload: payload.into(),
     }
 }
 

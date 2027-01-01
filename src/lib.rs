@@ -24,6 +24,7 @@ pub mod paper;
 pub mod path_edit;
 pub mod path_entry;
 pub mod path_menu;
+mod payload;
 mod pdf;
 pub mod point_tool;
 pub mod print;

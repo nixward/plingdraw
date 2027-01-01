@@ -236,7 +236,7 @@ fn stage3_text_in_a_tagged_object_keeps_its_font_when_pasted() {
                 x1: 9000,
                 y1: 9000,
             }),
-            payload,
+            payload: payload.into(),
         }
     };
     let table = |id| {

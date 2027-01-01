@@ -233,7 +233,7 @@ fn stage3_text_areas_are_drawn() {
     doc.objects = vec![DrawObject::Raw {
         object_type: TEXT_AREA,
         bbox: Some(doc.bbox),
-        payload,
+        payload: payload.into(),
     }];
     let bounds = kurbo::Rect::new(0.0, 0.0, 200.0 * POINT, 100.0 * POINT);
     let view = ViewTransform::fit_bounds(bounds, 200, 100, 0.0);
