@@ -133,7 +133,7 @@ impl Driver {
                 });
                 (window, desktop.input(window))
             };
-            let output = ctx.run(input, |ctx| (viewport.viewport_ui_cb)(ctx));
+            let output = ctx.run_ui(input, |ui| (viewport.viewport_ui_cb)(ui));
             windows.borrow_mut().output(window, output);
         });
         let ctx = Context::default();
@@ -200,7 +200,7 @@ impl Driver {
             desktop.shown = titles;
             input
         };
-        let output = self.ctx.run(input, |ctx| self.app.show(ctx));
+        let output = self.ctx.run_ui(input, |ui| self.app.show(ui));
         self.desktop.borrow_mut().output(0, output);
     }
 

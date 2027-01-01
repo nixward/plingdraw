@@ -37,7 +37,7 @@ use crate::shape_entry::ShapeTool;
 use crate::shortcuts::{self, Command, label};
 use crate::sprite::DESKTOP_COLOURS;
 use crate::style::{CurrentStyle, ShownStyle, StyleChange, change_selection};
-use crate::style_menu::{MixedColour, StyleChoice, palette, style_menu, style_panel};
+use crate::style_menu::{MixedColour, StyleChoice, menu_config, palette, style_menu, style_panel};
 use crate::text_area::font_names;
 use crate::text_entry::{
     MAX_EDITED_LEN, TextEntry, edit_text, editable_text, is_storable, text_of,
@@ -47,7 +47,6 @@ use crate::toolbox::{self, Choice, Icons, toolbox};
 use crate::transform::{TransformEntry, transform, union};
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
-use egui::menu::{MenuRoot, MenuRootManager};
 use egui::scroll_area::ScrollBarVisibility;
 use egui::style::ScrollStyle;
 use egui::{
@@ -250,8 +249,8 @@ struct Window {
     canvas_rect: egui::Rect,
     /// Where the pointer last was in the window, from the top left.
     pointer: Vec2,
-    /// The menu at the pointer, if it is open.
-    context_menu: MenuRootManager,
+    /// Where the menu at the pointer is, if it is open.
+    context_menu: Option<Pos2>,
     last_press: Option<Press>,
     canvas: Option<(RenderKey, TextureHandle)>,
     dropped: Option<Dropped>,
@@ -270,7 +269,7 @@ impl Window {
             closed: false,
             canvas_rect: egui::Rect::ZERO,
             pointer: Vec2::ZERO,
-            context_menu: MenuRootManager::default(),
+            context_menu: None,
             last_press: None,
             canvas: None,
             dropped: None,
@@ -599,12 +598,13 @@ impl PlingDrawApp {
     }
 
     /// Draws one frame of every window and handles its input.
-    pub fn show(&mut self, ctx: &egui::Context) {
+    pub fn show(&mut self, ui: &mut Ui) {
+        let ctx = &ui.ctx().clone();
         self.finish_print();
         // `egui` would use the keys for zoom to change the size of the menus.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
         if !self.first_closed {
-            self.show_window(ctx);
+            self.show_window(ui);
             if std::mem::take(&mut self.window.closed) {
                 self.first_closed = true;
                 self.forget_window(0);
@@ -620,7 +620,7 @@ impl PlingDrawApp {
                 .with_app_id(APP_NAME)
                 .with_title(APP_NAME)
                 .with_inner_size(NEW_VIEW_SIZE);
-            ctx.show_viewport_immediate(viewport_id(id), window, |ctx, _| self.show_window(ctx));
+            ctx.show_viewport_immediate(viewport_id(id), window, |ui, _| self.show_window(ui));
             self.swap_window(index);
             if self.others[index].closed {
                 self.others.remove(index);
@@ -633,7 +633,8 @@ impl PlingDrawApp {
         }
     }
 
-    fn show_window(&mut self, ctx: &egui::Context) {
+    fn show_window(&mut self, ui: &mut Ui) {
+        let ctx = &ui.ctx().clone();
         if self.files.asked_in == self.window.id {
             self.finish_save_as(ctx);
             self.finish_export();
@@ -648,8 +649,8 @@ impl PlingDrawApp {
         // A prompt gets all the keys.
         let tab = !self.has_prompt() && self.keys(ctx);
 
-        egui::TopBottomPanel::top(panel_id(ctx, "top_bar")).show(ctx, |ui| {
-            egui::menu::bar(ui, |ui| {
+        egui::Panel::top(panel_id(ctx, "top_bar")).show(ui, |ui| {
+            egui::MenuBar::new().config(menu_config()).ui(ui, |ui| {
                 ui.menu_button("File", |ui| self.file_menu(ui));
                 ui.menu_button("Edit", |ui| self.edit_menu(ui));
                 ui.menu_button("View", |ui| self.view_menu(ui));
@@ -659,7 +660,7 @@ impl PlingDrawApp {
             });
         });
 
-        egui::TopBottomPanel::bottom(panel_id(ctx, "status_bar")).show(ctx, |ui| {
+        egui::Panel::bottom(panel_id(ctx, "status_bar")).show(ui, |ui| {
             ui.horizontal(|ui| {
                 use egui::{Align, Layout};
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -676,14 +677,14 @@ impl PlingDrawApp {
         });
 
         if self.window.toolbox_shown {
-            self.toolbox(ctx);
+            self.toolbox(ui);
         }
         if self.window.style_panel_shown {
-            self.style_panel(ctx);
+            self.style_panel(ui);
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show(ctx, |ui| self.canvas(ui));
+            .show(ui, |ui| self.canvas(ui));
         if self.prompt_is_here() {
             self.recovery_prompt(ctx);
             self.unsaved_prompt(ctx);
@@ -1144,8 +1145,8 @@ impl PlingDrawApp {
 }
 
 impl eframe::App for PlingDrawApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.show(ctx);
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
     }
 }
 

@@ -1,6 +1,7 @@
 //! The drawing in its window, with the marks on top of it.
 
 use super::*;
+use egui::scroll_area::{DragScroll, ScrollSource};
 
 impl PlingDrawApp {
     pub(super) fn canvas(&mut self, ui: &mut Ui) {
@@ -120,7 +121,10 @@ impl PlingDrawApp {
         // `!Draw`'s window always has both bars.
         let area = ScrollArea::both()
             .auto_shrink(false)
-            .drag_to_scroll(false)
+            .scroll_source(ScrollSource {
+                drag: DragScroll::Never,
+                ..ScrollSource::default()
+            })
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible)
             .scroll_offset(points(window.scroll_x, height - window.scroll_y))
             .show(ui, |ui| ui.allocate_space(points(width, height)));

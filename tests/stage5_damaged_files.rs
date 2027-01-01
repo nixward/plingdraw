@@ -75,7 +75,7 @@ fn use_app(file: &Path) {
             events,
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| app.show(ctx));
+        let _ = ctx.run_ui(input, |ui| app.show(ui));
     };
     let key = |key| Event::Key {
         key,

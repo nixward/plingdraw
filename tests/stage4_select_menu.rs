@@ -79,7 +79,7 @@ impl Driver {
             events,
             ..Default::default()
         };
-        let output = self.ctx.run(input, |ctx| self.app.show(ctx));
+        let output = self.ctx.run_ui(input, |ui| self.app.show(ui));
         for command in output.platform_output.commands {
             if let OutputCommand::CopyText(text) = command {
                 self.clipboard = text;
@@ -538,7 +538,7 @@ fn stage4_keys_in_a_box_do_not_change_the_drawing() {
     driver.choose("Zoom 1:1");
     // Clicking on a number lets one be typed.
     driver.choose("1");
-    assert!(driver.ctx.wants_keyboard_input());
+    assert!(driver.ctx.egui_wants_keyboard_input());
     driver.key(NONE, Key::Backspace);
     driver.key(NONE, Key::Delete);
     driver.key(CTRL, Key::A);

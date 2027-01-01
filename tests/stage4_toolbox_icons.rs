@@ -109,7 +109,7 @@ fn sent(app: &mut PlingDrawApp, ctx: &egui::Context, scale: f32) -> Vec<[usize; 
     };
     let viewport = input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap();
     viewport.native_pixels_per_point = Some(scale);
-    let output = ctx.run(input, |ctx| app.show(ctx));
+    let output = ctx.run_ui(input, |ui| app.show(ui));
     let manager = ctx.tex_manager();
     let manager = manager.read();
     let set = output.textures_delta.set.iter();

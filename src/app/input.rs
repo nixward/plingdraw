@@ -7,7 +7,7 @@ impl PlingDrawApp {
     /// tool was Tab.
     pub(super) fn keys(&mut self, ctx: &egui::Context) -> bool {
         // `egui` has already handled an Escape that leaves a box.
-        let in_box = self.window.keys_in_menu || ctx.wants_keyboard_input();
+        let in_box = self.window.keys_in_menu || ctx.egui_wants_keyboard_input();
         let mut tab = false;
         let events = ctx.input_mut(|input| std::mem::take(&mut input.events));
         let mut unused = Vec::with_capacity(events.len());

@@ -218,7 +218,7 @@ impl Driver {
             let window = input.viewports.entry(ViewportId::ROOT).or_default();
             window.events.push(ViewportEvent::Close);
         }
-        let output = self.ctx.run(input, |ctx| self.app.show(ctx));
+        let output = self.ctx.run_ui(input, |ui| self.app.show(ui));
         let window = &output.viewport_output[&ViewportId::ROOT];
         self.commands.extend(window.commands.iter().cloned());
         let labels = output

@@ -322,11 +322,14 @@ impl Driver {
             events,
             ..Default::default()
         };
-        let output = self.ctx.run(input, |ctx| self.app.show(ctx));
+        let output = self.ctx.run_ui(input, |ui| self.app.show(ui));
         self.cursor = output.platform_output.cursor_icon;
-        for (_, delta) in output.textures_delta.set {
-            // The other textures are of letters.
-            if let egui::ImageData::Color(image) = delta.image {
+        for (id, delta) in output.textures_delta.set {
+            // The other textures are of letters and the toolbox.
+            let manager = self.ctx.tex_manager();
+            let meta = manager.read().meta(id).cloned();
+            if meta.is_some_and(|meta| meta.name.contains("draw_canvas")) {
+                let egui::ImageData::Color(image) = delta.image;
                 self.picture = Some(image);
             }
         }
@@ -532,6 +535,7 @@ fn stage4_the_wheel_scrolls() {
     let middle = driver.origin + canvas_size(&driver) / 2.0;
     let before = scroll(driver.app.view());
     let wheel = Event::MouseWheel {
+        phase: egui::TouchPhase::Move,
         unit: egui::MouseWheelUnit::Point,
         delta: egui::vec2(-20.0, -30.0),
         modifiers: Modifiers::NONE,
@@ -840,6 +844,7 @@ fn with_objects(objects: impl IntoIterator<Item = DrawObject>) -> Driver {
     std::fs::remove_file(&file).unwrap();
     driver.frame(Modifiers::NONE, vec![]);
     let wheel = Event::MouseWheel {
+        phase: egui::TouchPhase::Move,
         unit: egui::MouseWheelUnit::Point,
         delta: egui::vec2(0.0, -308.0),
         modifiers: Modifiers::NONE,
@@ -1594,7 +1599,7 @@ fn stage4_each_line_of_text_is_a_step() {
 fn stage4_tab_and_view_keys_do_not_disturb_typing() {
     let mut driver = Driver::new();
     driver.press_key(Key::Tab, NONE);
-    assert!(!driver.ctx.wants_keyboard_input());
+    assert!(!driver.ctx.egui_wants_keyboard_input());
     driver.click(driver.origin + egui::vec2(100.0, 100.0), SELECT, NONE);
     type_keys(&mut driver, "a");
     driver.key(Key::Plus);
@@ -1889,7 +1894,7 @@ fn open_in_panel(driver: &mut Driver, name: &str) {
     let found = driver.labels.iter().find(|(text, _)| text == name);
     let (_, rect) = found.unwrap_or_else(|| panic!("no {name:?} in {:?}", driver.labels));
     let panel = egui::containers::panel::PanelState::load(&driver.ctx, "style_panel".into());
-    let at = pos2(panel.unwrap().rect.right() - 50.0, rect.center().y);
+    let at = pos2(panel.unwrap().outer_rect.right() - 50.0, rect.center().y);
     driver.click(at, SELECT, NONE);
     driver.frame(NONE, vec![]);
     driver.frame(NONE, vec![]);

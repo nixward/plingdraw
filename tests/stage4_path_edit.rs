@@ -123,7 +123,7 @@ impl Driver {
             events,
             ..Default::default()
         };
-        let output = self.ctx.run(input, |ctx| self.app.show(ctx));
+        let output = self.ctx.run_ui(input, |ui| self.app.show(ui));
         self.cursor = output.platform_output.cursor_icon;
         for (id, delta) in &output.textures_delta.set {
             let manager = self.ctx.tex_manager();
@@ -131,8 +131,8 @@ impl Driver {
             if manager
                 .meta(*id)
                 .is_some_and(|meta| meta.name.contains("draw_canvas"))
-                && let egui::ImageData::Color(image) = &delta.image
             {
+                let egui::ImageData::Color(image) = &delta.image;
                 self.picture = Some(image.clone());
             }
         }

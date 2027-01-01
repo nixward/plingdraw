@@ -60,7 +60,7 @@ impl Driver {
             events,
             ..Default::default()
         };
-        let output = self.ctx.run(input, |ctx| self.app.show(ctx));
+        let output = self.ctx.run_ui(input, |ui| self.app.show(ui));
         let shapes = output.shapes.iter();
         let labels = shapes.filter_map(|clipped| match &clipped.shape {
             egui::Shape::Text(text) => {
@@ -270,7 +270,7 @@ fn stage4_shapes_take_two_clicks_and_are_kept_when_the_tool_changes() {
 /// The middle of a button of the toolbox, counted from the top.
 fn button(driver: &Driver, index: usize) -> Pos2 {
     let panel = egui::containers::panel::PanelState::load(&driver.ctx, "toolbox".into());
-    let rect = panel.unwrap().rect;
+    let rect = panel.unwrap().outer_rect;
     pos2(
         rect.center().x,
         rect.top() + 4.0 + 28.0 * index as f32 + 13.0,

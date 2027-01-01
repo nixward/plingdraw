@@ -1,15 +1,18 @@
 //! The menus, the toolbox and the style panel.
 
 use super::*;
+use egui::containers::menu::menu_style;
+use egui::{Align, Layout, Popup, PopupCloseBehavior, PopupKind};
 
 impl PlingDrawApp {
-    pub(super) fn toolbox(&mut self, ctx: &egui::Context) {
+    pub(super) fn toolbox(&mut self, ui: &mut Ui) {
+        let ctx = &ui.ctx().clone();
         let can_move = self.draw.can_end_subpath();
-        let panel = egui::SidePanel::left(panel_id(ctx, "toolbox"))
+        let panel = egui::Panel::left(panel_id(ctx, "toolbox"))
             .resizable(false)
-            .exact_width(toolbox::WIDTH)
-            .frame(egui::Frame::side_top_panel(&ctx.style()).inner_margin(toolbox::MARGIN))
-            .show(ctx, |ui| {
+            .exact_size(toolbox::WIDTH)
+            .frame(egui::Frame::side_top_panel(&ctx.global_style()).inner_margin(toolbox::MARGIN))
+            .show(ui, |ui| {
                 let icons = Icons::for_scale(&mut self.icons, ctx);
                 // `!Draw` shows none as pressed while points are edited (`0x1cd70`).
                 let tool = self.points.is_none().then_some(self.tool);
@@ -47,7 +50,7 @@ impl PlingDrawApp {
         for format in Format::ALL {
             if ui.button(format!("Export {}", format.name())).clicked() {
                 self.export(ui.ctx(), format);
-                ui.close_menu();
+                ui.close();
             }
         }
         ui.separator();
@@ -116,7 +119,7 @@ impl PlingDrawApp {
         let shown = &mut self.window.style_panel_shown;
         if ui.selectable_label(*shown, "Style panel").clicked() {
             *shown = !*shown;
-            ui.close_menu();
+            ui.close();
         }
         if let Some(command) = chosen {
             self.apply(command);
@@ -158,21 +161,21 @@ impl PlingDrawApp {
             .clicked()
         {
             self.draw.end_subpath();
-            ui.close_menu();
+            ui.close();
         }
         let button = with_key(ui, false, "Complete", Some("Return".into()));
         if ui.add_enabled(entering, button).clicked() {
             self.complete_entry();
-            ui.close_menu();
+            ui.close();
         }
         if ui.selectable_label(self.auto_close, "Auto-close").clicked() {
             self.toggle_auto_close();
-            ui.close_menu();
+            ui.close();
         }
         let button = with_key(ui, false, "Abandon", Some("Esc".into()));
         if ui.add_enabled(entering, button).clicked() {
             self.cancel();
-            ui.close_menu();
+            ui.close();
         }
     }
 
@@ -191,7 +194,7 @@ impl PlingDrawApp {
     fn run_chosen(&mut self, ui: &mut Ui, chosen: Option<Command>) {
         if let Some(command) = chosen {
             self.run(ui.ctx(), command);
-            ui.close_menu();
+            ui.close();
         }
     }
 
@@ -229,7 +232,7 @@ impl PlingDrawApp {
                 ] {
                     if ui.selectable_label(self.last_justify == to, text).clicked() {
                         self.justify(to);
-                        ui.close_menu();
+                        ui.close();
                     }
                 }
             });
@@ -248,7 +251,7 @@ impl PlingDrawApp {
                     if ui.button("OK").clicked() {
                         let count = self.gradations;
                         self.arrange(|doc, selection, _| blend(doc, selection, kind, count));
-                        ui.close_menu();
+                        ui.close();
                     }
                 });
             });
@@ -256,7 +259,7 @@ impl PlingDrawApp {
         let convert = egui::Button::new("Convert to path");
         if ui.add_enabled(can_convert, convert).clicked() {
             self.arrange(|doc, selection, fonts| convert_to_path(doc, selection, fonts));
-            ui.close_menu();
+            ui.close();
         }
     }
 
@@ -293,7 +296,7 @@ impl PlingDrawApp {
             Some(entry) => self.transform(entry),
             None => self.status_message = "Type a number in the box".to_owned(),
         }
-        ui.close_menu();
+        ui.close();
     }
 
     pub(super) fn style_menu(&mut self, ui: &mut Ui) {
@@ -303,7 +306,8 @@ impl PlingDrawApp {
     }
 
     /// Shows the style of the selection, or that of new objects, beside the drawing.
-    pub(super) fn style_panel(&mut self, ctx: &egui::Context) {
+    pub(super) fn style_panel(&mut self, ui: &mut Ui) {
+        let ctx = &ui.ctx().clone();
         let shown = self.shown_style();
         let selection = self.select.selection();
         let has_column = |&index: &usize| selection.column_of(index).is_some();
@@ -317,10 +321,10 @@ impl PlingDrawApp {
             (Tool::Select, count) => format!("{count} objects selected"),
             _ => "New objects".to_owned(),
         };
-        let panel = egui::SidePanel::right(panel_id(ctx, "style_panel"))
+        let panel = egui::Panel::right(panel_id(ctx, "style_panel"))
             .resizable(false)
-            .exact_width(STYLE_PANEL_WIDTH)
-            .show(ctx, |ui| {
+            .exact_size(STYLE_PANEL_WIDTH)
+            .show(ui, |ui| {
                 ui.add_space(6.0);
                 ui.label(title);
                 ui.separator();
@@ -361,18 +365,29 @@ impl PlingDrawApp {
             let at = pointer.interact_pos().filter(|_| pointer.any_pressed());
             at.map(|at| (at, pointer.button_pressed(PointerButton::Middle)))
         });
-        if let Some((at, middle)) = pressed {
-            let inside = |root: &MenuRoot| root.menu_state.read().area_contains(at);
-            if !self.window.context_menu.as_ref().is_some_and(inside) {
-                *self.window.context_menu = None;
-                if middle && response.contains_pointer() && self.drag.is_none() {
-                    self.select_for_menu(pointer_in(&self.window.view, rect, at).at);
-                    *self.window.context_menu = Some(MenuRoot::new(at, response.id));
-                }
+        // A menu is above the drawing, and so are its submenus.
+        if let Some((at, middle)) = pressed
+            && ui.ctx().layer_id_at(at) == Some(response.layer_id)
+        {
+            self.window.context_menu = None;
+            if middle && response.contains_pointer() && self.drag.is_none() {
+                self.select_for_menu(pointer_in(&self.window.view, rect, at).at);
+                self.window.context_menu = Some(at);
             }
         }
-        let mut menu = std::mem::take(&mut self.window.context_menu);
-        menu.show(response, |ui| {
+        let Some(at) = self.window.context_menu else {
+            return;
+        };
+        let mut open = true;
+        let id = response.id.with("menu");
+        let menu = Popup::new(id, ui.ctx().clone(), at, response.layer_id)
+            .kind(PopupKind::Menu)
+            .layout(Layout::top_down_justified(Align::Min))
+            .style(menu_style)
+            // Letting go of the button that opened it would count as a click outside.
+            .close_behavior(PopupCloseBehavior::IgnoreClicks)
+            .open_bool(&mut open);
+        menu.show(|ui| {
             if self.points.is_some() {
                 self.point_items(ui);
                 return;
@@ -385,7 +400,9 @@ impl PlingDrawApp {
             self.arrange_items(ui, &mut chosen);
             self.run_chosen(ui, chosen);
         });
-        self.window.context_menu = menu;
+        if !open {
+            self.window.context_menu = None;
+        }
     }
 
     fn edit_item(&self, ui: &mut Ui, chosen: &mut Option<Command>) {
@@ -422,7 +439,7 @@ impl PlingDrawApp {
         }
         if let Some(entry) = chosen {
             self.choose_point_entry(entry);
-            ui.close_menu();
+            ui.close();
         }
     }
 }
@@ -466,7 +483,7 @@ fn item(ui: &mut Ui, enabled: bool, text: &str, command: Command, chosen: &mut O
 fn ticked_item(ui: &mut Ui, ticked: bool, text: &str, command: Command) -> bool {
     let clicked = ui.add(entry(ui, ticked, text, command)).clicked();
     if clicked {
-        ui.close_menu();
+        ui.close();
     }
     clicked
 }
@@ -486,7 +503,7 @@ fn paper_menu(ui: &mut Ui, view: &View) -> Option<ViewCommand> {
     let mut entry = |ui: &mut Ui, ticked: bool, text: &str, command: ViewCommand| {
         if ui.selectable_label(ticked, text).clicked() {
             chosen = Some(command);
-            ui.close_menu();
+            ui.close();
         }
     };
     let paper = view.paper();
@@ -526,7 +543,7 @@ fn grid_menu(ui: &mut Ui, grid: &DrawingGrid) -> Option<ViewCommand> {
     let mut entry = |ui: &mut Ui, ticked: bool, text: &str, command: ViewCommand| {
         if ui.selectable_label(ticked, text).clicked() {
             chosen = Some(command);
-            ui.close_menu();
+            ui.close();
         }
     };
     let auto = ViewCommand::ToggleGridAutoAdjust;
@@ -536,7 +553,7 @@ fn grid_menu(ui: &mut Ui, grid: &DrawingGrid) -> Option<ViewCommand> {
         let now = DESKTOP_COLOURS.get(usize::from(grid.colour));
         if let Some(index) = palette(ui, |rgb| Some(&rgb) == now) {
             chosen = Some(ViewCommand::SetGridColour(index as u8));
-            ui.close_menu();
+            ui.close();
         }
     });
     ui.separator();
@@ -564,7 +581,7 @@ fn grid_menu(ui: &mut Ui, grid: &DrawingGrid) -> Option<ViewCommand> {
     ] {
         if ui.selectable_label(grid.kind == kind, text).clicked() {
             chosen = Some(ViewCommand::SetGridKind(kind));
-            ui.close_menu();
+            ui.close();
         }
     }
     chosen
@@ -617,7 +634,7 @@ fn grid_size_menu(
     if changed {
         let screen = ui
             .input(|input| input.viewport().monitor_size)
-            .unwrap_or_else(|| ui.ctx().screen_rect().size());
+            .unwrap_or_else(|| ui.ctx().content_rect().size());
         let units =
             |points: f32| (f64::from(points * OS_UNITS_PER_POINT) * DRAW_UNITS_PER_OS_UNIT) as i32;
         let screen = GridScreen {
@@ -628,7 +645,7 @@ fn grid_size_menu(
         return Some(ViewCommand::SetGridSize(size, axes));
     }
     if chosen.is_some() {
-        ui.close_menu();
+        ui.close();
     }
     chosen
 }

@@ -475,7 +475,7 @@ impl Driver {
             dropped_files: files.collect(),
             ..Default::default()
         };
-        let _ = self.ctx.run(input, |ctx| self.app.show(ctx));
+        let _ = self.ctx.run_ui(input, |ui| self.app.show(ui));
     }
 
     fn key(&mut self, key: Key, modifiers: Modifiers) {

@@ -72,7 +72,7 @@ impl Driver {
             events,
             ..Default::default()
         };
-        let output = self.ctx.run(input, |ctx| self.app.show(ctx));
+        let output = self.ctx.run_ui(input, |ui| self.app.show(ui));
         for window in output.viewport_output.values() {
             self.commands.extend(window.commands.iter().cloned());
         }

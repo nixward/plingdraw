@@ -7,7 +7,9 @@ use crate::drawfile::{
 use crate::fonts::{DrawingFonts, available_fonts};
 use crate::sprite::DESKTOP_COLOURS;
 use crate::style::{CAP_UNITS, PathLook, ShownStyle, StyleChange};
+use egui::PopupCloseBehavior;
 use egui::color_picker::{Alpha, color_picker_color32};
+use egui::containers::menu::{MenuButton, MenuConfig};
 use egui::{
     Button, Color32, Grid, Key, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2,
     WidgetInfo, WidgetType, vec2,
@@ -50,7 +52,7 @@ pub fn style_menu(
     menu.text_entries(ui, shown, fonts);
     let chosen = menu.chosen;
     if chosen.is_some() {
-        ui.close_menu();
+        ui.close();
     }
     chosen
 }
@@ -119,6 +121,11 @@ fn name_of<T: PartialEq>(names: &[(&str, T)], now: &T) -> Value {
     Value::Text(found.map_or("", |(name, _)| name).to_owned())
 }
 
+/// Menus stay open while something is typed or mixed in them. Those who add entries close them.
+pub(crate) fn menu_config() -> MenuConfig {
+    MenuConfig::new().close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+}
+
 struct Menu<'a> {
     layout: Layout,
     chosen: Option<StyleChoice>,
@@ -167,10 +174,11 @@ impl<'a> Menu<'a> {
                 let button = button.min_size(vec2(VALUE_WIDTH, 0.0)).truncate();
                 // Each has its own menu, or moving over another would open that instead.
                 ui.push_id(title, |ui| {
-                    egui::menu::menu_custom_button(ui, button, |ui| {
+                    let menu = MenuButton::from_button(button).config(menu_config());
+                    menu.ui(ui, |ui| {
                         show(self, ui, part);
                         if self.chosen.is_some() {
-                            ui.close_menu();
+                            ui.close();
                         }
                     });
                 });
