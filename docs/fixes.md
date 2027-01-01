@@ -550,6 +550,17 @@ first picks the point there if none is. The right button is still Adjust.
 - **Tests:** `stage4_the_outline_of_a_drag_can_be_seen_on_white_and_on_black`,
   `stage4_the_pointer_shows_what_a_drag_would_do`, `stage4_the_status_bar_says_what_to_do_next`.
 
+## Toolbox pictures
+
+The user asked for this. The pictures in `!Draw`'s toolbox are sprites of 32 × 26 pixels, and 32 × 30 for Select. It has no
+larger ones, so on a screen with a high resolution each pixel became a square that could be seen.
+
+- **Port:** at 1× the app shows the sprites. At any other scale it draws the same pictures as shapes, with a pixel for each
+  one of the screen. `draw` in `src/toolbox_icons.rs`. They are made again when the scale changes, by `Icons::for_scale` in `src/toolbox.rs`.
+- **Measured:** the shapes were fitted to the pixels of the sprites. The buttons have the same size and colours.
+- **Different:** the edges of the buttons are all 2 pixels wide at 1×. In some of the sprites the top or bottom one is 1.
+- **Tests:** `tests/stage4_toolbox_icons.rs`, which also compares the shapes with the sprites.
+
 ## Not covered here
 
 JPEGs that are turned or mirrored are drawn by the port. `!Draw` shows the error "Transformed JPEG plotting is not supported

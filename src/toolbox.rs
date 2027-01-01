@@ -1,13 +1,14 @@
-//! The toolbox beside the drawing, with the pictures from `!Draw`.
+//! The toolbox beside the drawing, with the pictures from `!Draw`, or sharper ones like them.
 
 use crate::history::Tool;
 use crate::path_entry::PathTool;
 use crate::shape_entry::ShapeTool;
 use crate::shortcuts::{Command, label};
 use crate::sprite::{Sprite, parse_sprite_file};
+use crate::toolbox_icons;
 use egui::{
-    Color32, ColorImage, Context, Image, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions,
-    Ui, WidgetInfo, WidgetType,
+    Color32, ColorImage, Context, Image, Rect, Sense, Stroke, StrokeKind, TextureHandle,
+    TextureOptions, Ui, WidgetInfo, WidgetType, emath::GuiRounding as _, vec2,
 };
 
 /// See `assets/draw/README.md`.
@@ -43,23 +44,42 @@ pub enum Choice {
 }
 
 /// The pictures of each button, not pressed and pressed.
-pub struct Icons(Vec<[TextureHandle; 2]>);
+pub struct Icons {
+    /// Pixels in a point of the screen that they were made for.
+    scale: f32,
+    pictures: Vec<[TextureHandle; 2]>,
+}
 
 impl Icons {
-    pub fn load(ctx: &Context) -> Self {
+    /// The pictures for the scale of the screen now, which are made again if it has changed.
+    pub fn for_scale<'a>(icons: &'a mut Option<Self>, ctx: &Context) -> &'a Self {
+        let scale = ctx.pixels_per_point();
+        if icons.as_ref().is_some_and(|icons| icons.scale != scale) {
+            *icons = None;
+        }
+        icons.get_or_insert_with(|| Self::load(ctx, scale))
+    }
+
+    fn load(ctx: &Context, scale: f32) -> Self {
         let sprites = parse_sprite_file(SPRITES).unwrap_or_default();
-        let texture = |name: String| {
-            let sprite = sprites.iter().find(|sprite| sprite.name == name);
-            let image = sprite.map_or_else(ColorImage::example, picture);
-            ctx.load_texture(name, image, TextureOptions::NEAREST)
+        let texture = |name: &str, pressed: bool| {
+            let sprite_name = format!("{}{name}", if pressed { "ptb_" } else { "tb_" });
+            // The sprites are only sharp at 1x. See "Toolbox pictures" in `docs/fixes.md`.
+            let image = if scale == 1.0 {
+                let sprite = sprites.iter().find(|sprite| sprite.name == sprite_name);
+                sprite.map(picture)
+            } else {
+                toolbox_icons::draw(name, pressed, scale).map(|pixmap| {
+                    let size = [pixmap.width() as usize, pixmap.height() as usize];
+                    ColorImage::from_rgba_premultiplied(size, pixmap.data())
+                })
+            };
+            let image = image.unwrap_or_else(ColorImage::example);
+            ctx.load_texture(sprite_name, image, TextureOptions::NEAREST)
         };
-        let both = |name| {
-            [
-                texture(format!("tb_{name}")),
-                texture(format!("ptb_{name}")),
-            ]
-        };
-        Self(BUTTONS.iter().map(|&(name, ..)| both(name)).collect())
+        let both = |name| [texture(name, false), texture(name, true)];
+        let pictures = BUTTONS.iter().map(|&(name, ..)| both(name)).collect();
+        Self { scale, pictures }
     }
 }
 
@@ -71,10 +91,12 @@ fn picture(sprite: &Sprite) -> ColorImage {
 pub fn toolbox(ui: &mut Ui, icons: &Icons, tool: Option<Tool>, can_move: bool) -> Option<Choice> {
     let mut chosen = None;
     ui.spacing_mut().item_spacing.y = 2.0;
-    for ((_, name, chooses), [up, down]) in BUTTONS.iter().zip(&icons.0) {
+    for ((picture, name, chooses), [up, down]) in BUTTONS.iter().zip(&icons.pictures) {
         let in_use = tool.is_some() && *chooses == tool;
         let enabled = chooses.is_some() || can_move;
-        let (rect, response) = ui.allocate_exact_size(up.size_vec2(), Sense::click());
+        let (width, height) = toolbox_icons::size(picture);
+        let size = vec2(width as f32, height as f32);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         let response = response.on_hover_text(match chooses {
             Some(Tool::Path(PathTool {
                 curved,
@@ -91,9 +113,14 @@ pub fn toolbox(ui: &mut Ui, icons: &Icons, tool: Option<Tool>, can_move: bool) -
         } else {
             Color32::from_white_alpha(90)
         };
+        // Each pixel of the picture is one of the screen, also if the scale is not a whole number.
+        let place = Rect::from_min_size(
+            rect.min.round_to_pixels(icons.scale),
+            up.size_vec2() / icons.scale,
+        );
         Image::new(if pressed { down } else { up })
             .tint(tint)
-            .paint_at(ui, rect);
+            .paint_at(ui, place);
         if in_use || (enabled && response.hovered()) {
             let visuals = ui.visuals();
             let colour = if in_use {

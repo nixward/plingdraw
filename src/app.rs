@@ -1395,7 +1395,7 @@ impl PlingDrawApp {
             .exact_width(toolbox::WIDTH)
             .frame(egui::Frame::side_top_panel(&ctx.style()).inner_margin(toolbox::MARGIN))
             .show(ctx, |ui| {
-                let icons = self.icons.get_or_insert_with(|| Icons::load(ctx));
+                let icons = Icons::for_scale(&mut self.icons, ctx);
                 // `!Draw` shows none as pressed while points are edited (`0x1cd70`).
                 let tool = self.points.is_none().then_some(self.tool);
                 toolbox(ui, icons, tool, can_move)

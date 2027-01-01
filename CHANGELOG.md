@@ -17,6 +17,7 @@
 
 ### Changed
 
+- The pictures in the toolbox are sharp on screens with a high resolution.
 - Files dropped on the window go to the pointer, and do not replace the selected objects.
 - `F8` undoes the same as `Ctrl+Z`.
 - Typed numbers that are out of range are brought into range.

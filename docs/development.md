@@ -205,7 +205,8 @@ program, and "code" that it was only read from its code.
 ### Interface
 
 - The single menu of `!Draw` is now a menu bar with File, Edit, View, Tools, Object and Style.
-- The toolbox uses the original pictures, and shows which tool is in use.
+- The toolbox uses the original pictures, drawn again to be sharp on screens with a high resolution, and shows which tool
+  is in use.
 - A panel shows the style of the selection and changes it.
 - The pointer changes with the tool, and the status bar says what to do next.
 - The handle for rotating is a circle, so that it differs from the one for stretching.
