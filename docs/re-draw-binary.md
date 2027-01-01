@@ -906,6 +906,8 @@ apart from those at the edges.
 - A line with no length has a dot if its caps are round, and no triangles.
 - **Port:** a cap width of 0 draws nothing. `!Draw` shows a spike one pixel wide.
 - **Port:** a line with more than 100,000 dashes is solid where the port works out its shape, as it would take too long.
+- **Port:** a dash of 0 is a dot made of its caps. It has not been compared with the live `!Draw`, whose own patterns have
+  no such dashes. Curves with coordinates above 2^24, which only damaged files have, are measured as straight lines.
 
 ## Drawing text
 

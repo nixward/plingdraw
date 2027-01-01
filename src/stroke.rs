@@ -7,6 +7,11 @@ use kurbo::{BezPath, Cap, CubicBez, Join, PathEl, PathSeg, Point, Stroke, Stroke
 pub(crate) const MITRE_LIMIT: f64 = 10.0;
 /// A line with more dashes than this is treated as solid, as only a damaged file has one.
 const MAX_DASHES: f64 = 100_000.0;
+/// Curves that go further than this are turned into lines first. It is more than twice the largest
+/// size that `!Draw` allows, and `kurbo` can take for ever over the ones in damaged files.
+const MAX_CURVE: f64 = (1 << 24) as f64;
+/// The length of a dash of 0, in Draw units. It has to have a direction for its caps.
+const DOT: f64 = 1.0;
 
 /// Whether both ends have the same cap, and it is not a triangle. Other libraries can only draw
 /// those, so the rest need [`outline`].
@@ -21,10 +26,18 @@ pub(crate) fn outline(path: &BezPath, style: &PathStyle, width: f64, tolerance: 
     if width <= 0.0 {
         return BezPath::new();
     }
+    let flat;
+    let furthest = furthest(path);
+    let path = if furthest > MAX_CURVE {
+        flat = flattened(path, tolerance.max(furthest * 1e-6));
+        &flat
+    } else {
+        path
+    };
     let dashed;
     let path = match style.dash.as_ref().and_then(dashes) {
         Some((offset, dashes)) if dash_count(path, &dashes) <= MAX_DASHES => {
-            dashed = kurbo::dash(path.iter(), offset, &dashes).collect();
+            dashed = without_tiny_curves(kurbo::dash(path.iter(), offset, &dashes));
             &dashed
         }
         _ => path,
@@ -63,11 +76,52 @@ pub(crate) fn outline(path: &BezPath, style: &PathStyle, width: f64, tolerance: 
     outline
 }
 
+/// The largest coordinate in a path, without its sign.
+fn furthest(path: &BezPath) -> f64 {
+    let points = path.iter().flat_map(|element| match element {
+        PathEl::MoveTo(to) | PathEl::LineTo(to) => [to; 3],
+        PathEl::QuadTo(c, to) => [c, c, to],
+        PathEl::CurveTo(c1, c2, to) => [c1, c2, to],
+        PathEl::ClosePath => [Point::ORIGIN; 3],
+    });
+    points.fold(0.0, |most, p| most.max(p.x.abs()).max(p.y.abs()))
+}
+
+fn flattened(path: &BezPath, tolerance: f64) -> BezPath {
+    let mut flat = BezPath::new();
+    kurbo::flatten(path.iter(), tolerance, |element| flat.push(element));
+    flat
+}
+
+/// Makes lines of curves that are about as short as a dot. `kurbo` never finishes the outline of
+/// one with no length, and dashes can leave one at the end of a curve.
+fn without_tiny_curves(path: impl Iterator<Item = PathEl>) -> BezPath {
+    let mut at = Point::ORIGIN;
+    path.map(|element| {
+        let from = at;
+        at = element.end_point().unwrap_or(at);
+        match element {
+            PathEl::CurveTo(c1, c2, to)
+                if [c1, c2, to].iter().all(|p| p.distance(from) < 2.0 * DOT) =>
+            {
+                PathEl::LineTo(to)
+            }
+            _ => element,
+        }
+    })
+    .collect()
+}
+
 /// The offset and lengths of a dash pattern, or `None` if it does not make dashes.
+///
+/// A dash of 0 is a dot, made only of its caps.
 pub(crate) fn dashes(dash: &DashPattern) -> Option<(f64, Vec<f64>)> {
     let lengths: Vec<f64> = dash.elements.iter().map(|&d| d.into()).collect();
     let valid = lengths.iter().all(|&d| d >= 0.0) && lengths.iter().any(|&d| d > 0.0);
-    valid.then(|| (dash.offset.into(), lengths))
+    valid.then(|| {
+        let lengths = lengths.into_iter().map(|d| d.max(DOT)).collect();
+        (dash.offset.into(), lengths)
+    })
 }
 
 fn dash_count(path: &BezPath, dashes: &[f64]) -> f64 {
@@ -146,7 +200,70 @@ fn add_triangle(outline: &mut BezPath, (at, direction): End, side: f64, length: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kurbo::Shape;
+    use kurbo::{ParamCurveArclen, Shape};
+
+    fn style(start_cap: CapStyle, end_cap: CapStyle, dashes: &[i32]) -> PathStyle {
+        PathStyle {
+            join: JoinStyle::Mitred,
+            end_cap,
+            start_cap,
+            winding: crate::drawfile::WindingRule::NonZero,
+            cap_width: 16,
+            cap_length: 32,
+            dash: Some(DashPattern {
+                offset: 0,
+                elements: dashes.to_vec(),
+            }),
+        }
+    }
+
+    /// `kurbo` used up the memory on these: a dash of 0 on a curve has no length.
+    #[test]
+    fn dashes_of_0_on_a_curve_are_dots() {
+        let mut curve = BezPath::new();
+        curve.move_to((0.0, 0.0));
+        curve.curve_to(
+            (40_000.0, 80_000.0),
+            (80_000.0, -80_000.0),
+            (120_000.0, 0.0),
+        );
+        let length = curve.segments().map(|s| s.arclen(1.0)).sum::<f64>();
+        for caps in [
+            (CapStyle::Triangle, CapStyle::Triangle),
+            (CapStyle::Butt, CapStyle::Triangle),
+            (CapStyle::Round, CapStyle::Butt),
+            (CapStyle::Round, CapStyle::Round),
+        ] {
+            let outline = outline(&curve, &style(caps.0, caps.1, &[0, 4000]), 1280.0, 1.0);
+            let bounds = outline.bounding_box();
+            assert!(bounds.width() > 110_000.0, "{caps:?}: {bounds:?}");
+            let starts = outline.iter().filter(|e| matches!(e, PathEl::MoveTo(_)));
+            let dots = (length / 4000.0) as usize;
+            assert!((dots..=3 * dots + 3).contains(&starts.count()), "{caps:?}");
+        }
+        // With square ends and no length there is nothing to see.
+        let butt = style(CapStyle::Butt, CapStyle::Butt, &[0, 4000]);
+        assert!(outline(&curve, &butt, 1280.0, 1.0).area().abs() < 1280.0 * length / 1000.0);
+    }
+
+    /// From files found by changing numbers at random.
+    #[test]
+    fn curves_that_go_too_far_are_finished() {
+        let far = f64::from(i32::MIN);
+        let mut curve = BezPath::new();
+        curve.move_to((91_749.0, 232_881.0));
+        curve.line_to((142_899.0, 283_422.0));
+        curve.curve_to(
+            (161_409.0, 315_836.0),
+            (far, 339_088.0),
+            (89_664.0, 301_493.0),
+        );
+        for dashes in [&[9216, 2304][..], &[i32::MAX / 2, 2304]] {
+            let style = style(CapStyle::Triangle, CapStyle::Square, dashes);
+            let bounds = outline(&curve, &style, 2111.0, 1.0).bounding_box();
+            assert!(bounds.x0 < far / 4.0 && bounds.x1 > 142_899.0, "{bounds:?}");
+        }
+    }
 
     /// Overlapping shapes cancel out if they go round in opposite directions.
     #[test]
