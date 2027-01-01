@@ -12,6 +12,8 @@ use egui::{Key, Modifiers};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Command {
     New,
+    /// Opens an empty window next to this one.
+    NewWindow,
     Open,
     Insert,
     /// Saves to the file that was opened or saved last, or asks if there is none.
@@ -58,6 +60,7 @@ impl Command {
         !matches!(
             self,
             Self::New
+                | Self::NewWindow
                 | Self::Open
                 | Self::Insert
                 | Self::Save
@@ -80,6 +83,7 @@ const CTRL_SHIFT: Modifiers = Modifiers::CTRL.plus(Modifiers::SHIFT);
 /// Menus show the first key of each command.
 const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     (CTRL, Key::N, Command::New),
+    (CTRL_SHIFT, Key::N, Command::NewWindow),
     (CTRL, Key::O, Command::Open),
     (NONE, Key::F2, Command::Open),
     (SHIFT, Key::F2, Command::Insert),

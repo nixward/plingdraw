@@ -393,9 +393,9 @@ here are as in `!Draw`, including every function key.
 | `^Z` | Clear the selection | Undo | `⇧F6` |
 | `^S` | Snap to grid | Save to the same file | `⇧F5` |
 | `^Q` | Zoom out | Quit | `^-` |
-| `^W` | Zoom in | Quit, as there is only one window | `^+` |
+| `^W` | Zoom in | Quit, as each window is a program of its own | `^+` |
 
-New keys: `^N` for New, `^⇧S` for Save as, `^Y` and `^⇧Z` for Redo, and `^+`, `^-` and `^0` for the zoom. `^D` is
+New keys: `^N` for New, `^⇧N` for New window, `^⇧S` for Save as, `^Y` and `^⇧Z` for Redo, and `^+`, `^-` and `^0` for the zoom. `^D` is
 Duplicate with a selection and zoom 1:1 without one.
 
 - **Undo while typing:** in `!Draw` it does nothing while there is a text caret. `^Z` and the menu remove the last

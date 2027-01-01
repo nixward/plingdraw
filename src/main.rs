@@ -3,7 +3,9 @@ use plingdraw::desktop_clipboard::X11Clipboard;
 use plingdraw::desktop_scale::{
     SCALE_VARIABLE, is_chosen, read_settings, scale_to_set, watch_settings, zoom_after_change,
 };
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 fn main() -> eframe::Result<()> {
     let present = std::env::var_os(SCALE_VARIABLE);
@@ -32,6 +34,7 @@ fn main() -> eframe::Result<()> {
             if let Some(clipboard) = X11Clipboard::new() {
                 app.set_desktop_clipboard(clipboard);
             }
+            app.set_open_window(move || open_window(scale.is_some()));
             Ok(Box::new(app))
         }),
     )
@@ -49,4 +52,19 @@ fn follow_scale(ctx: egui::Context, set: Option<f64>) {
             }
         });
     });
+}
+
+/// Starts the program again. Each window is a program of its own, so an error in one does not
+/// lose the drawings in the others. `scale_was_set` if the scale did not come from the user.
+fn open_window(scale_was_set: bool) -> std::io::Result<()> {
+    let mut command = Command::new(std::env::current_exe()?);
+    if scale_was_set {
+        // The new window finds the scale itself, and follows its changes.
+        command.env_remove(SCALE_VARIABLE);
+    }
+    // Ctrl+C in a terminal is only for the first window.
+    let mut window = command.process_group(0).stdin(Stdio::null()).spawn()?;
+    // Until somebody waits for it, a closed window would stay in the list of programs.
+    std::thread::spawn(move || window.wait());
+    Ok(())
 }

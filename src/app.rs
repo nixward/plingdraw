@@ -150,6 +150,9 @@ enum Exporting {
     Part(Vec<u8>),
 }
 
+/// Opens an empty window.
+type OpenWindow = dyn Fn() -> std::io::Result<()>;
+
 /// What was last copied in this window.
 struct Clipboard {
     drawing: DrawDocument,
@@ -245,6 +248,7 @@ pub struct PlingDrawApp {
     desktop_clipboard: Option<Box<dyn DesktopClipboard>>,
     /// How many times something was copied.
     copies: u32,
+    open_window: Option<Box<OpenWindow>>,
     last_justify: Justify,
     /// The number in the Interpolate and Grade menus.
     gradations: u32,
@@ -307,6 +311,7 @@ impl Default for PlingDrawApp {
             clipboard: None,
             desktop_clipboard: None,
             copies: 0,
+            open_window: None,
             last_justify: Justify::Left,
             gradations: 8,
             canvas_rect: egui::Rect::ZERO,
@@ -600,6 +605,11 @@ impl PlingDrawApp {
         ask: impl Fn(&Path) -> Option<PathBuf> + Send + Sync + 'static,
     ) {
         self.ask_what_to_open = Arc::new(ask);
+    }
+
+    /// Says how to open another window. Without this, the menu entry is grey.
+    pub fn set_open_window(&mut self, open: impl Fn() -> std::io::Result<()> + 'static) {
+        self.open_window = Some(Box::new(open));
     }
 
     /// Shares copied objects with other programs, and pastes those of other windows.
@@ -1083,6 +1093,11 @@ impl PlingDrawApp {
     fn run(&mut self, ctx: &egui::Context, command: Command) {
         match command {
             Command::New => self.ask_to_leave(ctx, Leaving::New),
+            Command::NewWindow => {
+                if let Some(Err(error)) = self.open_window.as_ref().map(|open| open()) {
+                    self.status_message = format!("Cannot open a window: {error}");
+                }
+            }
             Command::Open => self.open(ctx),
             Command::Insert => self.insert(ctx),
             Command::Save => self.save(ctx),
@@ -1400,11 +1415,10 @@ impl PlingDrawApp {
 
     fn file_menu(&mut self, ui: &mut Ui) {
         let mut chosen = None;
-        for (text, command) in [
-            ("New", Command::New),
-            ("Open", Command::Open),
-            ("Insert file", Command::Insert),
-        ] {
+        item(ui, true, "New", Command::New, &mut chosen);
+        let can_open = self.open_window.is_some();
+        item(ui, can_open, "New window", Command::NewWindow, &mut chosen);
+        for (text, command) in [("Open", Command::Open), ("Insert file", Command::Insert)] {
             item(ui, true, text, command, &mut chosen);
         }
         ui.separator();

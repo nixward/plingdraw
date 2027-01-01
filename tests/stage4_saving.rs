@@ -668,6 +668,27 @@ fn stage4_ctrl_n_q_and_w_ask_before_changes_are_lost() {
 }
 
 #[test]
+fn stage4_another_window_leaves_the_drawing_alone() {
+    let mut driver = Driver::new(None);
+    let (opened, windows) = channel();
+    driver
+        .app
+        .set_open_window(move || opened.send(()).map_err(std::io::Error::other));
+    driver.type_line("unfinished");
+    driver.key(Key::N, Modifiers::CTRL | Modifiers::SHIFT);
+    driver.choose("File");
+    driver.choose("New window");
+    assert_eq!(windows.try_iter().count(), 2);
+    assert!(!driver.app.text_entry().is_empty(), "still typing");
+    assert!(!driver.shows("Discard"));
+    drop(windows);
+    driver.key(Key::N, Modifiers::CTRL | Modifiers::SHIFT);
+    driver.frames();
+    let error = |(text, _): &(String, egui::Rect)| text.starts_with("Cannot open a window");
+    assert!(driver.labels.iter().any(error));
+}
+
+#[test]
 fn stage4_the_title_of_the_window_has_the_name_and_whether_there_are_changes() {
     let folder = Folder::new("title");
     let file = folder.0.join("My drawing.aff");

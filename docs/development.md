@@ -180,7 +180,7 @@ program, and "code" that it was only read from its code.
 | `Ctrl+Q` | Zoom out | Quit | `Ctrl+-` |
 | `Ctrl+W` | Zoom in | Quit | `Ctrl++` |
 
-- **New keys:** `Ctrl+N`, `Ctrl+O`, `Ctrl+Shift+S`, `Ctrl+Y`, `Ctrl+Shift+Z`, and `Ctrl` with `+`, `-` or `0`.
+- **New keys:** `Ctrl+N`, `Ctrl+Shift+N` for a new window, `Ctrl+O`, `Ctrl+Shift+S`, `Ctrl+Y`, `Ctrl+Shift+Z`, and `Ctrl` with `+`, `-` or `0`.
 - **Undo while working:** `Ctrl+Z` also removes typed letters and the last point of a path, and reverses single changes while
   points are edited. `F8` does nothing then, as in `!Draw`.
 - **Paste:** the copy goes beside the selection. In `!Draw` it replaces the selection, so pasting straight after copying
@@ -256,7 +256,9 @@ double-clicking a DrawFile, and a package on a real desktop. The tests use stand
 
 ## Known gaps
 
-- There is one window, and no printing.
+- There is no printing.
+- A drawing can only be shown in one window. New view in `!Draw` opens a second one, for example to see the whole drawing
+  while working on a part of it.
 - It is not known whether `!Draw` 1.46, in the ROM of RISC OS 5.30, differs from 1.47.
 
 ## Sources

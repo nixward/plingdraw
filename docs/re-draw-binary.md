@@ -1072,7 +1072,8 @@ On RISC OS a drawing is usually opened from the Filer. In `!Draw`, `F2` also ask
 choices of the port:
 
 - Open in the menu bar, `F2` or `^O` asks for a file with the desktop's own window. `!Draw` does not use `^O`.
-- There is only one window, so the file replaces the drawing. If that has changes that are not saved, the app asks
+- A window has one drawing, so the file replaces it. New window (`^⇧N`) opens an empty one, which is the program started
+  again. `!Draw` has all its drawings in one program. If that has changes that are not saved, the app asks
   first, but only after a file is chosen.
 - If the file cannot be opened, the drawing stays as it was. Like `!Draw`, the port refuses the whole file if it finds a
   mistake in it, such as a path that does not start with a move (`0xC46C`), but it does not make all the checks.
