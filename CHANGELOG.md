@@ -36,6 +36,8 @@
 - The windows for choosing files and printing could open behind the app. They stay in front of its first window.
 - A file that could not be saved or exported was only mentioned in the status bar. Now there is a window.
 - While a private file was being saved, other users could read the new one for a moment.
+- Saving to a link to a file that is not there replaced the link. Saving failed if the name was very long, or if the file
+  could be changed but not its directory.
 - Saving over a read-only file replaced it. Now it is an error.
 - Curves with dashes of 0, which are dots, froze the program and used up the memory.
 - So did objects in damaged files with very large coordinates, and selecting one with a very large box.

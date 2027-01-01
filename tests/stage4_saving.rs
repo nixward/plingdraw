@@ -176,6 +176,42 @@ fn stage4_a_file_is_replaced_completely_or_not_at_all() {
     assert_eq!(folder.files(), ["a.aff", "b.aff"], "nothing left behind");
 }
 
+#[test]
+fn stage4_files_are_saved_through_links_and_with_any_name_and_directory() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+    let folder = Folder::new("save-edges");
+    fs::create_dir(folder.0.join("sub")).unwrap();
+    // A link to a link to a file that is not there yet.
+    symlink("sub/second", folder.0.join("first")).unwrap();
+    symlink("new.aff", folder.0.join("sub/second")).unwrap();
+    save::write_file(&folder.0.join("first"), b"by links").unwrap();
+    assert_eq!(fs::read(folder.0.join("sub/new.aff")).unwrap(), b"by links");
+    assert!(folder.0.join("first").is_symlink() && folder.0.join("sub/second").is_symlink());
+
+    symlink("circle", folder.0.join("circle")).unwrap();
+    assert!(save::write_file(&folder.0.join("circle"), b"x").is_err());
+    assert!(folder.0.join("circle").is_symlink());
+
+    // The longest name that there can be.
+    let long = folder.0.join("n".repeat(255));
+    for contents in [b"one", b"two"] {
+        save::write_file(&long, contents).unwrap();
+        assert_eq!(fs::read(&long).unwrap(), contents);
+    }
+
+    // Nothing can be added to this directory, but the file in it can be changed.
+    let (locked, file) = (folder.0.join("sub"), folder.0.join("sub/new.aff"));
+    let inode = fs::metadata(&file).unwrap().ino();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+    let written = save::write_file(&file, b"short").unwrap();
+    let other = save::write_file(&locked.join("other.aff"), b"x");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"short");
+    assert_eq!(fs::metadata(&file).unwrap().ino(), inode);
+    assert_eq!(written, save::Stamp::of(&file));
+    assert!(other.is_err());
+}
+
 /// Runs the app without a window.
 struct Driver {
     app: PlingDrawApp,

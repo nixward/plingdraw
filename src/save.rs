@@ -14,11 +14,10 @@ use crate::text_area::uses_font;
 use crate::transform::union;
 use crate::view::View;
 use std::collections::BTreeSet;
-use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Seek, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// What goes in the file: the fonts used, the settings, then the objects (`0x157d0`).
@@ -158,16 +157,12 @@ impl Stamp {
 /// Writes a file so that, if anything goes wrong, one that was there before is not damaged.
 /// Returns what is now on the disc.
 pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<Option<Stamp>> {
-    // Replaces what a link points to, not the link.
-    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let name = path
-        .file_name()
-        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+    let path = without_links(path)?;
     let existing = match fs::metadata(&path) {
         Ok(metadata) if !metadata.is_file() => {
             return Err(io::Error::other("there is something else with that name"));
         }
-        // The rename below needs no permission for the file itself.
+        // Replacing it needs no permission for the file itself.
         Ok(metadata) if metadata.permissions().readonly() => {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -177,14 +172,46 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<Option<Stamp>> {
         Ok(metadata) => Some(metadata.permissions()),
         Err(_) => None,
     };
-    let mut new = OsString::from(".");
-    new.push(name);
-    new.push(format!(".{}.new", std::process::id()));
-    let new = path.with_file_name(new);
+    let exists = existing.is_some();
+    match replace(&path, bytes, existing) {
+        // The user can change the file, but not what is in its directory.
+        Err(error) if exists && error.kind() == io::ErrorKind::PermissionDenied => {
+            overwrite(&path, bytes)
+        }
+        written => written,
+    }
+}
 
-    let mut file = create(&new, existing.is_some())?;
+/// What a link points to, so that the link stays. There may be nothing there yet.
+fn without_links(path: &Path) -> io::Result<PathBuf> {
+    /// As many as Linux follows.
+    const MAX_LINKS: usize = 40;
+    if let Ok(path) = fs::canonicalize(path) {
+        return Ok(path);
+    }
+    let mut path = path.to_path_buf();
+    for _ in 0..MAX_LINKS {
+        let Ok(to) = fs::read_link(&path) else {
+            return Ok(path);
+        };
+        // Where it points is counted from where it is.
+        path = path.with_file_name("").join(to);
+    }
+    Err(io::Error::other("there are too many links"))
+}
+
+/// Writes another file, which then takes the place of the one at `path`.
+fn replace(
+    path: &Path,
+    bytes: &[u8],
+    existing: Option<fs::Permissions>,
+) -> io::Result<Option<Stamp>> {
+    if path.file_name().is_none() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let (new, mut file) = create_beside(path, existing.is_some())?;
     let written = fill(&mut file, bytes, existing).and_then(|stamp| {
-        fs::rename(&new, &path)?;
+        fs::rename(&new, path)?;
         Ok(stamp)
     });
     if written.is_err() {
@@ -193,6 +220,41 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<Option<Stamp>> {
     } else if let Some(Ok(directory)) = path.parent().map(File::open) {
         // So that the new name is still there after a power cut. Some file systems cannot do this.
         let _ = directory.sync_all();
+    }
+    written
+}
+
+/// Creates a file with a short name of its own, as that of the drawing can be as long as names can
+/// be. One that is there already was left behind by a program that stopped.
+fn create_beside(path: &Path, replaces: bool) -> io::Result<(PathBuf, File)> {
+    let mut number = 0;
+    loop {
+        let name = format!(".plingdraw-{}-{number}.new", std::process::id());
+        let new = path.with_file_name(name);
+        match create(&new, replaces) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && number < 100 => {
+                number += 1;
+            }
+            file => return Ok((new, file?)),
+        }
+    }
+}
+
+/// Writes over the contents of a file. They are put back if that fails, but not if the computer stops
+/// in the middle.
+fn overwrite(path: &Path, bytes: &[u8]) -> io::Result<Option<Stamp>> {
+    let before = fs::read(path)?;
+    let mut file = OpenOptions::new().write(true).open(path)?;
+    let mut put = |bytes: &[u8]| {
+        file.rewind()?;
+        file.write_all(bytes)?;
+        file.set_len(bytes.len() as u64)?;
+        file.sync_all()?;
+        Ok(Stamp::new(&file.metadata()?))
+    };
+    let written = put(bytes);
+    if written.is_err() {
+        let _ = put(&before);
     }
     written
 }
