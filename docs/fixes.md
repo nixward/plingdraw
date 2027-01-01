@@ -289,6 +289,14 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
   With a printer, `src/paper.rs` still does what `!Draw` does. `Paper::use_printer_limits` in `src/paper.rs`.
 - **Test:** `stage3_paper_size_only_changes_the_limits_without_a_printer`.
 
+### Choosing Reset again in the Paper limits menu
+
+- **`!Draw`:** unticks it (`0x1BD38`). The limits stay, but no longer follow the printer.
+- **Known from:** the code only.
+- **Port:** nothing changes. Otherwise the limits would no longer follow the paper size, for no reason that the user can
+  see. `Paper::reset_limits` in `src/paper.rs`.
+- **Test:** `stage3_choosing_reset_again_changes_nothing`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

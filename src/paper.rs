@@ -187,10 +187,10 @@ impl Paper {
 
     /// Reset in the menu (`0x1bd38`).
     ///
-    /// Choosing it when it is already ticked leaves the limits in place, but they stop
-    /// following the printer.
-    pub fn toggle_printer_limits(&mut self, printer: &Printer) {
-        self.options ^= PRINTER_LIMITS;
+    /// Choosing it again changes nothing. In `!Draw` the limits then stop following the
+    /// printer: see `docs/fixes.md`.
+    pub fn reset_limits(&mut self, printer: &Printer) {
+        self.options |= PRINTER_LIMITS;
         self.use_printer_limits(printer);
     }
 

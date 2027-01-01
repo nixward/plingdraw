@@ -64,7 +64,7 @@ pub enum ViewCommand {
     ToggleZoomLockByKey,
     ToggleLimitsShown,
     /// Reset in the Paper limits menu.
-    TogglePrinterLimits,
+    ResetLimits,
     SetLandscape(bool),
     SetPaperSize(PaperSize),
     MoveLimits(LimitCorner, Coord),
@@ -189,7 +189,7 @@ impl View {
                 defaults.limits_shown = self.paper.is_shown();
             }
             // New drawings always start with the printer's limits.
-            ViewCommand::TogglePrinterLimits => self.paper.toggle_printer_limits(printer),
+            ViewCommand::ResetLimits => self.paper.reset_limits(printer),
             ViewCommand::SetLandscape(landscape) => {
                 self.paper.set_landscape(landscape, printer);
                 defaults.landscape = landscape;

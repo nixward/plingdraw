@@ -2738,7 +2738,7 @@ fn paper_menu(ui: &mut Ui, view: &View) -> Option<ViewCommand> {
         "Show limits",
         ViewCommand::ToggleLimitsShown,
     );
-    let reset = ViewCommand::TogglePrinterLimits;
+    let reset = ViewCommand::ResetLimits;
     entry(ui, paper.has_printer_limits(), "Reset limits", reset);
     ui.separator();
     for (text, landscape) in [("Portrait", false), ("Landscape", true)] {

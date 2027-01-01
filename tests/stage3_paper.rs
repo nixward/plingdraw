@@ -92,18 +92,19 @@ fn stage3_moved_limits_stay_until_reset() {
     paper.printer_changed(&Printer::default());
     assert_eq!(paper.outer_limits(), moved);
 
-    paper.toggle_printer_limits(&PRINTER);
+    paper.reset_limits(&PRINTER);
     assert!(paper.has_printer_limits());
     assert_eq!(paper.outer_limits(), area(0, 0, 2000, 1000));
 }
 
 #[test]
-fn stage3_choosing_reset_twice_stops_following_the_printer_like_draw() {
+fn stage3_choosing_reset_again_changes_nothing() {
     let mut paper = a4();
-    paper.toggle_printer_limits(&PRINTER);
-    assert!(!paper.has_printer_limits());
-    paper.printer_changed(&Printer::default());
-    assert_eq!(paper.outer_limits(), PRINTER.page);
+    paper.reset_limits(&PRINTER);
+    assert!(paper.has_printer_limits());
+    let other = Printer::default();
+    paper.printer_changed(&other);
+    assert_eq!(paper.outer_limits(), other.page);
 }
 
 #[test]
