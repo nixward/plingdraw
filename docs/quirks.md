@@ -27,6 +27,10 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | A centimetre is 18144 units, not 18141.7 | `0x120D4` | `src/drawdefs.rs` | Code | `stage3_constants_match_the_draw_image` |
 | Rotated or sheared text: the box goes round the turned box of each letter, so it is larger than the ink | The Font Manager, from `0x1E148` | `text_box` in `src/fonts.rs` | Live | `stage3_boxes_of_rotated_and_sheared_text_match_draw` |
 | Transformed text in a missing font: the box allows for descenders twice | `0x1DFD0` | `transformed_text_bbox` in `src/transform.rs` | Code | None |
+| Text areas: the last line of a right-aligned or centred area ends in a space, so it is a little too far left | `0x25A28` | `layout` in `src/text_area.rs` | Live | `stage3_the_last_line_of_a_text_area_ends_in_a_space_like_draw` |
+| Text areas: changing the font before a newline makes the line count as empty | `0x24D4C` | `src/text_area.rs` | Live | `stage3_text_areas_are_split_into_the_same_lines_as_draw` |
+| Text areas: a change of leading applies after the line it is in | `0x25944` | `src/text_area.rs` | Live | `stage3_text_area_lines_are_as_far_apart_as_in_draw` |
+| Text areas: text taller than the leading sticks out above its column | `0x25A28` | `src/text_area.rs` | Live | None |
 
 ## Behaviour that may surprise the user
 
@@ -69,6 +73,11 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | A drag that starts near the edge scrolls at once, even if the pointer moves away from the edge | `0x886C` | `View::scroll_at_edge` in `src/view.rs` | Code | None |
 | Undo: each click that changes the selection is a step, so undoing a drag of an unselected object takes two: the move, then the selection | `0x20A3C` | `SelectTool::press` in `src/select_tool.rs` | Live for a click with Adjust, otherwise code | `stage4_undo_and_redo_go_through_clicks_and_moves_like_draw` |
 | Undo: clicking on nothing with Select is a step, even if nothing was selected | `0x20A3C` | `Selection::click` in `src/selection.rs` | Code | `stage4_clicks_on_nothing_are_undo_steps_like_draw` |
+| Text areas: a missing font is replaced by the first font that is there, not the system font | `0x24670` | `src/text_area.rs` | Live | `stage3_text_areas_are_split_into_the_same_lines_as_draw` |
+| Text areas: if the last colour in a paragraph is transparent, the whole paragraph is hidden, even text before it | `0x257F4` | `src/text_area.rs` | Code | None |
+| Text areas: a word split at a soft hyphen can stick out by the hyphen, which is not checked to fit | `0x25448` | `src/text_area.rs` | Code | `stage3_words_are_split_at_soft_hyphens` |
+| Text areas: if spaces before the end of a paragraph do not fit, the gap after the paragraph is left out | `0x25448` | `src/text_area.rs` | Code | None |
+| Text areas: a column too narrow for one character is skipped | `0x25A28` | `src/text_area.rs` | Code | None |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
 when the part is ported.

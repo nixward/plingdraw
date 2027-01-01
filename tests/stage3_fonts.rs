@@ -5,12 +5,14 @@
 //! These need the URW base 35 fonts (`fonts-urw-base35`) and a monospace font.
 
 use kurbo::{Affine, Point, Rect, Shape};
-use plingdraw::drawfile::{DrawBBox, DrawColor, DrawDocument, DrawObject, FontEntry, TextObject};
+use plingdraw::drawfile::{
+    DrawBBox, DrawColor, DrawDocument, DrawObject, FontEntry, PathObject, TextObject,
+};
 use plingdraw::fonts::{DrawingFonts, system_outlines};
 use plingdraw::render::{ViewTransform, render_document_to_pixmap};
 use plingdraw::selection::Selection;
 use plingdraw::to_path::convert_to_path;
-use plingdraw::transform::{FontMetrics, Stretch, stretch};
+use plingdraw::transform::{FontMetrics, Stretch, TextFlags, stretch};
 use tiny_skia::Pixmap;
 
 const TRANSFORMED_TEXT: u32 = 12;
@@ -113,8 +115,13 @@ fn stage3_boxes_of_rotated_and_sheared_text_match_draw() {
     // The ink of a turned letter does not reach the corners of its box.
     let fonts = fonts(&["Trinity.Medium"]);
     let at = Affine::rotate(45f64.to_radians());
-    let bbox = fonts.text_box(1, EM, at, "O").unwrap();
-    let ink = fonts.outlines(1, EM, at, "O").unwrap()[0].bounding_box();
+    let bbox = fonts
+        .text_box(1, EM, at, TextFlags::default(), "O")
+        .unwrap();
+    let ink = fonts
+        .outlines(1, EM, at, TextFlags::default(), "O")
+        .unwrap()[0]
+        .bounding_box();
     assert!(bbox.width() > ink.width() * 1.2);
 }
 
@@ -141,7 +148,13 @@ fn stage3_fonts_are_found_by_their_risc_os_names() {
         "Sidney",
         "Porterhouse",
     ]);
-    let width = |id, text: &str| Some(fonts.text_box(id, EM, Affine::IDENTITY, text)?.width());
+    let width = |id, text: &str| {
+        Some(
+            fonts
+                .text_box(id, EM, Affine::IDENTITY, TextFlags::default(), text)?
+                .width(),
+        )
+    };
     for id in 1..=8 {
         assert!(width(id, "mi").unwrap() > 0.0, "{:?}", fonts.name(id));
     }
@@ -157,7 +170,11 @@ fn stage3_fonts_are_found_by_their_risc_os_names() {
 #[test]
 fn stage3_letters_are_not_kerned_or_joined() {
     let fonts = fonts(&["Trinity.Medium"]);
-    let letters = |text| fonts.outlines(1, EM, Affine::IDENTITY, text).unwrap();
+    let letters = |text| {
+        fonts
+            .outlines(1, EM, Affine::IDENTITY, TextFlags::default(), text)
+            .unwrap()
+    };
     let left = |letter: &kurbo::BezPath| letter.bounding_box().x0;
     let advance = left(&letters("AA")[1]) - left(&letters("AA")[0]);
     let gap = left(&letters("AV")[1]) - left(&letters("V")[0]);
@@ -168,7 +185,11 @@ fn stage3_letters_are_not_kerned_or_joined() {
 #[test]
 fn stage3_risc_os_characters_are_found() {
     let fonts = fonts(&["Trinity.Medium"]);
-    let letter = |text: &str| fonts.outlines(1, EM, Affine::IDENTITY, text).unwrap();
+    let letter = |text: &str| {
+        fonts
+            .outlines(1, EM, Affine::IDENTITY, TextFlags::default(), text)
+            .unwrap()
+    };
     // 0x8D is a trade mark sign, which is higher and wider than a full stop.
     assert!(!letter("\u{8d}")[0].is_empty());
     assert!(
@@ -176,7 +197,13 @@ fn stage3_risc_os_characters_are_found() {
         "en dash"
     );
     assert!(letter(" ")[0].is_empty());
-    let empty = fonts.text_box(1, EM, Affine::translate((50.0, 70.0)), "  ");
+    let empty = fonts.text_box(
+        1,
+        EM,
+        Affine::translate((50.0, 70.0)),
+        TextFlags::default(),
+        "  ",
+    );
     assert_eq!(empty, Some(Rect::new(50.0, 70.0, 50.0, 70.0)));
 }
 
@@ -328,4 +355,164 @@ fn stage3_text_with_no_colour_is_not_drawn() {
     };
     text.fill = DrawColor::TRANSPARENT;
     assert_eq!(ink(&draw(DrawObject::Text(text))), None);
+}
+
+const KERNED: TextFlags = TextFlags {
+    kerned: true,
+    reversed: false,
+    underlined: false,
+};
+const REVERSED: TextFlags = TextFlags {
+    kerned: false,
+    reversed: true,
+    underlined: false,
+};
+
+/// Left edges of the letters.
+fn lefts(fonts: &DrawingFonts, font_id: u8, flags: TextFlags, text: &str) -> Vec<f64> {
+    let letters = fonts.outlines(font_id, EM, Affine::IDENTITY, flags, text);
+    let letters = letters.unwrap();
+    letters.iter().map(|l| l.bounding_box().x0).collect()
+}
+
+/// The RISC OS numbers were read from the Font Manager in the live program.
+#[test]
+fn stage3_kerned_text_uses_the_pairs_of_the_font() {
+    let fonts = fonts(&[
+        "Trinity.Medium",
+        "Homerton.Medium",
+        "Corpus.Medium",
+        "NewHall.Medium",
+    ]);
+    let kerning = |id, text: &str| {
+        let plain = lefts(&fonts, id, TextFlags::default(), text);
+        let kerned = lefts(&fonts, id, KERNED, text);
+        assert_eq!((plain.len(), plain[0]), (kerned.len(), kerned[0]));
+        (kerned[1] - plain[1]) / f64::from(EM.0)
+    };
+    for (id, text, risc_os) in [
+        (1, "AV", -0.129),
+        (1, "Yo", -0.100),
+        (1, "r,", -0.040),
+        (2, "AV", -0.074),
+        (2, "P.", -0.129),
+        // There is no ligature.
+        (1, "fi", 0.0),
+        (3, "AV", 0.0),
+        (4, "AV", 0.0),
+    ] {
+        let ours = kerning(id, text);
+        assert!((ours - risc_os).abs() < 0.02, "{id} {text}: {ours}");
+    }
+}
+
+#[test]
+fn stage3_reversed_text_ends_at_the_origin() {
+    let fonts = fonts(&["Trinity.Medium"]);
+    let width = fonts.text_width(1, EM, "Ag").unwrap();
+    let advance = fonts.text_width(1, EM, "A").unwrap();
+    let plain = lefts(&fonts, 1, TextFlags::default(), "Ag");
+    let reversed = lefts(&fonts, 1, REVERSED, "Ag");
+    // A is still first, but is now on the right.
+    assert!((reversed[0] - (plain[0] - advance)).abs() < 0.01);
+    assert!((reversed[1] - (plain[1] - advance - width)).abs() < 0.01);
+
+    let both = TextFlags {
+        kerned: true,
+        ..REVERSED
+    };
+    let closer = lefts(&fonts, 1, both, "AV")[1] - lefts(&fonts, 1, REVERSED, "AV")[1];
+    let kerning =
+        lefts(&fonts, 1, TextFlags::default(), "AV")[1] - lefts(&fonts, 1, KERNED, "AV")[1];
+    assert!(closer > 0.0 && (closer - kerning).abs() < 0.01);
+}
+
+/// `!Draw` rounded the position to half a pixel, which is 256 units.
+#[test]
+fn stage3_underlined_text_matches_draw() {
+    let before = include_bytes!("data/draw147_underline_before.aff");
+    let after = include_bytes!("data/draw147_underline_after.aff");
+    let mut ours = DrawDocument::parse(before).unwrap().objects;
+    let fonts = DrawingFonts::new(&ours);
+    let drawn = draw_all(&ours);
+    let mut selection = Selection::default();
+    selection.add(1);
+    selection.add(2);
+    convert_to_path(&mut ours, &selection, &fonts);
+    // The paths are in whole units, so the edges can differ by a step of the antialiasing.
+    let converted = draw_all(&ours);
+    let pixels = converted.data().iter().zip(drawn.data());
+    let worst = pixels.map(|(a, b)| a.abs_diff(*b)).max();
+    assert!(worst <= Some(16), "{worst:?}");
+
+    let groups = |objects: &[DrawObject]| -> Vec<Vec<PathObject>> {
+        let groups = objects.iter().filter_map(|object| match object {
+            DrawObject::Group(group) => Some(&group.children),
+            _ => None,
+        });
+        groups
+            .map(|children| {
+                let paths = children.iter().map(|child| match child {
+                    DrawObject::Path(path) => path.clone(),
+                    other => panic!("not a path: {other:?}"),
+                });
+                paths.collect()
+            })
+            .collect()
+    };
+    let (ours, theirs) = (
+        groups(&ours),
+        groups(&DrawDocument::parse(after).unwrap().objects),
+    );
+    assert_eq!((ours.len(), theirs.len()), (2, 2));
+    for (ours, theirs) in ours.iter().flatten().zip(theirs.iter().flatten()) {
+        assert_eq!(ours.style, theirs.style);
+        let edges = |b: DrawBBox| [b.x0, b.y0, b.x1, b.y1];
+        for (a, b) in edges(ours.bbox).into_iter().zip(edges(theirs.bbox)) {
+            assert!((a - b).abs() <= 450, "{:?} {:?}", ours.bbox, theirs.bbox);
+        }
+    }
+    assert_eq!(ours[0].len(), theirs[0].len());
+}
+
+fn draw_all(objects: &[DrawObject]) -> Pixmap {
+    let doc = DrawDocument {
+        major_version: 201,
+        minor_version: 0,
+        creator: *b"test        ",
+        bbox: DrawBBox {
+            x0: 0,
+            y0: 0,
+            x1: 0,
+            y1: 0,
+        },
+        objects: objects.to_vec(),
+    };
+    let view = ViewTransform::fit_bounds(
+        Rect::new(0.0, 450_000.0, 220_000.0, 550_000.0),
+        440,
+        200,
+        0.0,
+    );
+    render_document_to_pixmap(&doc, 440, 200, [255; 4], view).unwrap()
+}
+
+/// `!Draw` puts the line through the letters from about 72 point: see `docs/fixes.md`.
+#[test]
+fn stage3_large_text_is_underlined_like_small_text() {
+    let fonts = fonts(&["Trinity.Medium"]);
+    let flags = TextFlags {
+        underlined: true,
+        ..TextFlags::default()
+    };
+    for points in [10, 90] {
+        let size = points * 640;
+        let line = fonts.underline(1, (size, size), Affine::IDENTITY, flags, "Ag");
+        let line = line.unwrap().bounding_box();
+        let size = f64::from(size);
+        assert_eq!(
+            (line.y1, line.y0),
+            (-25.0 * size / 256.0, -40.0 * size / 256.0)
+        );
+    }
 }

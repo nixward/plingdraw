@@ -7,8 +7,8 @@ use crate::drawfile::{
 };
 use crate::selection::Selection;
 use crate::transform::{
-    FontMetrics, TRANSFORMED_TEXT, affine, field, path_bbox, point, read_coord, text_matrix,
-    text_string, update_bbox,
+    FontMetrics, TRANSFORMED_TEXT, TextFlags, affine, field, path_bbox, point, read_coord,
+    text_matrix, text_string, update_bbox,
 };
 use kurbo::{Affine, BezPath, PathEl};
 
@@ -61,8 +61,8 @@ fn convert(object: &mut DrawObject, fonts: &dyn FontMetrics) {
             let size = (text.font_size_x, text.font_size_y);
             let at = Affine::translate(baseline.to_vec2());
             fonts
-                .outlines(text.font_id, size, at, &text.text)
-                .map(|letters| outlined(letters, text.fill, text.bbox))
+                .outlines(text.font_id, size, at, TextFlags::default(), &text.text)
+                .map(|letters| outlined(None, letters, text.fill, text.bbox))
         }
         DrawObject::Raw {
             object_type: TRANSFORMED_TEXT,
@@ -73,9 +73,11 @@ fn convert(object: &mut DrawObject, fonts: &dyn FontMetrics) {
             let at = affine(text_matrix(payload));
             let text = decode_latin1(text_string(payload));
             let fill = DrawColor(read_u32(payload, field::TEXT_FILL));
+            let (font_id, flags) = (payload[field::TEXT_FONT], TextFlags::of(payload));
+            let underline = fonts.underline(font_id, size, at, flags, &text);
             fonts
-                .outlines(payload[field::TEXT_FONT], size, at, &text)
-                .map(|letters| outlined(letters, fill, *bbox))
+                .outlines(font_id, size, at, flags, &text)
+                .map(|letters| outlined(underline, letters, fill, *bbox))
         }
         _ => None,
     };
@@ -86,13 +88,20 @@ fn convert(object: &mut DrawObject, fonts: &dyn FontMetrics) {
 
 /// Makes the object that replaces a text object (`0x236e4`).
 ///
-/// Text with no ink, such as spaces, becomes an empty group that keeps `text_bbox`.
-fn outlined(letters: Vec<BezPath>, fill: DrawColor, text_bbox: DrawBBox) -> DrawObject {
-    let mut paths: Vec<_> = letters
+/// Text with no ink, such as spaces, becomes an empty group that keeps `text_bbox`. An
+/// underline comes before the letters.
+fn outlined(
+    underline: Option<BezPath>,
+    letters: Vec<BezPath>,
+    fill: DrawColor,
+    text_bbox: DrawBBox,
+) -> DrawObject {
+    let underline = underline.map(|line| filled_path(line, fill, WindingRule::NonZero));
+    let letters = letters
         .into_iter()
         .filter(|letter| !letter.is_empty())
-        .map(|letter| letter_path(letter, fill))
-        .collect();
+        .map(|letter| filled_path(letter, fill, WindingRule::EvenOdd));
+    let mut paths: Vec<_> = underline.into_iter().chain(letters).collect();
     if paths.len() == 1 {
         return paths.remove(0);
     }
@@ -103,8 +112,8 @@ fn outlined(letters: Vec<BezPath>, fill: DrawColor, text_bbox: DrawBBox) -> Draw
     })
 }
 
-/// A letter, with the style the Font Manager gives it.
-fn letter_path(letter: BezPath, fill: DrawColor) -> DrawObject {
+/// A letter or underline, with the style the Font Manager gives it.
+fn filled_path(outline: BezPath, fill: DrawColor, winding: WindingRule) -> DrawObject {
     let mut path = PathObject {
         bbox: DrawBBox {
             x0: 0,
@@ -116,10 +125,10 @@ fn letter_path(letter: BezPath, fill: DrawColor) -> DrawObject {
         outline: DrawColor::TRANSPARENT,
         outline_width: 0,
         style: PathStyle {
-            winding: WindingRule::EvenOdd,
+            winding,
             ..PathStyle::default()
         },
-        path: storable(&letter),
+        path: storable(&outline),
     };
     path.bbox = path_bbox(&path);
     DrawObject::Path(path)

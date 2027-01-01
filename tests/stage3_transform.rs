@@ -319,7 +319,14 @@ fn stage3_text_areas_stretch_only_with_one_column() {
 fn stage3_fonts_measure_text_through_its_matrix() {
     struct Corner;
     impl FontMetrics for Corner {
-        fn text_box(&self, _: u8, size: (i32, i32), at: Affine, _: &str) -> Option<Rect> {
+        fn text_box(
+            &self,
+            _: u8,
+            size: (i32, i32),
+            at: Affine,
+            _: TextFlags,
+            _: &str,
+        ) -> Option<Rect> {
             let far = Point::new(size.0.into(), size.1.into());
             Some(Rect::from_points(at * Point::ORIGIN, at * far))
         }

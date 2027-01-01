@@ -817,10 +817,8 @@ Implemented in `src/fonts.rs` and `render_text` in `src/render.rs`. The boxes ar
   the font size, with the top 7/8 of the height above the baseline.
 - Transformed text in a missing font is an error. `0xDEFC` fills the box of any object that gives an error with
   colour 1, and writes the error there in characters of 16 by 32 OS units. Font 0 draws nothing.
-- **Not ported:** the flags of transformed text at `+0x30` for kerning (1), right to left (2) and underlining (4),
-  which `!Draw` has no menu entries for, and the limit of 1 point on the screen, below which upright text is in the
-  system font and transformed text is not drawn.
-- **Not drawn yet:** text areas.
+- **Not ported:** the limit of 1 point on the screen, below which upright text is in the system font and transformed
+  text is not drawn.
 
 The port uses fonts installed on Linux. Each was chosen by comparing boxes with those `!Draw` saved:
 
@@ -839,6 +837,47 @@ The port uses fonts installed on Linux. Each was chosen by comparing boxes with 
 - Line spacing uses the boxes in the headers of the RISC OS `Outlines` files, with each edge rounded to an OS unit.
   This gives the spacing in the reference session exactly.
 - `Map,aff` was saved by an older `!Draw` that rounded boxes outwards to 256 units.
+
+### Flags of transformed text
+
+The word at `+0x30`, used from `0xD948`. `!Draw` has no menu entries that set it. All three were tried in the live
+program.
+
+| Bit | Meaning | Drawn with | Measured (`0x1E148`) |
+|---:|---|---|---|
+| 0 | Kerned | `Font_Paint` bit 9 | Yes |
+| 1 | Right to left | `Font_Paint` bit 10 | Yes |
+| 2 | Underlined | Control code 25 | No, so the line can be outside the box |
+
+- Right to left puts each character to the left of the one before, and the text ends at its origin.
+- The underline starts 25/256 of the font size below the baseline and is 15/256 thick, downwards. It is as long as the
+  text, spaces included. In text above about 72 point it moves up to the baseline: see [fixes.md](fixes.md).
+- Convert to path makes the underline the first path in the group, with the non-zero winding rule. **Verified** with
+  `tests/data/draw147_underline_before.aff` and `_after.aff`.
+- Of the RISC OS fonts only Trinity and Homerton have kerning pairs. The port uses the pairs of the Linux font, which
+  differ: AT in Trinity is 0.111 em closer, but 0.054 in Nimbus Roman.
+
+### Text areas
+
+Implemented in `src/text_area.rs`. `tests/data/text_areas.aff` was made for this and compared by eye with the live
+program, as was `Map,aff`: the lines break in the same places.
+
+| Address | Function |
+|---|---|
+| `0x25A28` | Lays out the text |
+| `0x24D4C` | Reads the commands |
+| `0x24A48`, `0x24670` | `\L`, `\P` and `\M`; `\F` |
+| `0x25448` | Splits a line |
+| `0x2576C` | Whether a line fits in the column |
+| `0x257F4` | Draws a line |
+| `0x25F04` | Checks the commands when a file is loaded |
+
+- Leading and the gap between paragraphs start at 10 point, both margins at 1 point, and alignment at left.
+- The first baseline is the leading below the top of the column. Only the bottom of the column is checked, so a line
+  goes to the next column if its baseline or its ink would be below it. Text that does not fit in the last column is not drawn.
+- A newline counts as a space. An empty line ends the paragraph.
+- Colour, underlining and height carry on into later paragraphs.
+- `\B` only affects anti-aliasing, so the port ignores it.
 
 ## Undo and redo
 

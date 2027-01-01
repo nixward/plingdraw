@@ -10,7 +10,7 @@ use plingdraw::drawfile::{DrawBBox, DrawColor, DrawDocument, DrawObject, TextObj
 use plingdraw::path_entry::Coord;
 use plingdraw::selection::Selection;
 use plingdraw::text_entry::{MAX_EDITED_LEN, TextEntry, TextStyle, edit_text, editable_text};
-use plingdraw::transform::{FontMetrics, NoFonts};
+use plingdraw::transform::{FontMetrics, NoFonts, TextFlags};
 
 const TRANSFORMED_TEXT: u32 = 12;
 
@@ -42,7 +42,14 @@ struct Trinity;
 
 impl FontMetrics for Trinity {
     /// Boxes from the reference file, relative to the baseline.
-    fn text_box(&self, font: u8, _: (i32, i32), at: Affine, text: &str) -> Option<Rect> {
+    fn text_box(
+        &self,
+        font: u8,
+        _: (i32, i32),
+        at: Affine,
+        _: TextFlags,
+        text: &str,
+    ) -> Option<Rect> {
         assert_eq!(font, 1);
         let ink = match text {
             "Agp" => Rect::new(65.0, -1785.0, 6944.0, 5536.0),

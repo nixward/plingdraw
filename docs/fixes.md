@@ -116,6 +116,18 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
   `src/history.rs`.
 - **Test:** `stage4_large_changes_can_be_undone`.
 
+### Underline of large text
+
+- **`!Draw`:** in text above about 72 point, multiplied by the zoom, the underline of transformed text jumps up to the
+  baseline and goes through letters like g. The same text is underlined normally when zoomed out.
+- **Cause:** `0xD948` reads the position and thickness from `+14` and `+15` of the block that `Font_ReadFontMetrics`
+  returns, which are part of the font's height. They are at `+28` and `+29`. In smaller text the bytes read are 0,
+  which means the defaults.
+- **Known from:** the live program, at 90 point.
+- **Port:** uses the defaults at every size, not the font's own numbers, so that other text matches `!Draw`.
+  `Underline` in `src/fonts.rs`.
+- **Test:** `stage3_large_text_is_underlined_like_small_text`.
+
 ## Not covered here
 
 Some differences are limits of the port, not decisions: bounding boxes ignore dashes and triangle caps, and

@@ -541,7 +541,7 @@ Every object starts on a **4-byte boundary** with `object_type: u32` (`+0x00`) a
 - `+0x18..0x30` (`24..48`): **6-word Affine Matrix `[a, b, c, d, e, f]` (`[i32; 6]`)**:
   - `a, b, c, d` are **signed 16.16 fixed-point** (`val as f64 / 65536.0`); `e, f` are **Draw units** (`1/640 pt`).
   - Maps local point `(x, y)` relative to `(base_x, base_y)` (or Draw coordinate transform `x' = a*x + c*y + e`, `y' = b*x + d*y + f`; note in both `Map,aff` instances `e = 0, f = 0` and `(base_x, base_y)` at `+0x48..+0x50` gives the transformed baseline anchor `(188237, 184750)` and `(27078, 164077)` directly inside `bbox`!).
-- `+0x30` (`48`): `font_flags: u32` (bit 0 = kerned, bit 1 = right-to-left; `0` in `Map,aff`)
+- `+0x30` (`48`): `font_flags: u32` (bit 0 = kerned, bit 1 = right-to-left, bit 2 = underlined; `0` in `Map,aff`)
 - `+0x34` (`52`): `fill_colour: u32`, `+0x38` (`56`): `bg_hint_colour: u32`
 - `+0x3C` (`60`): `text_style: u32` (`font_id` in bits `0..7`)
 - `+0x40` (`64`): `x_size: u32`, `+0x44` (`68`): `y_size: u32`

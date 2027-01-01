@@ -3,10 +3,11 @@
 //!
 //! The Font Manager puts each character after the one before, as `!Draw` never asks for
 //! kerning in new text (`0xd1cc`). Ordinary text shaping would add kerning and ligatures, so
-//! the outlines and widths come straight from the font.
+//! the outlines and widths come straight from the font. Only text with the kerning flag uses
+//! the font's pairs.
 
 use crate::drawfile::DrawObject;
-use crate::transform::FontMetrics;
+use crate::transform::{FontMetrics, TextFlags};
 use cosmic_text::fontdb::{Database, Family, Query, Style, Weight};
 use cosmic_text::ttf_parser::{Face, GlyphId, OutlineBuilder};
 use kurbo::{Affine, BezPath, Point, Rect, Shape};
@@ -15,6 +16,37 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 /// Draw units in an OS unit, which the Font Manager measures whole fonts in.
 const OS_UNIT: f64 = 256.0;
+
+/// An underline, in 256ths of the font size from the baseline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Underline {
+    /// The top edge, which is negative below the baseline.
+    pub position: i8,
+    pub thickness: u8,
+}
+
+impl Underline {
+    /// What `!Draw` uses for the underline flag (`0xdaa8`), except in large text: see
+    /// `docs/fixes.md`.
+    const DEFAULT: Self = Self {
+        position: -25,
+        thickness: 15,
+    };
+
+    /// The line from `x0` to `x1`, in text with its baseline at 0.
+    pub(crate) fn path(self, font_height: f64, x0: f64, x1: f64) -> BezPath {
+        let top = f64::from(self.position) * font_height / 256.0;
+        let bottom = top - f64::from(self.thickness) * font_height / 256.0;
+        let (left, right) = (x0.min(x1), x0.max(x1));
+        let mut path = BezPath::new();
+        path.move_to((left, bottom));
+        path.line_to((right, bottom));
+        path.line_to((right, top));
+        path.line_to((left, top));
+        path.close_path();
+        path
+    }
+}
 
 /// Fonts that stand in for the system font.
 const SYSTEM_FONTS: &[&str] = &["DejaVu Sans Mono", "Liberation Mono", "Nimbus Mono PS"];
@@ -34,6 +66,8 @@ struct RiscOsFamily {
     /// Fonts with the same widths, the best match first.
     linux: &'static [&'static str],
     encoding: Encoding,
+    /// The RISC OS fonts have kerning pairs, so the Linux ones are used.
+    kerned: bool,
     /// Bottom and top of the box around every character, for an em of 1: medium, medium
     /// italic, bold and bold italic. From the headers of the `Outlines` files.
     extent: [(f64, f64); 4],
@@ -44,6 +78,7 @@ const FAMILIES: [RiscOsFamily; 6] = [
         name: "Trinity",
         linux: &["Nimbus Roman", "Liberation Serif"],
         encoding: Encoding::Latin1,
+        kerned: true,
         extent: [
             (-0.272, 0.914),
             (-0.278, 0.968),
@@ -55,6 +90,7 @@ const FAMILIES: [RiscOsFamily; 6] = [
         name: "Homerton",
         linux: &["Nimbus Sans", "Liberation Sans"],
         encoding: Encoding::Latin1,
+        kerned: true,
         // The oblique fonts are the upright ones, slanted.
         extent: [
             (-0.310, 0.944),
@@ -67,6 +103,7 @@ const FAMILIES: [RiscOsFamily; 6] = [
         name: "Corpus",
         linux: &["Nimbus Mono PS", "Liberation Mono"],
         encoding: Encoding::Latin1,
+        kerned: false,
         extent: [
             (-140.0 / 393.0, 308.0 / 393.0),
             (-140.0 / 393.0, 308.0 / 393.0),
@@ -78,6 +115,7 @@ const FAMILIES: [RiscOsFamily; 6] = [
         name: "NewHall",
         linux: &["C059"],
         encoding: Encoding::Latin1,
+        kerned: false,
         extent: [
             (-0.216, 0.978),
             (-0.228, 0.968),
@@ -89,12 +127,14 @@ const FAMILIES: [RiscOsFamily; 6] = [
         name: "Selwyn",
         linux: &["D050000L"],
         encoding: Encoding::Symbol,
+        kerned: false,
         extent: [(-0.144, 0.820); 4],
     },
     RiscOsFamily {
         name: "Sidney",
         linux: &["Standard Symbols PS"],
         encoding: Encoding::Symbol,
+        kerned: false,
         extent: [(-0.294, 1.010); 4],
     },
 ];
@@ -146,15 +186,24 @@ fn installed(families: &[&'static str], bold: bool, italic: bool) -> Option<Arc<
 }
 
 /// A font that a drawing uses and that there is a match for.
-struct Font {
+pub(crate) struct Font {
     file: Arc<FontFile>,
     encoding: Encoding,
+    kerned: bool,
     extent: (f64, f64),
+}
+
+/// A character in some font and size, in Draw units.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Letter {
+    /// Its origin is at 0, and it is empty if the character has no ink.
+    pub outline: BezPath,
+    pub advance: f64,
 }
 
 impl Font {
     /// Finds a font by its RISC OS name, such as `Trinity.Medium.Italic`.
-    fn find(name: &str) -> Option<Self> {
+    pub(crate) fn find(name: &str) -> Option<Self> {
         // A name can have an encoding or a matrix after it: `\FTrinity.Medium\ELatin1`.
         let name = name.strip_prefix("\\F").unwrap_or(name);
         let name = name.split('\\').next().unwrap_or(name);
@@ -171,8 +220,88 @@ impl Font {
         Some(Self {
             file: installed(family.linux, bold, italic)?,
             encoding: family.encoding,
+            kerned: family.kerned,
             extent: family.extent[usize::from(bold) * 2 + usize::from(italic)],
         })
+    }
+
+    /// Each character of some text. `size` is the font width and height.
+    pub(crate) fn letters(
+        &self,
+        size: (f64, f64),
+        text: impl IntoIterator<Item = char>,
+    ) -> Option<Vec<Letter>> {
+        let face = self.file.face()?;
+        let em = f64::from(face.units_per_em());
+        let scale = Affine::scale_non_uniform(size.0 / em, size.1 / em);
+        let letters = text.into_iter().map(|c| {
+            // As in RISC OS, a character that is not in the font takes no space.
+            let Some(glyph) = glyph(&face, self.encoding, c) else {
+                return Letter::default();
+            };
+            Letter {
+                outline: scale * outline(&face, glyph),
+                advance: f64::from(face.glyph_hor_advance(glyph).unwrap_or(0)) * size.0 / em,
+            }
+        });
+        Some(letters.collect())
+    }
+
+    /// Changes to the spaces after each character, for a font size of 1.
+    fn kerning(&self, text: &str) -> Vec<f64> {
+        let characters: Vec<char> = text.chars().map(riscos_latin1).collect();
+        let mut kerning = vec![0.0; characters.len()];
+        let face = rustybuzz::Face::from_slice(&self.file.data, self.file.index);
+        let Some(face) = face.filter(|_| self.kerned) else {
+            return kerning;
+        };
+        let off = |tag: &[u8; 4]| {
+            rustybuzz::Feature::new(rustybuzz::ttf_parser::Tag::from_bytes(tag), 0, ..)
+        };
+        let features = [off(b"liga"), off(b"clig"), off(b"calt"), off(b"ccmp")];
+        let em = f64::from(face.units_per_em());
+        for (pair, kerning) in characters.windows(2).zip(&mut kerning) {
+            let mut buffer = rustybuzz::UnicodeBuffer::new();
+            pair.iter().for_each(|&c| buffer.add(c, 0));
+            buffer.set_direction(rustybuzz::Direction::LeftToRight);
+            buffer.set_script(rustybuzz::script::LATIN);
+            let shaped = rustybuzz::shape(&face, &features, buffer);
+            if let ([first, _], [glyph, _]) = (shaped.glyph_positions(), shaped.glyph_infos())
+                && let Ok(id) = u16::try_from(glyph.glyph_id)
+            {
+                let advance = face
+                    .glyph_hor_advance(rustybuzz::ttf_parser::GlyphId(id))
+                    .unwrap_or(0);
+                *kerning = f64::from(first.x_advance - i32::from(advance)) / em;
+            }
+        }
+        kerning
+    }
+
+    /// The outlines of some text that starts at the origin, and where it ends.
+    fn set(&self, size: (i32, i32), flags: TextFlags, text: &str) -> Option<(Vec<BezPath>, f64)> {
+        let size = (f64::from(size.0), f64::from(size.1));
+        let letters = self.letters(size, text.chars())?;
+        let kerning = if flags.kerned {
+            self.kerning(text)
+        } else {
+            vec![0.0; letters.len()]
+        };
+        let mut x = 0.0;
+        let outlines = letters.into_iter().zip(kerning).map(|(letter, kerning)| {
+            if flags.reversed {
+                x -= letter.advance;
+            }
+            let outline = Affine::translate((x, 0.0)) * letter.outline;
+            if flags.reversed {
+                x -= kerning * size.0;
+            } else {
+                x += letter.advance + kerning * size.0;
+            }
+            outline
+        });
+        let outlines = outlines.collect();
+        Some((outlines, x))
     }
 }
 
@@ -204,6 +333,13 @@ impl DrawingFonts {
     fn font(&self, font_id: u8) -> Option<&Font> {
         self.fonts.get(&font_id)?.1.as_ref()
     }
+
+    /// Bottom and top of the box around any character, in whole OS units.
+    fn extent(&self, font_id: u8, size: (i32, i32)) -> Option<(f64, f64)> {
+        let (bottom, top) = self.font(font_id)?.extent;
+        let os_units = |edge: f64| (edge * f64::from(size.1) / OS_UNIT).round();
+        Some((os_units(bottom), os_units(top)))
+    }
 }
 
 impl FontMetrics for DrawingFonts {
@@ -212,9 +348,10 @@ impl FontMetrics for DrawingFonts {
         font_id: u8,
         size: (i32, i32),
         transform: Affine,
+        flags: TextFlags,
         text: &str,
     ) -> Option<Rect> {
-        let letters = self.outlines(font_id, size, Affine::IDENTITY, text)?;
+        let (letters, _) = self.font(font_id)?.set(size, flags, text)?;
         // Each letter's box is transformed, not its outline: see `docs/quirks.md`.
         let ink = letters
             .iter()
@@ -227,9 +364,8 @@ impl FontMetrics for DrawingFonts {
     }
 
     fn line_height(&self, font_id: u8, size: (i32, i32)) -> Option<i32> {
-        let (bottom, top) = self.font(font_id)?.extent;
-        let os_units = |edge: f64| (edge * f64::from(size.1) / OS_UNIT).round();
-        Some(((os_units(top) - os_units(bottom)) * OS_UNIT) as i32)
+        let (bottom, top) = self.extent(font_id, size)?;
+        Some(((top - bottom) * OS_UNIT) as i32)
     }
 
     fn outlines(
@@ -237,24 +373,34 @@ impl FontMetrics for DrawingFonts {
         font_id: u8,
         size: (i32, i32),
         transform: Affine,
+        flags: TextFlags,
         text: &str,
     ) -> Option<Vec<BezPath>> {
-        let font = self.font(font_id)?;
-        let face = font.file.face()?;
-        let em = f64::from(face.units_per_em());
-        let scale = Affine::scale_non_uniform(f64::from(size.0) / em, f64::from(size.1) / em);
-        let mut x = 0.0;
-        let letters = text.chars().map(|c| {
-            // As in RISC OS, a character that is not in the font takes no space.
-            let Some(glyph) = glyph(&face, font.encoding, c) else {
-                return BezPath::new();
-            };
-            let mut letter = outline(&face, glyph);
-            letter.apply_affine(transform * scale * Affine::translate((x, 0.0)));
-            x += f64::from(face.glyph_hor_advance(glyph).unwrap_or(0));
-            letter
-        });
-        Some(letters.collect())
+        let (mut letters, _) = self.font(font_id)?.set(size, flags, text)?;
+        for letter in &mut letters {
+            letter.apply_affine(transform);
+        }
+        Some(letters)
+    }
+
+    fn underline(
+        &self,
+        font_id: u8,
+        size: (i32, i32),
+        transform: Affine,
+        flags: TextFlags,
+        text: &str,
+    ) -> Option<BezPath> {
+        if !flags.underlined {
+            return None;
+        }
+        let (_, end) = self.font(font_id)?.set(size, flags, text)?;
+        Some(transform * Underline::DEFAULT.path(size.1.into(), 0.0, end))
+    }
+
+    fn text_width(&self, font_id: u8, size: (i32, i32), text: &str) -> Option<f64> {
+        let (_, end) = self.font(font_id)?.set(size, TextFlags::default(), text)?;
+        Some(end)
     }
 }
 

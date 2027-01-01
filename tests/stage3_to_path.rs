@@ -9,7 +9,7 @@ use kurbo::{Affine, BezPath, Rect, Shape};
 use plingdraw::drawfile::*;
 use plingdraw::selection::Selection;
 use plingdraw::to_path::{can_convert, convert_to_path};
-use plingdraw::transform::{FontMetrics, NoFonts};
+use plingdraw::transform::{FontMetrics, NoFonts, TextFlags};
 use std::collections::HashMap;
 
 fn load(bytes: &[u8]) -> Vec<DrawObject> {
@@ -159,7 +159,7 @@ impl RiscOsFonts {
 }
 
 impl FontMetrics for RiscOsFonts {
-    fn text_box(&self, _: u8, _: (i32, i32), _: Affine, _: &str) -> Option<Rect> {
+    fn text_box(&self, _: u8, _: (i32, i32), _: Affine, _: TextFlags, _: &str) -> Option<Rect> {
         None
     }
 
@@ -168,6 +168,7 @@ impl FontMetrics for RiscOsFonts {
         font_id: u8,
         size: (i32, i32),
         transform: Affine,
+        _: TextFlags,
         text: &str,
     ) -> Option<Vec<BezPath>> {
         let (font, expected_size, matrix, outlines) = &self.0[text];
@@ -202,11 +203,18 @@ fn stage3_convert_to_path_only_changes_the_selection() {
 struct Blank;
 
 impl FontMetrics for Blank {
-    fn text_box(&self, _: u8, _: (i32, i32), _: Affine, _: &str) -> Option<Rect> {
+    fn text_box(&self, _: u8, _: (i32, i32), _: Affine, _: TextFlags, _: &str) -> Option<Rect> {
         None
     }
 
-    fn outlines(&self, _: u8, _: (i32, i32), _: Affine, text: &str) -> Option<Vec<BezPath>> {
+    fn outlines(
+        &self,
+        _: u8,
+        _: (i32, i32),
+        _: Affine,
+        _: TextFlags,
+        text: &str,
+    ) -> Option<Vec<BezPath>> {
         Some(vec![BezPath::new(); text.chars().count()])
     }
 }
@@ -272,10 +280,17 @@ fn stage3_quadratic_outlines_become_the_same_cubic_curves() {
         }
     }
     impl FontMetrics for Quadratic {
-        fn text_box(&self, _: u8, _: (i32, i32), _: Affine, _: &str) -> Option<Rect> {
+        fn text_box(&self, _: u8, _: (i32, i32), _: Affine, _: TextFlags, _: &str) -> Option<Rect> {
             None
         }
-        fn outlines(&self, _: u8, _: (i32, i32), _: Affine, _: &str) -> Option<Vec<BezPath>> {
+        fn outlines(
+            &self,
+            _: u8,
+            _: (i32, i32),
+            _: Affine,
+            _: TextFlags,
+            _: &str,
+        ) -> Option<Vec<BezPath>> {
             Some(vec![Self::letter()])
         }
     }

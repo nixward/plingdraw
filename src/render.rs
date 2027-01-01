@@ -7,8 +7,10 @@ use crate::drawfile::{
 use crate::fonts::{DrawingFonts, system_outlines};
 use crate::grid::{Grid, GridKind, SIN_60};
 use crate::sprite::DESKTOP_COLOURS;
+use crate::text_area;
 use crate::transform::{
-    FontMetrics, TRANSFORMED_TEXT, affine, field, point, read_coord, text_matrix, text_string,
+    FontMetrics, TEXT_AREA, TRANSFORMED_TEXT, TextFlags, affine, field, point, read_coord,
+    text_matrix, text_string,
 };
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use tiny_skia::{
@@ -303,7 +305,21 @@ pub fn render_objects(
             } if payload.len() >= field::TEXT_STRING => {
                 render_transformed_text(pixmap, payload, *bbox, fonts, view);
             }
+            DrawObject::Raw {
+                object_type: TEXT_AREA,
+                payload,
+                ..
+            } => render_text_area(pixmap, payload, view),
             _ => {}
+        }
+    }
+}
+
+/// Draws a text area (`0x25a28`). Text can go outside its columns.
+fn render_text_area(pixmap: &mut PixmapMut<'_>, payload: &[u8], view: ViewTransform) {
+    for line in text_area::layout(payload) {
+        for (shape, colour) in line.shapes {
+            fill_letters(pixmap, &[shape], colour, None, view);
         }
     }
 }
@@ -320,7 +336,7 @@ fn render_text(
     let at = Affine::translate(baseline.to_vec2());
     let letters = match text.font_id {
         0 => None,
-        id => fonts.outlines(id, size, at, &text.text),
+        id => fonts.outlines(id, size, at, TextFlags::default(), &text.text),
     }
     .unwrap_or_else(|| system_outlines(size, baseline, &text.text));
     fill_letters(pixmap, &letters, text.fill, None, view);
@@ -342,8 +358,13 @@ fn render_transformed_text(
     }
     let size = read_coord(payload, field::TEXT_SIZE);
     let text = decode_latin1(text_string(payload));
-    match fonts.outlines(font_id, size, affine(text_matrix(payload)), &text) {
-        Some(letters) => fill_letters(pixmap, &letters, fill, None, view),
+    let at = affine(text_matrix(payload));
+    let flags = TextFlags::of(payload);
+    match fonts.outlines(font_id, size, at, flags, &text) {
+        Some(mut letters) => {
+            letters.extend(fonts.underline(font_id, size, at, flags, &text));
+            fill_letters(pixmap, &letters, fill, None, view);
+        }
         None => {
             let name = fonts.name(font_id).unwrap_or_default();
             render_error(pixmap, &format!("{name} font not found"), bbox, view);

@@ -37,6 +37,7 @@ pub(crate) mod field {
     pub const MATRIX: usize = 16;
     pub const SPRITE: usize = 16;
 
+    pub const TEXT_FLAGS: usize = 40;
     pub const TEXT_FILL: usize = 44;
     pub const TEXT_FONT: usize = 52;
     pub const TEXT_SIZE: usize = 56;
@@ -60,13 +61,35 @@ const TRANSFORMED_SPRITE: u32 = 13;
 const SPRITE: u32 = 5;
 const JPEG: u32 = 16;
 
+/// How transformed text is set. `!Draw` has no menu entries for these, but draws them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TextFlags {
+    /// Uses the kerning pairs of the font.
+    pub kerned: bool,
+    /// Each character goes to the left of the one before. The text ends at the origin.
+    pub reversed: bool,
+    pub underlined: bool,
+}
+
+impl TextFlags {
+    /// The flags of a transformed text object (`0xd948`).
+    pub(crate) fn of(payload: &[u8]) -> Self {
+        let bits = read_i32(payload, field::TEXT_FLAGS);
+        Self {
+            kerned: bits & 1 != 0,
+            reversed: bits & 2 != 0,
+            underlined: bits & 4 != 0,
+        }
+    }
+}
+
 /// Measures text, which needs the fonts the drawing uses.
 pub trait FontMetrics {
     /// Box around the inked text after `transform`, in Draw units.
     ///
     /// Text starts at the origin before it is transformed. The Font Manager transforms the
     /// upright box of each character, so the box of rotated text is bigger than its ink:
-    /// see `docs/quirks.md`.
+    /// see `docs/quirks.md`. An underline does not count as ink.
     ///
     /// `None` means the font is missing. `!Draw` then assumes each character is as
     /// wide as the font size.
@@ -75,6 +98,7 @@ pub trait FontMetrics {
         font_id: u8,
         size: (i32, i32),
         transform: Affine,
+        flags: TextFlags,
         text: &str,
     ) -> Option<Rect>;
 
@@ -96,8 +120,26 @@ pub trait FontMetrics {
         _font_id: u8,
         _size: (i32, i32),
         _transform: Affine,
+        _flags: TextFlags,
         _text: &str,
     ) -> Option<Vec<BezPath>> {
+        None
+    }
+
+    /// The line under text with the underline flag, after `transform`.
+    fn underline(
+        &self,
+        _font_id: u8,
+        _size: (i32, i32),
+        _transform: Affine,
+        _flags: TextFlags,
+        _text: &str,
+    ) -> Option<BezPath> {
+        None
+    }
+
+    /// How far text moves the caret, in Draw units. `None` means the font is missing.
+    fn text_width(&self, _font_id: u8, _size: (i32, i32), _text: &str) -> Option<f64> {
         None
     }
 }
@@ -107,7 +149,7 @@ pub trait FontMetrics {
 pub struct NoFonts;
 
 impl FontMetrics for NoFonts {
-    fn text_box(&self, _: u8, _: (i32, i32), _: Affine, _: &str) -> Option<Rect> {
+    fn text_box(&self, _: u8, _: (i32, i32), _: Affine, _: TextFlags, _: &str) -> Option<Rect> {
         None
     }
 }
@@ -826,7 +868,7 @@ pub(crate) fn text_area_colours(payload: &[u8]) -> Option<usize> {
 }
 
 /// Offsets of the bounding boxes of a text area's columns.
-fn columns(payload: &[u8]) -> Vec<usize> {
+pub(crate) fn columns(payload: &[u8]) -> Vec<usize> {
     (field::FIRST_COLUMN..)
         .step_by(field::COLUMN_LEN)
         .take_while(|&at| {
@@ -949,6 +991,7 @@ pub(crate) fn text_bbox(text: &TextObject, fonts: &dyn FontMetrics) -> DrawBBox 
             text.font_id,
             size,
             Affine::translate(point((x, y)).to_vec2()),
+            TextFlags::default(),
             &text.text,
         )
     {
@@ -986,7 +1029,8 @@ fn transformed_text_bbox(payload: &[u8], fonts: &dyn FontMetrics) -> DrawBBox {
     let string = text_string(payload);
     let text = decode_latin1(string);
     let font_id = payload[field::TEXT_FONT];
-    if let Some(ink) = fonts.text_box(font_id, size, affine(matrix), &text) {
+    if let Some(ink) = fonts.text_box(font_id, size, affine(matrix), TextFlags::of(payload), &text)
+    {
         return nearest_box(ink);
     }
     let length = string.len() as f64 * f64::from(size.0);
@@ -1118,7 +1162,7 @@ fn set_bbox(payload: &mut [u8], stored: &mut Option<DrawBBox>, bbox: DrawBBox) {
     }
 }
 
-fn read_box(payload: &[u8], offset: usize) -> DrawBBox {
+pub(crate) fn read_box(payload: &[u8], offset: usize) -> DrawBBox {
     let ((x0, y0), (x1, y1)) = (read_coord(payload, offset), read_coord(payload, offset + 8));
     DrawBBox { x0, y0, x1, y1 }
 }
