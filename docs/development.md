@@ -280,6 +280,8 @@ editing text and the selection of single columns have only been tested without a
 - `!Draw` 1.46, in the ROM of RISC OS 5.30, is a different build from 1.47. It is not known whether it behaves differently.
   There is nothing to port until a difference is found, which needs the same sessions in both. The port follows 1.47.
 - Printing was only tried by printing to a file, and not with a printer. None was set up on the computer used.
+- Positions are rounded to whole Draw units, as in `!Draw`. [proposal-f64.md](proposal-f64.md) weighs up a change to `f64` and
+  a new file format.
 
 ## Sources
 

@@ -52,6 +52,7 @@ Tests that need files from RISC OS are shown as ignored where those are missing.
 | [docs/fixes.md](docs/fixes.md) and [docs/quirks.md](docs/quirks.md) | Each difference from `!Draw`, and each oddity that is copied |
 | [docs/re-draw-binary.md](docs/re-draw-binary.md) | How `!Draw` works |
 | [docs/re-resources-and-formats.md](docs/re-resources-and-formats.md) | Its files, and the DrawFile format |
+| [docs/proposal-f64.md](docs/proposal-f64.md) | An idea for later: more exact coordinates and a new file format |
 
 ## Licence
 

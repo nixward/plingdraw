@@ -25,7 +25,8 @@ Mistakes that the port does fix are in [fixes.md](fixes.md), and how
 
 ## Results that look slightly wrong
 
-Correcting any of these would make files differ from those `!Draw` saves.
+Correcting any of these would make files differ from those `!Draw` saves. [proposal-f64.md](proposal-f64.md)
+discusses those about rounding.
 
 | Quirk | `!Draw` | Port | Known from | Test |
 |---|---|---|---|---|
