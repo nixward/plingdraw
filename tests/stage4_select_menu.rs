@@ -615,13 +615,13 @@ fn stage4_ctrl_z_and_ctrl_y_undo_and_redo() {
     }
 }
 
-/// `!Draw` undoes nothing while there is a caret, and `F8` still does not.
+/// `!Draw` undoes nothing while there is a caret.
 #[test]
-fn stage4_ctrl_z_removes_letters_while_typing() {
+fn stage4_undo_keys_remove_letters_while_typing() {
     let mut driver = Driver::with_squares();
     driver.key(NONE, Key::Tab);
     driver.click(pos2(300.0, 300.0));
-    driver.frame(NONE, vec![Event::Text("ab".into())]);
+    driver.frame(NONE, vec![Event::Text("abc".into())]);
     driver.key(NONE, Key::F8);
     assert_eq!(typed(&driver).as_deref(), Some("ab"));
     driver.key(CTRL, Key::Z);

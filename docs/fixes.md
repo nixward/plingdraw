@@ -417,17 +417,17 @@ here are as in `!Draw`, including every function key.
 New keys: `^N` for New, `^⇧N` for New window, `^P` for Print, `^⇧S` for Save as, `^Y` and `^⇧Z` for Redo, and `^+`, `^-` and `^0` for the zoom. `^D` is
 Duplicate with a selection and zoom 1:1 without one.
 
-- **Undo while typing:** in `!Draw` it does nothing while there is a text caret. `^Z` and the menu remove the last
-  letter, then the caret. In a path `^Z` removes the last point, and it abandons a shape. `F8` still does nothing. `PlingDrawApp::undo_typing_or_step` in `src/app.rs`.
-- **Undo while editing points:** in `!Draw` it does nothing. `^Z` and the menu reverse the last change to the points, back to
-  where editing started, and `^Y` does it again. `F8` still does nothing. `PointTool::undo` in `src/point_tool.rs`.
+- **Undo while typing:** in `!Draw` it does nothing while there is a text caret. `^Z`, `F8` and the menu remove the last
+  letter, then the caret. In a path `^Z` removes the last point, and it abandons a shape. `PlingDrawApp::undo_typing_or_step` in `src/app.rs`.
+- **Undo while editing points:** in `!Draw` it does nothing. `^Z`, `F8` and the menu reverse the last change to the points, back to
+  where editing started, and `^Y` or `F9` does it again. `PointTool::undo` in `src/point_tool.rs`.
 - **Pasting while typing:** text from another program goes into the line, and each line break starts a new one.
 - **Pasting with a selection:** in `!Draw` the pasted objects replace the selection, at its bottom left (`0x2B398`), so
   pasting straight after Copy seems to do nothing. The app keeps the selected objects, and puts the new ones beside
   them, moved by as much as Duplicate does. Pasting again goes one step further. `PlingDrawApp::paste` in `src/app.rs`.
   `paste` in `src/clipboard.rs` still does what `!Draw` does, and is tested against files it saved. Dropping a file
   on the window still replaces the selection.
-- **Tests:** `stage4_ctrl_z_reverses_each_change_to_the_points`, `stage4_pasting_keeps_the_original_and_moves_each_copy`, `stage4_ctrl_z_and_ctrl_y_undo_and_redo`, `stage4_ctrl_z_removes_letters_while_typing`,
+- **Tests:** `stage4_undo_keys_reverse_each_change_to_the_points`, `stage4_pasting_keeps_the_original_and_moves_each_copy`, `stage4_ctrl_z_and_ctrl_y_undo_and_redo`, `stage4_undo_keys_remove_letters_while_typing`,
   `stage4_ctrl_s_saves_to_the_same_file_and_only_asks_if_there_is_none`,
   `stage4_ctrl_n_q_and_w_ask_before_changes_are_lost`, `stage4_zoom_keys_zoom_the_drawing_and_not_the_menus`,
   `stage4_text_from_other_programs_is_pasted_into_the_line_being_typed`.

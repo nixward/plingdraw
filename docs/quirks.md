@@ -46,7 +46,7 @@ Correcting any of these would make files differ from those `!Draw` saves.
 
 | Quirk | `!Draw` | Port | Known from | Test |
 |---|---|---|---|---|
-| Path edit: everything from entering to leaving is one undo step, and `F8` does nothing meanwhile (`^Z` does: see [fixes.md](fixes.md#keys-changed-to-those-of-other-programs)) | `0x10EA4`, `0x29F38` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_a_session_is_one_undo_step_if_it_changes_anything` |
+| Path edit: everything from entering to leaving is one undo step once it is finished | `0x10EA4` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_a_session_is_one_undo_step_if_it_changes_anything` |
 | Path edit: choosing a tool, even Select, does not select the path again, although a click with Select does | `0x10E6C` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_changing_tool_while_editing_keeps_the_path_when_undone` |
 | Path edit: if a control point is picked, it is the end of its segment that is red | `0xF1D0` | `PlingDrawApp::points_overlay` in `src/app.rs` | Code | None |
 | Text entry: Return starts another line, although the `HelpT2` message says it finishes | `0x1CC04` | `new_line` in `src/text_entry.rs` | Live | `stage3_text_session_matches_draw` |
@@ -81,7 +81,6 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | JPEGs: the size of a pixel is rounded down to a whole unit, so at 300 dpi and above they are a little too small | `0x14AF8` | `jpeg` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |
 | JPEGs that do not give dots per inch or centimetre are taken to have 90 per inch, and the shape of their pixels is ignored | `JPEG_Info` in RISC OS | `jpeg_density` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |
 | Undo: changing tool is a step, together with the line of text it completes and the selection it clears, so one undo removes the text | `0x8668` | `PlingDrawApp::set_tool` in `src/app.rs` | Live | `stage4_changing_tool_is_one_step_with_the_line_and_the_selection_like_draw` |
-| Undo with `F8` does nothing while there is a text caret (`^Z` does: see [fixes.md](fixes.md#keys-changed-to-those-of-other-programs)), even if nothing has been typed | `0x29F38` | `PlingDrawApp::can_undo` in `src/app.rs` | Live | `stage4_changing_tool_is_one_step_with_the_line_and_the_selection_like_draw` |
 
 ## Changed to conventional behaviour
 
@@ -115,7 +114,7 @@ for each of these changes. The addresses, code and tests are in [fixes.md](fixes
 | Moving objects does not scroll the window | It does, like other drags | An object could only be moved as far as could be seen | [Moving objects to the edge of the window](fixes.md#moving-objects-to-the-edge-of-the-window) |
 | A portrait drawing opens part of the way down the sheet | It opens at the top | The top of the drawing was out of sight | [Where a drawing opens](fixes.md#where-a-drawing-opens) |
 | `^Z`, `^S`, `^Q` and `^W` clear the selection, snap to the grid, zoom out and zoom in | Undo, save, quit and close | These keys do that in most programs, and some would be pressed by mistake | [Keys changed to those of other programs](fixes.md#keys-changed-to-those-of-other-programs) |
-| Undo does nothing while typing or while points are edited | `^Z` undoes the last letter or change. `F8` still does nothing | Undo works while typing in other programs | [Keys changed to those of other programs](fixes.md#keys-changed-to-those-of-other-programs) |
+| Undo does nothing while typing or while points are edited | `^Z` and `F8` undo the last letter or change | Undo works while typing in other programs, and two undo keys that differ are confusing | [Keys changed to those of other programs](fixes.md#keys-changed-to-those-of-other-programs) |
 | Pasting replaces the selection | The copy goes beside it | Pasting straight after copying seemed to do nothing | [Keys changed to those of other programs](fixes.md#keys-changed-to-those-of-other-programs) |
 | A new view starts with the zoom and grid of new drawings | It starts as a copy of the window where it was chosen | The grid in use was missing, and the zoom could be that of another window | [How a new view starts](fixes.md#how-a-new-view-starts) |
 | With several views, the zoom and grid of the one opened last are saved | Those of the window used to save are | The drawing opened again with settings from a window that the user was not working in | [Which view is saved](fixes.md#which-view-is-saved) |

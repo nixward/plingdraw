@@ -1367,7 +1367,6 @@ impl PlingDrawApp {
             Command::Print => self.print(ctx),
             Command::Quit => self.ask_to_leave(ctx, Leaving::Quit),
             Command::Undo => self.undo_typing_or_step(),
-            Command::UndoStep => self.undo(),
             Command::Redo => self.redo_point_or_step(),
             Command::Tool(tool) => self.set_tool(tool),
             Command::Path { curved } => self.set_tool(Tool::Path(PathTool {
@@ -2044,8 +2043,8 @@ impl PlingDrawApp {
         self.redraw();
     }
 
-    /// Like `!Draw`, nothing can be undone or redone during a drag, while there is a caret, or
-    /// while points are edited (`0x29f38`).
+    /// Whether there is a step to undo. As in `!Draw`, there is none during a drag, while there is a
+    /// caret, or while points are edited (`0x29f38`), but the keys do something else then.
     pub fn can_undo(&self) -> bool {
         self.is_idle() && self.history.can_undo()
     }

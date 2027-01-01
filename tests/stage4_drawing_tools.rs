@@ -199,9 +199,9 @@ fn stage4_return_and_adjust_complete_a_path_and_escape_abandons_it() {
 }
 
 #[test]
-fn stage4_delete_and_ctrl_z_remove_the_last_point() {
+fn stage4_delete_and_undo_keys_remove_the_last_point() {
     let mut driver = Driver::with_tool(CTRL, Key::F9);
-    for at in [A, B, C, A] {
+    for at in [A, B, C, A, B] {
         driver.click(at);
     }
     driver.key(NONE, Key::Delete);

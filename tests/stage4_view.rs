@@ -1554,7 +1554,7 @@ fn stage4_changing_tool_is_one_step_with_the_line_and_the_selection_like_draw() 
     assert!(picked(&driver).is_empty());
     driver.click(left, SELECT, NONE);
     type_keys(&mut driver, "abc");
-    // Nothing can be undone while there is a caret.
+    // No step can be undone while there is a caret, only letters.
     assert!(!driver.app.can_undo());
     undo(&mut driver);
     assert_eq!(driver.app.tool(), Tool::Text);

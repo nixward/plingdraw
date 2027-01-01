@@ -27,10 +27,9 @@ pub enum Command {
     SavePart(SavedPart),
     Print,
     Quit,
-    /// Removes the last letter instead while a line of text is being typed.
+    /// Removes the last letter instead while a line of text is being typed, and reverses the last
+    /// change to the points while they are edited. `!Draw` does neither: see `docs/fixes.md`.
     Undo,
-    /// The same, but like `!Draw` it does nothing while there is a text caret.
-    UndoStep,
     Redo,
     Tool(Tool),
     /// The line or curve tool, open or closed as Auto-close says.
@@ -107,7 +106,7 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     (CTRL, Key::Q, Command::Quit),
     (CTRL, Key::W, Command::CloseWindow),
     (CTRL, Key::Z, Command::Undo),
-    (NONE, Key::F8, Command::UndoStep),
+    (NONE, Key::F8, Command::Undo),
     (CTRL_SHIFT, Key::Z, Command::Redo),
     (CTRL, Key::Y, Command::Redo),
     (NONE, Key::F9, Command::Redo),

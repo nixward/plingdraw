@@ -113,7 +113,7 @@ font is a stretched DejaVu Sans Mono, which takes the same space but does not lo
 
 ### Quirks that are copied
 
-48 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
+47 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
 `!Draw`, they need something that a DrawFile cannot hold, or a change would hardly help anyone. For example:
 
 - Rotating a path also moves it one unit down and left each time.
@@ -184,8 +184,8 @@ program, and "code" that it was only read from its code.
 | `Ctrl+W` | Zoom in | Close this view, or quit if it is the only one | `Ctrl++` |
 
 - **New keys:** `Ctrl+P`, `Ctrl+N`, `Ctrl+Shift+N` for a new window, `Ctrl+O`, `Ctrl+Shift+S`, `Ctrl+Y`, `Ctrl+Shift+Z`, and `Ctrl` with `+`, `-` or `0`.
-- **Undo while working:** `Ctrl+Z` also removes typed letters and the last point of a path, and reverses single changes while
-  points are edited. `F8` does nothing then, as in `!Draw`.
+- **Undo while working:** `Ctrl+Z` and `F8` also remove typed letters and the last point of a path, and reverse single changes while
+  points are edited. In `!Draw`, undo does nothing then.
 - **Paste:** the copy goes beside the selection. In `!Draw` it replaces the selection, so pasting straight after copying
   seems to do nothing.
 

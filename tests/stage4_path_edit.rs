@@ -326,8 +326,6 @@ fn stage4_a_session_is_one_undo_step_if_it_changes_anything() {
     driver.key(CTRL, Key::E);
     driver.drag(B, D, NONE);
     driver.drag(A, B, NONE);
-    // `!Draw` cannot undo while points are edited.
-    driver.key(NONE, Key::F8);
     assert!(!driver.app.can_undo());
     assert_eq!(driver.end(0, 0), driver.in_drawing(B));
     driver.click(C, SELECT);
@@ -350,12 +348,13 @@ fn stage4_a_session_is_one_undo_step_if_it_changes_anything() {
 }
 
 #[test]
-fn stage4_ctrl_z_reverses_each_change_to_the_points() {
+fn stage4_undo_keys_reverse_each_change_to_the_points() {
     let mut driver = Driver::with_selected_line();
     driver.key(CTRL, Key::E);
     driver.drag(B, D, NONE);
     driver.drag(A, B, NONE);
-    driver.key(CTRL, Key::Z);
+    // `F8` does nothing here in `!Draw`.
+    driver.key(NONE, Key::F8);
     assert_eq!(driver.end(0, 0), driver.in_drawing(A));
     assert_eq!(driver.end(0, 1), driver.in_drawing(D));
     driver.key(CTRL, Key::Z);
