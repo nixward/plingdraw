@@ -259,7 +259,7 @@ fn stage4_duplicate_moves_the_copy_and_is_a_zoom_key_without_a_selection() {
     let count = driver.app.objects().len();
     driver.choose("View");
     driver.choose("Zoom 1:1");
-    driver.choose("Zoom in  Ctrl+Plus");
+    driver.choose("Zoom in");
     assert_ne!(driver.app.view().zoom().factor().value(), 1.0);
     driver.key(NONE, Key::Escape);
     driver.frames();
@@ -401,7 +401,7 @@ fn stage4_the_object_menu_groups_justifies_and_blends() {
     let mut driver = Driver::with_squares();
     driver.key(CTRL, Key::A);
     driver.choose("Object");
-    driver.choose("Group  Ctrl+G");
+    driver.choose("Group");
     assert_eq!(driver.corners(), [BOXES[0]]);
     driver.choose("Object");
     driver.choose("Justify  Ctrl+J");
@@ -537,7 +537,7 @@ fn stage4_ctrl_z_removes_letters_while_typing() {
     driver.key(CTRL, Key::Z);
     assert_eq!(typed(&driver).as_deref(), Some("a"));
     driver.choose("Edit");
-    driver.choose("Undo  Ctrl+Z");
+    driver.choose("Undo");
     assert_eq!(typed(&driver).as_deref(), Some(""));
     // Then the caret, and then what was done before.
     driver.key(CTRL, Key::Z);

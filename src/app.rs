@@ -1313,16 +1313,16 @@ impl PlingDrawApp {
         self.run_chosen(ui, chosen);
         ui.separator();
         let entering = self.is_entering();
-        let button = |text: &str| egui::Button::new(text.to_owned());
         let can_move = self.draw.can_end_subpath();
-        if ui.add_enabled(can_move, button("Move")).clicked() {
+        if ui
+            .add_enabled(can_move, egui::Button::new("Move"))
+            .clicked()
+        {
             self.draw.end_subpath();
             ui.close_menu();
         }
-        if ui
-            .add_enabled(entering, button("Complete  Return"))
-            .clicked()
-        {
+        let button = with_key(ui, false, "Complete", Some("Return".into()));
+        if ui.add_enabled(entering, button).clicked() {
             self.complete_entry();
             ui.close_menu();
         }
@@ -1330,7 +1330,8 @@ impl PlingDrawApp {
             self.toggle_auto_close();
             ui.close_menu();
         }
-        if ui.add_enabled(entering, button("Abandon  Esc")).clicked() {
+        let button = with_key(ui, false, "Abandon", Some("Esc".into()));
+        if ui.add_enabled(entering, button).clicked() {
             self.cancel();
             ui.close_menu();
         }
@@ -2139,17 +2140,39 @@ fn pointer_in(view: &View, rect: egui::Rect, position: Pos2) -> Pointer {
     }
 }
 
-/// The text of a menu entry with its key. Sets `chosen` if it is clicked.
+/// A menu entry with the key for its command on the right.
+fn entry<'a>(ui: &Ui, ticked: bool, text: &'a str, command: Command) -> egui::Button<'a> {
+    with_key(ui, ticked, text, shortcuts::key_name(command))
+}
+
+fn with_key<'a>(ui: &Ui, ticked: bool, text: &'a str, key: Option<String>) -> egui::Button<'a> {
+    let button = egui::Button::new(text).selected(ticked);
+    let Some(key) = key else {
+        return button;
+    };
+    // `egui` would use a colour that can hardly be read, above all on a ticked entry.
+    let visuals = ui.visuals();
+    let colour = if ticked {
+        visuals.selection.stroke.color
+    } else {
+        visuals.text_color()
+    };
+    button.shortcut_text(egui::RichText::new(key).color(colour))
+}
+
+/// Adds a menu entry. Sets `chosen` if it is clicked.
 fn item(ui: &mut Ui, enabled: bool, text: &str, command: Command, chosen: &mut Option<Command>) {
-    let button = egui::Button::new(label(text, command));
-    if ui.add_enabled(enabled, button).clicked() {
+    if ui
+        .add_enabled(enabled, entry(ui, false, text, command))
+        .clicked()
+    {
         *chosen = Some(command);
     }
 }
 
 /// The same for something that can be in use. Returns whether it was clicked.
 fn ticked_item(ui: &mut Ui, ticked: bool, text: &str, command: Command) -> bool {
-    let clicked = ui.selectable_label(ticked, label(text, command)).clicked();
+    let clicked = ui.add(entry(ui, ticked, text, command)).clicked();
     if clicked {
         ui.close_menu();
     }
@@ -2213,18 +2236,20 @@ fn paper_menu(ui: &mut Ui, view: &View) -> Option<ViewCommand> {
 /// `!Draw`'s Grid menu.
 fn grid_menu(ui: &mut Ui, grid: &DrawingGrid) -> Option<ViewCommand> {
     let mut chosen = None;
+    for (ticked, text, command) in [
+        (grid.shown, "Show", ViewCommand::ToggleGridShown),
+        (grid.locked, "Lock", ViewCommand::ToggleGridLock),
+    ] {
+        if ticked_item(ui, ticked, text, Command::View(command)) {
+            chosen = Some(command);
+        }
+    }
     let mut entry = |ui: &mut Ui, ticked: bool, text: &str, command: ViewCommand| {
         if ui.selectable_label(ticked, text).clicked() {
             chosen = Some(command);
             ui.close_menu();
         }
     };
-    for (ticked, text, command) in [
-        (grid.shown, "Show", ViewCommand::ToggleGridShown),
-        (grid.locked, "Lock", ViewCommand::ToggleGridLock),
-    ] {
-        entry(ui, ticked, &label(text, Command::View(command)), command);
-    }
     let auto = ViewCommand::ToggleGridAutoAdjust;
     entry(ui, grid.auto_adjust, "Auto adjust", auto);
     ui.separator();
@@ -2354,7 +2379,10 @@ fn zoom_menu(ui: &mut Ui, factor: ZoomFactor) -> Option<ViewCommand> {
         ("1:1", ViewCommand::ZoomReset),
         ("Previous zoom", ViewCommand::ZoomPrevious),
     ] {
-        if ui.button(label(text, Command::View(command))).clicked() {
+        if ui
+            .add(entry(ui, false, text, Command::View(command)))
+            .clicked()
+        {
             chosen = Some(command);
         }
     }

@@ -408,7 +408,7 @@ fn stage4_changes_can_be_discarded() {
     let mut driver = Driver::new(None);
     driver.type_line("gone");
     driver.choose("File");
-    driver.choose("New  Ctrl+N");
+    driver.choose("New");
     assert!(driver.app.is_modified(), "asks first");
     driver.choose("Discard");
     assert!(!driver.app.is_modified());
@@ -416,7 +416,7 @@ fn stage4_changes_can_be_discarded() {
     // If no place to save is chosen, the drawing stays.
     driver.type_line("stays");
     driver.choose("File");
-    driver.choose("New  Ctrl+N");
+    driver.choose("New");
     driver.choose("Save");
     std::thread::sleep(Duration::from_millis(50));
     driver.frames();
@@ -467,7 +467,7 @@ fn stage4_open_replaces_a_drawing_without_changes() {
     // The menu bar does the same.
     driver.app.new_drawing();
     driver.choose("File");
-    driver.choose("Open  Ctrl+O");
+    driver.choose("Open");
     driver.wait_for(|driver| has_text(driver, "other"));
 }
 
@@ -535,7 +535,7 @@ fn stage4_open_waits_for_another_prompt() {
     driver.key(Key::O, Modifiers::CTRL);
     // The file is chosen while the prompt for New is shown.
     driver.choose("File");
-    driver.choose("New  Ctrl+N");
+    driver.choose("New");
     choose.send(file).unwrap();
     std::thread::sleep(Duration::from_millis(50));
     driver.frames();

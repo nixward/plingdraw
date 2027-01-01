@@ -141,15 +141,20 @@ pub fn command(modifiers: Modifiers, key: Key) -> Option<Command> {
         .map(|&(_, _, command)| command)
 }
 
-/// The text of a menu entry, with the key for its command if there is one.
+/// A name with the key for its command, if there is one.
 pub fn label(text: &str, command: Command) -> String {
-    let shortcut = SHORTCUTS.iter().find(|(_, _, c)| *c == command);
-    let Some((modifiers, key, _)) = shortcut else {
-        return text.to_owned();
-    };
+    match key_name(command) {
+        Some(key) => format!("{text}  {key}"),
+        None => text.to_owned(),
+    }
+}
+
+/// The first key for a command, as it is shown in menus.
+pub fn key_name(command: Command) -> Option<String> {
+    let (modifiers, key, _) = SHORTCUTS.iter().find(|(_, _, c)| *c == command)?;
     let ctrl = if modifiers.ctrl { "Ctrl+" } else { "" };
     let shift = if modifiers.shift { "Shift+" } else { "" };
-    format!("{text}  {ctrl}{shift}{}", key.name())
+    Some(format!("{ctrl}{shift}{}", key.name()))
 }
 
 #[cfg(test)]

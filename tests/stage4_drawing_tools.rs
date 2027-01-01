@@ -225,7 +225,7 @@ fn stage4_the_tools_menu_moves_closes_and_completes() {
     driver.choose("Auto-close");
     assert_eq!(driver.app.tool(), path_tool(false, true));
     driver.choose("Tools");
-    driver.choose("Complete  Return");
+    driver.choose("Complete");
     assert_eq!(kinds(driver.paths()[0]), "MLMLLLZ");
 }
 
