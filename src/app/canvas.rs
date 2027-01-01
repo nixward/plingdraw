@@ -104,9 +104,9 @@ impl PlingDrawApp {
                 let mut selected = self.select.selection().objects().iter();
                 // The system font has no circle, for example.
                 if selected.any(|&i| self.objects().get(i).is_some_and(can_rotate)) {
-                    "Drag to move, the square to stretch, or the circle to rotate"
+                    "Drag to move, the square to stretch, or the circle to rotate. Shift+click adds"
                 } else {
-                    "Drag to move, or the square to stretch"
+                    "Drag to move, or the square to stretch. Shift+click adds"
                 }
             }
             Tool::Text if self.text.is_empty() => "Click where the text starts",

@@ -28,15 +28,13 @@ enum Drag {
     Stretch(StretchDrag, Stretch),
     /// From one corner to the other.
     Box(Coord, Coord, BoxRule),
-    /// The same with ADJUST.
-    AdjustBox(Coord, Coord),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SelectTool {
     selection: Selection,
     drag: Option<Drag>,
-    /// Whether the last press of SELECT was a step, which a box dragged from there belongs to.
+    /// Whether the last press was a step, which a box dragged from there belongs to.
     press_was_step: bool,
 }
 
@@ -60,7 +58,7 @@ impl SelectTool {
             Some(Drag::Move(..)) => Some(Part::Body),
             Some(Drag::Rotate(..)) => Some(Part::Rotate),
             Some(Drag::Stretch(..)) => Some(Part::Stretch),
-            Some(Drag::Box(..) | Drag::AdjustBox(..)) => None,
+            Some(Drag::Box(..)) => None,
             None => match self.selection.drag(objects, at, scale) {
                 selection::Drag::Transform { part, .. } => Some(part),
                 selection::Drag::Box => None,
@@ -76,18 +74,18 @@ impl SelectTool {
         self.press_was_step.then_some(Step::Select(before))
     }
 
-    /// ADJUST is pressed.
+    /// The left button is pressed with Shift, which adds or removes an object. In `!Draw` ADJUST does
+    /// that: see `docs/fixes.md`.
     #[must_use]
-    pub fn press_adjust(
+    pub fn press_shift(
         &mut self,
         objects: &[DrawObject],
         at: Coord,
         scale: HitScale,
     ) -> Option<Step> {
         let before = self.selection.clone();
-        self.selection
-            .adjust_click(objects, at, scale)
-            .then_some(Step::Select(before))
+        self.press_was_step = self.selection.adjust_click(objects, at, scale);
+        self.press_was_step.then_some(Step::Select(before))
     }
 
     /// SELECT is pressed for the second time.
@@ -107,7 +105,7 @@ impl SelectTool {
 
     /// Starts a drag with SELECT. `start` is where the button was pressed (`0x20b68`).
     ///
-    /// With Shift, a box only picks up the objects inside it.
+    /// With Shift, a box only picks up the objects inside it, and adds them to those selected.
     pub fn start_drag(
         &mut self,
         objects: &[DrawObject],
@@ -139,20 +137,13 @@ impl SelectTool {
         };
     }
 
-    /// Starts a drag with ADJUST, which can only pull out a box (`0x20dec`).
-    pub fn start_adjust_drag(&mut self, objects: &[DrawObject], at: Coord, scale: HitScale) {
-        if self.selection.adjust_drag(objects, at, scale) {
-            self.drag = Some(Drag::AdjustBox(at, at));
-        }
-    }
-
     /// Moving and stretching follow the grid. Rotating and boxes do not (`0x17210`, `0x886c`).
     pub fn drag_to(&mut self, pointer: Pointer) {
         match &mut self.drag {
             Some(Drag::Move(drag, by)) => *by = drag.offset(pointer.snapped),
             Some(Drag::Rotate(drag, by)) => *by = drag.rotation(pointer.at).unwrap_or(*by),
             Some(Drag::Stretch(drag, by)) => *by = drag.stretch(pointer.snapped),
-            Some(Drag::Box(_, to, _) | Drag::AdjustBox(_, to)) => *to = pointer.at,
+            Some(Drag::Box(_, to, _)) => *to = pointer.at,
             None => {}
         }
     }
@@ -197,14 +188,6 @@ impl SelectTool {
                     Step::Select(before)
                 }
             }
-            Some(Drag::AdjustBox(from, to)) => {
-                let before = selection.clone();
-                selection.add_in_box(objects, from, to, BoxRule::Touching);
-                if *selection == before {
-                    return Ok(None);
-                }
-                Step::Select(before)
-            }
             None => return Ok(None),
         }))
     }
@@ -215,7 +198,7 @@ impl SelectTool {
         let Some(drag) = self.drag else {
             return Vec::new();
         };
-        if let Drag::Box(from, to, _) | Drag::AdjustBox(from, to) = drag {
+        if let Drag::Box(from, to, _) = drag {
             return vec![corners(from, to)];
         }
         let boxes = self
@@ -238,7 +221,7 @@ impl SelectTool {
                         let from = corner - top_left;
                         top_left + (by.x * from.x, by.y * from.y)
                     }
-                    Drag::Box(..) | Drag::AdjustBox(..) => corner,
+                    Drag::Box(..) => corner,
                 })
             })
             .collect()

@@ -964,11 +964,23 @@ fn stage4_clicks_select_when_the_button_is_pressed() {
     driver.button(left, PointerButton::Primary, true, none);
     assert_eq!(picked(&driver), [1]);
     driver.button(left, PointerButton::Primary, false, none);
-    driver.click(right, PointerButton::Secondary, none);
+    driver.click(right, PointerButton::Primary, Modifiers::SHIFT);
     assert_eq!(picked(&driver), [1, 2]);
-    // The second click of a double-click with Adjust does nothing.
-    driver.click(right, PointerButton::Secondary, none);
+    // The second click of a double-click with Shift does nothing.
+    driver.click(right, PointerButton::Primary, Modifiers::SHIFT);
     assert_eq!(picked(&driver), [1, 2]);
+    for _ in 0..30 {
+        driver.frame(none, vec![]);
+    }
+    driver.click(right, PointerButton::Primary, Modifiers::SHIFT);
+    assert_eq!(picked(&driver), [1]);
+    // Nothing is lost by a click with Shift that misses.
+    let nothing = left + egui::vec2(0.0, 100.0);
+    driver.click(nothing, PointerButton::Primary, Modifiers::SHIFT);
+    assert_eq!(picked(&driver), [1]);
+    for _ in 0..30 {
+        driver.frame(none, vec![]);
+    }
     driver.click(left + egui::vec2(0.0, 100.0), PointerButton::Primary, none);
     assert!(picked(&driver).is_empty());
 }
@@ -1157,7 +1169,8 @@ fn stage4_a_box_selects_what_it_touches_or_with_shift_what_is_inside() {
     let to = on_screen(&driver, RIGHT.x0 + 10_000, RIGHT.y1 + 10_000);
     driver.drag(from, to, PointerButton::Primary, Modifiers::NONE);
     assert_eq!(picked(&driver), [1, 2]);
-    driver.frame(Modifiers::NONE, vec![]);
+    // With Shift it would add to these.
+    driver.press_key(Key::F6, Modifiers::SHIFT);
     driver.drag(from, to, PointerButton::Primary, Modifiers::SHIFT);
     assert_eq!(picked(&driver), [1]);
     driver.app.new_drawing();
@@ -1347,7 +1360,6 @@ fn stage4_a_box_is_undone_together_with_the_click_that_started_it() {
     let none = Modifiers::NONE;
     let (left, right) = (middle(&driver, LEFT), middle(&driver, RIGHT));
     let select = PointerButton::Primary;
-    let adjust = PointerButton::Secondary;
     let from = on_screen(&driver, LEFT.x0 - 10_000, LEFT.y0 - 10_000);
     driver.click(right, select, none);
     driver.drag(from, left, select, none);
@@ -1358,8 +1370,12 @@ fn stage4_a_box_is_undone_together_with_the_click_that_started_it() {
     assert_eq!(picked(&driver), [1]);
     undo(&mut driver);
 
-    // With Adjust the click does nothing, so the box is a step by itself.
-    driver.drag(from, left, adjust, none);
+    // With Shift the click does nothing, so the box is a step by itself.
+    driver.drag(from, left, select, Modifiers::SHIFT);
+    // The object must be inside the box.
+    assert_eq!(picked(&driver), [2]);
+    let inside = on_screen(&driver, LEFT.x1 + 5_000, LEFT.y1 + 5_000);
+    driver.drag(from, inside, select, Modifiers::SHIFT);
     assert_eq!(picked(&driver), [1, 2]);
     undo(&mut driver);
     assert_eq!(picked(&driver), [2]);

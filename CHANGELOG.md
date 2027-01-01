@@ -24,6 +24,8 @@
   pictures that did not change.
 - Drawings are drawn by several threads at once, and the app can be used while it exports a picture.
 - Save, in the question before a drawing is closed, only asks for a name if the drawing has none.
+- Shift with a click adds an object to the selection or removes it, and Shift with a drag adds those inside a box. The
+  right button did this before.
 - Points of a path are dragged with the left button, not the right one. A click outside the path finishes editing.
 - Zooming to a box and setting the limits of the paper are in the View menu. They were drags with Shift or Ctrl, which
   were hard to find and easy to do by accident.

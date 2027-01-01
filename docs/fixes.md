@@ -545,6 +545,9 @@ desktop. What the buttons do here follows KDE programs. There is no setting for 
 
 | `!Draw` | Port |
 |---|---|
+| A click with Adjust adds an object to the selection, or removes it (`0x20D44`) | A click with Select and Shift |
+| A drag with Adjust adds what a box touches to the selection, if there is one (`0x20DEC`) | A drag with Select and Shift, which needs no selection, and adds what is inside the box |
+| A drag with Select and Shift clears the selection first (`0x20B68`) | It adds to the selection |
 | While points are edited, Adjust picks and drags them, goes on to another path, and finishes where there is none (`0x10EF8`) | Select does |
 | While points are edited, a click with Select finishes (`0x10E98`) | A click where there is no path |
 | A drag with Shift and Adjust zooms to a box (`0xB7D4`) | Zoom to box in View, then a drag |
@@ -554,6 +557,8 @@ desktop. What the buttons do here follows KDE programs. There is no setting for 
 
 - **Ctrl and the wheel:** in the app this zooms, a step for each notch, and keeps what is at the pointer in place. So does a
   pinch on a touchpad. `PlingDrawApp::wheel_zoom` in `src/app/input.rs`.
+- **Adding to the selection:** the second click of a double-click with Shift does nothing, as with Adjust. A box that starts
+  with such a click is the same undo step. `SelectTool::press_shift` in `src/select_tool.rs`.
 - **Editing points:** Shift with a drag still turns both control points, and a double-click still goes on to the path below. A
   click inside the box of the path goes on editing it. `PointTool::press` in `src/point_tool.rs`.
 - **Boxes chosen in a menu:** the next drag is for the box, whatever the tool, and the status bar says so. Escape goes back to
@@ -563,7 +568,9 @@ desktop. What the buttons do here follows KDE programs. There is no setting for 
   `stage4_ctrl_and_shift_with_the_mouse_leave_the_paper_and_zoom_alone`,
   `stage4_ctrl_and_the_wheel_zoom_around_the_pointer`,
   `stage4_the_left_button_drags_points_and_finishes_outside_the_path`,
-  `stage4_a_click_moves_on_to_another_path_or_finishes`.
+  `stage4_a_click_moves_on_to_another_path_or_finishes`,
+  `stage4_clicks_select_when_the_button_is_pressed`,
+  `stage4_a_box_is_undone_together_with_the_click_that_started_it`.
 
 ## Hints added to the window
 

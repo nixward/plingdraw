@@ -235,14 +235,13 @@ impl PlingDrawApp {
         let pointer = |position: Pos2| pointer_in(&view, rect, position);
         let scale = HitScale::new(view.zoom().factor().value());
         let select = PointerButton::Primary;
-        let adjust = PointerButton::Secondary;
         if let Some(at) = response.hover_pos() {
             self.window.pointer = at - rect.min;
             self.draw.pointer_moved(pointer(at).snapped);
         }
         // The next drag is not for the tool.
         if self.drag.is_none() && self.window.next_box.is_none() && response.contains_pointer() {
-            self.press(ui, scale, pointer);
+            self.press(ui, modifiers.shift, scale, pointer);
         }
 
         if response.drag_started()
@@ -272,8 +271,6 @@ impl PlingDrawApp {
                 if response.drag_started_by(select) {
                     self.select
                         .start_drag(objects, start, scale, modifiers.shift);
-                } else if response.drag_started_by(adjust) {
-                    self.select.start_adjust_drag(objects, start.at, scale);
                 }
                 self.select.is_dragging().then_some(Drag::Select)
             };
@@ -346,7 +343,13 @@ impl PlingDrawApp {
     /// The Wimp reports clicks then, not when the button is released, so a drag can start
     /// on an object that was not selected before. The events are used because egui forgets where a
     /// button was pressed if it is released in the same frame, as with a quick tap on a touchpad.
-    fn press(&mut self, ui: &Ui, scale: HitScale, to_drawing: impl Fn(Pos2) -> Pointer) {
+    fn press(
+        &mut self,
+        ui: &Ui,
+        shift: bool,
+        scale: HitScale,
+        to_drawing: impl Fn(Pos2) -> Pointer,
+    ) {
         let presses: Vec<Press> = ui.input(|input| {
             let press = |event: &Event| match *event {
                 Event::PointerButton {
@@ -364,11 +367,18 @@ impl PlingDrawApp {
             input.events.iter().filter_map(press).collect()
         });
         for press in presses {
-            self.press_button(ui, press, scale, to_drawing(press.at));
+            self.press_button(ui, press, shift, scale, to_drawing(press.at));
         }
     }
 
-    fn press_button(&mut self, ui: &Ui, press: Press, scale: HitScale, pointer: Pointer) {
+    fn press_button(
+        &mut self,
+        ui: &Ui,
+        press: Press,
+        shift: bool,
+        scale: HitScale,
+        pointer: Pointer,
+    ) {
         let (delay, distance) = ui.ctx().options(|options| {
             let input = &options.input_options;
             (input.max_double_click_delay, input.max_click_dist)
@@ -402,9 +412,11 @@ impl PlingDrawApp {
         let objects = &self.document.objects[..];
         let at = pointer.at;
         let step = match (press.button, double) {
+            // So that the second click does not remove what the first one added.
+            (PointerButton::Primary, true) if shift => None,
             (PointerButton::Primary, true) => self.select.double_click(objects, at, scale),
+            (PointerButton::Primary, false) if shift => self.select.press_shift(objects, at, scale),
             (PointerButton::Primary, false) => self.select.press(objects, at, scale),
-            (PointerButton::Secondary, false) => self.select.press_adjust(objects, at, scale),
             _ => None,
         };
         if let Some(step) = step {
