@@ -57,8 +57,8 @@ pub(crate) mod field {
 pub(crate) const TEXT_AREA: u32 = 9;
 const TEXT_COLUMN: u32 = 10;
 pub(crate) const TRANSFORMED_TEXT: u32 = 12;
-const TRANSFORMED_SPRITE: u32 = 13;
-const SPRITE: u32 = 5;
+pub(crate) const TRANSFORMED_SPRITE: u32 = 13;
+pub(crate) const SPRITE: u32 = 5;
 const JPEG: u32 = 16;
 
 /// How transformed text is set. `!Draw` has no menu entries for these, but draws them.
@@ -599,13 +599,16 @@ fn sprite_matrix(bbox: DrawBBox, sprite: &[u8]) -> Option<[i32; 6]> {
 
 /// Size of a sprite in Draw units when its pixels are drawn one to one.
 fn sprite_size(sprite: &[u8]) -> Option<Vec2> {
-    let sprite = Sprite::parse(sprite).ok()?;
+    Some(natural_size(&Sprite::parse(sprite).ok()?))
+}
+
+pub(crate) fn natural_size(sprite: &Sprite) -> Vec2 {
     let length =
         |pixels: usize, dpi: u32| pixels as f64 * f64::from(UNITS_PER_INCH) / f64::from(dpi);
-    Some(Vec2::new(
+    Vec2::new(
         length(sprite.width, sprite.mode.dpi.0),
         length(sprite.height, sprite.mode.dpi.1),
-    ))
+    )
 }
 
 /// Moves an object, using the functions in the table at `0x3ac60`.
@@ -1177,7 +1180,7 @@ fn write_box(payload: &mut [u8], offset: usize, bbox: DrawBBox) {
     write_coord(payload, offset + 8, (bbox.x1, bbox.y1));
 }
 
-fn read_matrix(payload: &[u8], offset: usize) -> [i32; 6] {
+pub(crate) fn read_matrix(payload: &[u8], offset: usize) -> [i32; 6] {
     std::array::from_fn(|i| read_i32(payload, offset + i * 4))
 }
 

@@ -6,16 +6,16 @@ use crate::drawfile::{
 };
 use crate::fonts::{DrawingFonts, system_outlines};
 use crate::grid::{Grid, GridKind, SIN_60};
-use crate::sprite::DESKTOP_COLOURS;
+use crate::sprite::{DESKTOP_COLOURS, Sprite};
 use crate::text_area;
 use crate::transform::{
-    FontMetrics, TEXT_AREA, TRANSFORMED_TEXT, TextFlags, affine, field, point, read_coord,
-    text_matrix, text_string,
+    FontMetrics, SPRITE, TEXT_AREA, TRANSFORMED_SPRITE, TRANSFORMED_TEXT, TextFlags, affine, field,
+    natural_size, point, read_coord, read_matrix, text_matrix, text_string,
 };
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use tiny_skia::{
-    FillRule, LineCap, LineJoin, Mask, Paint, PathBuilder, Pixmap, PixmapMut, Stroke, StrokeDash,
-    Transform,
+    FillRule, LineCap, LineJoin, Mask, Paint, PathBuilder, Pixmap, PixmapMut, PixmapPaint, Stroke,
+    StrokeDash, Transform,
 };
 
 /// Colour of the `papermargin` icon in `!Draw`'s `paper` window template.
@@ -310,9 +310,70 @@ pub fn render_objects(
                 payload,
                 ..
             } => render_text_area(pixmap, payload, view),
+            DrawObject::Raw {
+                object_type: SPRITE,
+                bbox: Some(bbox),
+                payload,
+            } => {
+                // The picture fills the box (`0xd3bc`).
+                let area = bbox.to_kurbo_rect();
+                let place = |_: &Sprite| {
+                    Affine::translate(area.origin().to_vec2())
+                        * Affine::scale_non_uniform(area.width(), area.height())
+                };
+                render_sprite(pixmap, &payload[field::SPRITE..], *bbox, place, view);
+            }
+            DrawObject::Raw {
+                object_type: TRANSFORMED_SPRITE,
+                bbox: Some(bbox),
+                payload,
+            } if payload.len() >= field::TRANSFORMED_SPRITE => {
+                // The matrix is for the picture at its natural size (`0xd634`).
+                let matrix = affine(read_matrix(payload, field::MATRIX));
+                let place = |sprite: &Sprite| {
+                    let size = natural_size(sprite);
+                    matrix * Affine::scale_non_uniform(size.x, size.y)
+                };
+                let sprite = &payload[field::TRANSFORMED_SPRITE..];
+                render_sprite(pixmap, sprite, *bbox, place, view);
+            }
             _ => {}
         }
     }
+}
+
+/// Draws a sprite. `place` gives the transform from a square of size 1, with its origin at the
+/// bottom left, to the drawing.
+///
+/// Pixels are not smoothed when the sprite is scaled, as in `!Draw`. One that cannot be
+/// decoded becomes an error.
+fn render_sprite(
+    pixmap: &mut PixmapMut<'_>,
+    sprite: &[u8],
+    bbox: DrawBBox,
+    place: impl FnOnce(&Sprite) -> Affine,
+    view: ViewTransform,
+) {
+    let sprite = match Sprite::parse(sprite) {
+        Ok(sprite) => sprite,
+        Err(error) => return render_error(pixmap, &error.to_string(), bbox, view),
+    };
+    let Some(mut picture) = Pixmap::new(sprite.width as u32, sprite.height as u32) else {
+        return;
+    };
+    let colours = sprite.to_rgba8();
+    for (pixel, colour) in picture.pixels_mut().iter_mut().zip(colours.chunks_exact(4)) {
+        let [r, g, b, a] = [0, 1, 2, 3].map(|channel| colour[channel]);
+        *pixel = tiny_skia::ColorU8::from_rgba(r, g, b, a).premultiply();
+    }
+    // Rows go down from the top.
+    let (width, height) = (sprite.width as f64, sprite.height as f64);
+    let from_pixels = Affine::new([1.0 / width, 0.0, 0.0, -1.0 / height, 0.0, 1.0]);
+    let at = (view.affine * place(&sprite) * from_pixels).as_coeffs();
+    let [a, b, c, d, e, f] = at.map(|value| value as f32);
+    let paint = PixmapPaint::default();
+    let transform = Transform::from_row(a, b, c, d, e, f);
+    pixmap.draw_pixmap(0, 0, picture.as_ref(), &paint, transform, None);
 }
 
 /// Draws a text area (`0x25a28`). Text can go outside its columns.

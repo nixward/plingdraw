@@ -895,6 +895,18 @@ program, as was `Map,aff`: the lines break in the same places.
 - Colour, underlining and height carry on into later paragraphs.
 - `\B` only affects anti-aliasing, so the port ignores it.
 
+## Drawing sprites
+
+Implemented as `render_sprite` in `src/render.rs`. From the code; the results were only looked at, not compared with the
+live program.
+
+- `0xD3BC` draws a sprite with `OS_SpriteOp` 52 (scaled), so that it fills its box. `0xD634` draws a transformed sprite
+  with operation 56, with the object's matrix. The matrix is for the sprite at its natural size, from its mode.
+- Both use the mask (plot action 8), and make a table to change the colours to those of the screen. The port always
+  draws the colours of the sprite itself.
+- Pixels are not smoothed when the sprite is larger or smaller than its natural size.
+- A sprite that cannot be drawn is an error, shown in its box as for [text](#drawing-text).
+
 ## Undo and redo
 
 Implemented in `src/history.rs`, for the Select and Text tools and the Style menu so far. Tried in the live program: undoing a rotation,
