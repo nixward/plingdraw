@@ -64,6 +64,7 @@ impl PlingDrawApp {
                             self.complete_entry();
                             return true;
                         }
+                        Key::Escape if self.window.next_box.take().is_some() => return true,
                         Key::Escape => {
                             // Otherwise it closes a menu.
                             let used = self.is_entering()
@@ -236,8 +237,9 @@ impl PlingDrawApp {
             self.window.pointer = at - rect.min;
             self.draw.pointer_moved(pointer(at).snapped);
         }
-        if self.drag.is_none() && response.contains_pointer() {
-            self.press(ui, modifiers, scale, pointer);
+        // The next drag is not for the tool.
+        if self.drag.is_none() && self.window.next_box.is_none() && response.contains_pointer() {
+            self.press(ui, scale, pointer);
         }
 
         if response.drag_started()
@@ -245,21 +247,21 @@ impl PlingDrawApp {
         {
             self.window.last_press = None;
             let start = pointer(origin);
-            // Setting the limits finishes editing (`0x921c`).
-            if modifiers.ctrl {
-                self.finish_points(true);
-            }
-            self.drag = if let Some(points) = &mut self.points {
+            let boxed = self
+                .window
+                .next_box
+                .take_if(|_| response.drag_started_by(select));
+            self.drag = if let Some(kind) = boxed {
+                let from = match kind {
+                    BoxDrag::Zoom => start.at,
+                    BoxDrag::OuterLimits | BoxDrag::InnerLimits => start.snapped,
+                };
+                Some(Drag::Box(kind, from))
+            } else if let Some(points) = &mut self.points {
                 let objects = &self.document.objects;
                 let started = response.drag_started_by(adjust)
                     && points.start_drag(objects, start.at, scale, modifiers.shift);
                 started.then_some(Drag::Point)
-            } else if response.drag_started_by(adjust) && modifiers.shift {
-                Some(Drag::Box(BoxDrag::Zoom, start.at))
-            } else if response.drag_started_by(select) && modifiers.ctrl {
-                Some(Drag::Box(BoxDrag::OuterLimits, start.snapped))
-            } else if response.drag_started_by(adjust) && modifiers.ctrl {
-                Some(Drag::Box(BoxDrag::InnerLimits, start.snapped))
             } else if self.tool != Tool::Select {
                 None
             } else {
@@ -314,21 +316,6 @@ impl PlingDrawApp {
                 _ => {}
             }
         }
-
-        if modifiers.shift {
-            if response.double_clicked_by(adjust) {
-                self.apply(ViewCommand::ZoomOut);
-            }
-        } else if modifiers.ctrl
-            && let Some(to) = response.interact_pointer_pos().map(pointer)
-        {
-            let to = to.snapped;
-            if response.clicked_by(select) {
-                self.apply(ViewCommand::MoveLimits(LimitCorner::BottomLeft, to));
-            } else if response.clicked_by(adjust) {
-                self.apply(ViewCommand::MoveLimits(LimitCorner::TopRight, to));
-            }
-        }
     }
 
     /// Handles the buttons that were just pressed.
@@ -336,13 +323,7 @@ impl PlingDrawApp {
     /// The Wimp reports clicks then, not when the button is released, so a drag can start
     /// on an object that was not selected before. The events are used because egui forgets where a
     /// button was pressed if it is released in the same frame, as with a quick tap on a touchpad.
-    fn press(
-        &mut self,
-        ui: &Ui,
-        modifiers: Modifiers,
-        scale: HitScale,
-        to_drawing: impl Fn(Pos2) -> Pointer,
-    ) {
+    fn press(&mut self, ui: &Ui, scale: HitScale, to_drawing: impl Fn(Pos2) -> Pointer) {
         let presses: Vec<Press> = ui.input(|input| {
             let press = |event: &Event| match *event {
                 Event::PointerButton {
@@ -360,18 +341,11 @@ impl PlingDrawApp {
             input.events.iter().filter_map(press).collect()
         });
         for press in presses {
-            self.press_button(ui, press, modifiers, scale, to_drawing(press.at));
+            self.press_button(ui, press, scale, to_drawing(press.at));
         }
     }
 
-    fn press_button(
-        &mut self,
-        ui: &Ui,
-        press: Press,
-        modifiers: Modifiers,
-        scale: HitScale,
-        pointer: Pointer,
-    ) {
+    fn press_button(&mut self, ui: &Ui, press: Press, scale: HitScale, pointer: Pointer) {
         let (delay, distance) = ui.ctx().options(|options| {
             let input = &options.input_options;
             (input.max_double_click_delay, input.max_click_dist)
@@ -386,31 +360,26 @@ impl PlingDrawApp {
         }
 
         if self.points.is_some() {
-            self.press_points(press.button, double, modifiers, pointer.at, scale);
+            self.press_points(press.button, double, pointer.at, scale);
             return;
         }
         match self.tool {
             Tool::Select => {}
             Tool::Text => {
-                self.press_text(press.button, double, modifiers, pointer, scale);
+                self.press_text(press.button, double, pointer, scale);
                 return;
             }
             Tool::Path(_) | Tool::Shape(_) => {
-                self.press_draw(press.button, double, modifiers, pointer, scale);
+                self.press_draw(press.button, double, pointer, scale);
                 return;
             }
         }
         let objects = &self.document.objects[..];
         let at = pointer.at;
         let step = match (press.button, double) {
-            // `!Draw` does not look at Shift or Ctrl here (`0x92c4`).
             (PointerButton::Primary, true) => self.select.double_click(objects, at, scale),
-            (PointerButton::Primary, false) if !modifiers.ctrl => {
-                self.select.press(objects, at, scale)
-            }
-            (PointerButton::Secondary, false) if !modifiers.ctrl && !modifiers.shift => {
-                self.select.press_adjust(objects, at, scale)
-            }
+            (PointerButton::Primary, false) => self.select.press(objects, at, scale),
+            (PointerButton::Secondary, false) => self.select.press_adjust(objects, at, scale),
             _ => None,
         };
         if let Some(step) = step {
@@ -423,17 +392,14 @@ impl PlingDrawApp {
         &mut self,
         button: PointerButton,
         double: bool,
-        modifiers: Modifiers,
         pointer: Pointer,
         scale: HitScale,
     ) {
         let at = pointer.snapped;
         let line = match (button, double) {
-            (PointerButton::Primary, false) if !modifiers.ctrl => {
-                self.text.click(at, &self.document.fonts)
-            }
+            (PointerButton::Primary, false) => self.text.click(at, &self.document.fonts),
             (PointerButton::Primary, true) => self.text.finish(&self.document.fonts),
-            (PointerButton::Secondary, false) if !modifiers.ctrl && !modifiers.shift => {
+            (PointerButton::Secondary, false) => {
                 if self.text.is_empty() {
                     self.enter_points(pointer.at, scale);
                     return;
@@ -452,17 +418,14 @@ impl PlingDrawApp {
         &mut self,
         button: PointerButton,
         double: bool,
-        modifiers: Modifiers,
         pointer: Pointer,
         scale: HitScale,
     ) {
         let at = pointer.snapped;
         let path = match (button, double) {
-            (PointerButton::Primary, false) if !modifiers.ctrl => {
-                self.draw.click(at, &self.style.path)
-            }
+            (PointerButton::Primary, false) => self.draw.click(at, &self.style.path),
             (PointerButton::Primary, true) => self.draw.finish(),
-            (PointerButton::Secondary, false) if !modifiers.ctrl && !modifiers.shift => {
+            (PointerButton::Secondary, false) => {
                 if self.draw.is_empty() {
                     self.enter_points(pointer.at, scale);
                 } else if let Some(path) = self.draw.finish() {
@@ -477,23 +440,13 @@ impl PlingDrawApp {
     }
 
     /// Handles a button pressed while points are edited (`0x10e98`, `0x10ef8`, `0x10f9c`).
-    fn press_points(
-        &mut self,
-        button: PointerButton,
-        double: bool,
-        modifiers: Modifiers,
-        at: Coord,
-        scale: HitScale,
-    ) {
+    fn press_points(&mut self, button: PointerButton, double: bool, at: Coord, scale: HitScale) {
         let Some(points) = &mut self.points else {
             return;
         };
         let goes_on = match button {
-            PointerButton::Primary => modifiers.ctrl,
-            // Shift with a double-click zooms out.
-            PointerButton::Secondary
-                if !double && !modifiers.ctrl || double && !modifiers.shift =>
-            {
+            PointerButton::Primary => false,
+            PointerButton::Secondary => {
                 points.press_adjust(&mut self.document.objects, at, scale, double)
             }
             _ => true,

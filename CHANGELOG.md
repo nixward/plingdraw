@@ -23,6 +23,8 @@
   pictures that did not change.
 - Drawings are drawn by several threads at once, and the app can be used while it exports a picture.
 - Save, in the question before a drawing is closed, only asks for a name if the drawing has none.
+- Zooming to a box and setting the limits of the paper are in the View menu. They were drags with Shift or Ctrl, which
+  were hard to find and easy to do by accident.
 - The menus and panels use a newer version of `egui`. A tool that cannot be used is dimmer in the toolbox.
 - The pictures in the toolbox are sharp on screens with a high resolution.
 - Files dropped on the window go to the pointer, and do not replace the selected objects.

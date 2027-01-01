@@ -102,6 +102,10 @@ impl PlingDrawApp {
         let mut chosen = None;
         let factor = self.window.view.zoom().factor();
         ui.menu_button(zoom_title(factor), |ui| chosen = zoom_menu(ui, factor));
+        if ui.button("Zoom to box").clicked() {
+            self.window.next_box = Some(BoxDrag::Zoom);
+            ui.close();
+        }
         let lock = ViewCommand::ToggleZoomLock;
         let locked = self.window.view.zoom().locked;
         if ticked_item(ui, locked, "Zoom lock", Command::View(lock)) {
@@ -110,8 +114,10 @@ impl PlingDrawApp {
         ui.separator();
         let grid = self.window.view.grid();
         ui.menu_button("Grid", |ui| chosen = chosen.or(grid_menu(ui, grid)));
-        let view = &self.window.view;
-        ui.menu_button("Paper", |ui| chosen = chosen.or(paper_menu(ui, view)));
+        let Window { view, next_box, .. } = &mut self.window;
+        ui.menu_button("Paper", |ui| {
+            chosen = chosen.or(paper_menu(ui, view, next_box));
+        });
         ui.separator();
         if ticked_item(ui, self.window.toolbox_shown, "Toolbox", Command::Toolbox) {
             self.window.toolbox_shown = !self.window.toolbox_shown;
@@ -498,7 +504,7 @@ pub(super) fn zoom_title(factor: ZoomFactor) -> String {
 }
 
 /// `!Draw`'s Paper limits menu.
-fn paper_menu(ui: &mut Ui, view: &View) -> Option<ViewCommand> {
+fn paper_menu(ui: &mut Ui, view: &View, next_box: &mut Option<BoxDrag>) -> Option<ViewCommand> {
     let mut chosen = None;
     let mut entry = |ui: &mut Ui, ticked: bool, text: &str, command: ViewCommand| {
         if ui.selectable_label(ticked, text).clicked() {
@@ -515,6 +521,15 @@ fn paper_menu(ui: &mut Ui, view: &View) -> Option<ViewCommand> {
     );
     let reset = ViewCommand::ResetLimits;
     entry(ui, paper.has_printer_limits(), "Reset limits", reset);
+    for (text, kind) in [
+        ("Set paper edges", BoxDrag::OuterLimits),
+        ("Set area inside margins", BoxDrag::InnerLimits),
+    ] {
+        if ui.button(text).clicked() {
+            *next_box = Some(kind);
+            ui.close();
+        }
+    }
     ui.separator();
     for (text, landscape) in [("Portrait", false), ("Landscape", true)] {
         let ticked = paper.is_landscape() == landscape;

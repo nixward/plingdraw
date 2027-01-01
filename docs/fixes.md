@@ -538,6 +538,24 @@ first picks the point there if none is. The right button is still Adjust.
   `stage4_the_middle_button_opens_a_menu_about_the_object_there`,
   `stage4_the_menu_at_the_pointer_is_about_the_point_there`.
 
+## Mouse changed to that of other programs
+
+The user asked for this as well. In RISC OS the buttons are Select, Menu and Adjust, which nobody can guess on a Linux
+desktop. What the buttons do here follows KDE programs. There is no setting for the old way.
+
+| `!Draw` | Port |
+|---|---|
+| A drag with Shift and Adjust zooms to a box (`0xB7D4`) | Zoom to box in View, then a drag |
+| A double-click with Shift and Adjust zooms out (`0xB9F4`) | `^-` |
+| A drag with Ctrl sets the limits of the paper (`0x8B78`, `0x8BD4`) | Set paper edges and Set area inside margins in View, Paper, then a drag |
+| A click with Ctrl moves the limits (`0x8AA0`) | Not in the app. The two entries above can put them anywhere |
+
+- **Boxes chosen in a menu:** the next drag is for the box, whatever the tool, and the status bar says so. Escape goes back to
+  the tool. Points that are being edited stay so, but in `!Draw` setting the limits finishes that (`0x921C`).
+  `Window::next_box` in `src/app.rs`.
+- **Tests:** `stage4_zoom_to_box_waits_for_a_drag`, `stage4_the_paper_menu_sets_the_limits`,
+  `stage4_ctrl_and_shift_with_the_mouse_leave_the_paper_and_zoom_alone`.
+
 ## Hints added to the window
 
 - The handle for rotating is a circle, and both handles are filled. In `!Draw` both are empty squares that look the same.

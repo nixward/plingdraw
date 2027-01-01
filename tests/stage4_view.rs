@@ -421,45 +421,89 @@ fn stage4_keys_zoom_and_new_keeps_the_zoom_and_its_lock() {
     assert!(driver.app.view().zoom().locked);
 }
 
+/// Chooses something in the View menu that waits for a box, and pulls that out.
+fn drag_box(driver: &mut Driver, entries: &[&str], from: Pos2, to: Pos2) {
+    driver.choose("View");
+    for entry in entries {
+        driver.choose(entry);
+    }
+    driver.drag(from, to, PointerButton::Primary, Modifiers::NONE);
+    driver.frame(Modifiers::NONE, vec![]);
+}
+
+const LIMITS: [[&str; 2]; 2] = [
+    ["Paper", "Set paper edges"],
+    ["Paper", "Set area inside margins"],
+];
+
 #[test]
-fn stage4_shift_and_adjust_zoom_to_a_box_and_out() {
-    let mut driver = Driver::new();
-    let at = |x, y| pos2(driver.origin.x + x, y);
-    let (from, to) = (at(100.0, 100.0), at(300.0, 200.0));
-    driver.drag(from, to, PointerButton::Secondary, Modifiers::SHIFT);
+fn stage4_zoom_to_box_waits_for_a_drag() {
+    let mut driver = with_squares();
+    let start = driver.app.view().zoom().factor().value();
+    let (from, to) = (
+        middle(&driver, LEFT),
+        middle(&driver, LEFT) + egui::vec2(200.0, 100.0),
+    );
+    let objects = driver.app.objects().to_vec();
+
+    // Escape goes back to the tool.
+    driver.choose("View");
+    driver.choose("Zoom to box");
+    assert!(
+        driver
+            .labels
+            .iter()
+            .any(|(text, _)| text.starts_with("Drag a box around"))
+    );
+    driver.press_key(Key::Escape, Modifiers::NONE);
+    driver.click(from, PointerButton::Primary, Modifiers::NONE);
+    assert_eq!(picked(&driver), [1]);
+    driver.press_key(Key::F6, Modifiers::SHIFT);
+
+    drag_box(&mut driver, &["Zoom to box"], from, to);
     // The canvas is about 600 points wide and the box 200, and an exact fit does not count.
     let (multiplier, divider) = numbers(driver.app.view());
     assert!(
         multiplier > 2 * divider && multiplier <= 3 * divider,
         "{multiplier}:{divider}"
     );
-
-    let before = driver.app.view().zoom().factor().value();
-    driver.frame(Modifiers::NONE, vec![]);
-    for _ in 0..2 {
-        driver.click(to, PointerButton::Secondary, Modifiers::SHIFT);
-    }
-    assert!(driver.app.view().zoom().factor().value() < before);
+    assert!(driver.app.view().zoom().factor().value() > start);
+    // The drag was not for the tool, but the next one is.
+    assert!(picked(&driver).is_empty());
+    assert_eq!(driver.app.objects(), objects);
+    let zoom = numbers(driver.app.view());
+    driver.drag(from, to, PointerButton::Primary, Modifiers::NONE);
+    assert_eq!(numbers(driver.app.view()), zoom);
 }
 
 #[test]
-fn stage4_ctrl_moves_the_limits() {
+fn stage4_the_paper_menu_sets_the_limits() {
     let mut driver = Driver::new();
-    let start = driver.app.view().paper().outer_limits();
     let at = pos2(driver.origin.x + 150.0, 250.0);
-    driver.click(at, PointerButton::Primary, Modifiers::CTRL);
-    let moved = driver.app.view().paper().outer_limits();
-    assert_eq!(moved.x0, 300 * 256);
-    assert_eq!(moved.x1 - moved.x0, start.x1 - start.x0);
-    assert!(!driver.app.view().paper().has_printer_limits());
-
     let to = pos2(driver.origin.x + 250.0, 350.0);
-    for button in [PointerButton::Primary, PointerButton::Secondary] {
-        driver.drag(at, to, button, Modifiers::CTRL);
+    for entries in LIMITS {
+        drag_box(&mut driver, &entries, at, to);
         let limits = driver.app.view().paper().outer_limits();
         assert_eq!((limits.x0, limits.x1), (300 * 256, 500 * 256));
         assert_eq!(limits.y1 - limits.y0, 200 * 256);
+        assert!(!driver.app.view().paper().has_printer_limits());
     }
+}
+
+/// In `!Draw` these set the limits and zoom.
+#[test]
+fn stage4_ctrl_and_shift_with_the_mouse_leave_the_paper_and_zoom_alone() {
+    let mut driver = Driver::new();
+    let before = *driver.app.view();
+    let (at, to) = (pos2(250.0, 250.0), pos2(350.0, 350.0));
+    for button in [PointerButton::Primary, PointerButton::Secondary] {
+        for modifiers in [Modifiers::CTRL, Modifiers::SHIFT] {
+            driver.click(at, button, modifiers);
+            driver.click(at, button, modifiers);
+            driver.drag(at, to, button, modifiers);
+        }
+    }
+    assert_eq!(*driver.app.view(), before);
 }
 
 /// `0x886c`: a twentieth of the window at each edge, and twice the distance into it.
@@ -567,21 +611,15 @@ fn stage4_moved_limits_snap_to_a_locked_grid() {
     let on_grid = |b: DrawBBox| [b.x0, b.y0, b.x1, b.y1].map(|v| v % step) == [0; 4];
 
     let (from, to) = (pos2(151.0, 253.0), pos2(247.0, 359.0));
-    driver.click(from, PointerButton::Primary, Modifiers::CTRL);
-    let limits = driver.app.view().paper().outer_limits();
-    assert_eq!((limits.x0 % step, limits.y0 % step), (0, 0));
-    driver.click(to, PointerButton::Secondary, Modifiers::CTRL);
-    let limits = driver.app.view().paper().outer_limits();
-    assert_eq!((limits.x1 % step, limits.y1 % step), (0, 0));
-    for button in [PointerButton::Primary, PointerButton::Secondary] {
-        driver.drag(from, to, button, Modifiers::CTRL);
+    for entries in LIMITS {
+        drag_box(&mut driver, &entries, from, to);
         let limits = driver.app.view().paper().outer_limits();
         assert!(on_grid(limits), "{limits:?}");
         assert!(limits.x0 < limits.x1 && limits.y0 < limits.y1);
     }
 
     driver.press_key(Key::F1, Modifiers::SHIFT);
-    driver.drag(from, to, PointerButton::Primary, Modifiers::CTRL);
+    drag_box(&mut driver, &LIMITS[0], from, to);
     assert!(!on_grid(driver.app.view().paper().outer_limits()));
 }
 
@@ -1000,14 +1038,14 @@ fn stage4_a_box_scrolls_at_the_edge_while_the_pointer_is_still() {
 fn stage4_drags_of_the_limits_and_of_handles_scroll_at_the_edge() {
     let none = Modifiers::NONE;
     let select = PointerButton::Primary;
-    let drag_right = |driver: &mut Driver, from: Pos2, modifiers: Modifiers| {
+    let drag_right = |driver: &mut Driver, from: Pos2| {
         let before = scroll(driver.app.view());
         let to = pos2(driver.origin.x + canvas_size(driver).x - 1.0, from.y);
-        driver.button(from, select, true, modifiers);
-        driver.frame(modifiers, vec![Event::PointerMoved(to)]);
-        driver.frame(modifiers, vec![]);
+        driver.button(from, select, true, none);
+        driver.frame(none, vec![Event::PointerMoved(to)]);
+        driver.frame(none, vec![]);
         assert!(scroll(driver.app.view()).0 > before.0);
-        driver.button(to, select, false, modifiers);
+        driver.button(to, select, false, none);
         // The right edge, where the button was released.
         let offset = (to - driver.origin) * 2.0;
         let (x, y) = (f64::from(offset.x), f64::from(offset.y));
@@ -1015,14 +1053,18 @@ fn stage4_drags_of_the_limits_and_of_handles_scroll_at_the_edge() {
     };
     let mut driver = with_squares();
     let from = middle(&driver, LEFT);
-    let released = drag_right(&mut driver, from, Modifiers::CTRL);
+    driver.choose("View");
+    for entry in LIMITS[0] {
+        driver.choose(entry);
+    }
+    let released = drag_right(&mut driver, from);
     assert_eq!(driver.app.view().paper().outer_limits().x1, released);
 
     let mut driver = with_squares();
     driver.click(middle(&driver, LEFT), select, none);
     let grip = egui::vec2(4.0, 4.0);
     let handle = on_screen(&driver, LEFT.x1, LEFT.y0) + grip;
-    let released = drag_right(&mut driver, handle, none);
+    let released = drag_right(&mut driver, handle);
     // The pointer is as far from the corner as it was on the handle, 4 points.
     let corner = box_of(&driver, 1).x1;
     assert!(
@@ -1506,11 +1548,7 @@ fn stage4_buttons_complete_lines_of_text() {
     driver.click(b, SELECT, NONE);
     assert_eq!(words(&driver), ["a"]);
     type_keys(&mut driver, "b");
-    // With Shift it is the start of a zoom.
-    driver.click(c, ADJUST, Modifiers::SHIFT);
-    assert_eq!(words(&driver), ["a"]);
-    // Somewhere else, or it would be a double-click.
-    driver.click(a, ADJUST, NONE);
+    driver.click(c, ADJUST, NONE);
     assert_eq!(words(&driver), ["a", "b"]);
     assert!(driver.app.text_entry().is_empty());
 

@@ -4,7 +4,7 @@
 
 use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, OptionsObject};
 use crate::grid::{DrawingGrid, Grid, GridAxes, GridAxis, GridKind, GridSettings, GridUnit};
-use crate::paper::{LimitCorner, Paper, PaperSize, Printer};
+use crate::paper::{Paper, PaperSize, Printer};
 use crate::path_entry::Coord;
 use crate::render::ViewTransform;
 use crate::zoom::{Viewport, Zoom, ZoomFactor};
@@ -66,7 +66,6 @@ pub enum ViewCommand {
     ResetLimits,
     SetLandscape(bool),
     SetPaperSize(PaperSize),
-    MoveLimits(LimitCorner, Coord),
     SetOuterLimits(DrawBBox),
     SetInnerLimits(DrawBBox),
     ToggleGridShown,
@@ -203,7 +202,6 @@ impl View {
                 self.paper.set_size(size, printer);
                 defaults.paper_size = size;
             }
-            ViewCommand::MoveLimits(corner, to) => self.paper.move_limits(corner, to),
             ViewCommand::SetOuterLimits(limits) => self.paper.set_outer_limits(limits),
             ViewCommand::SetInnerLimits(limits) => self.paper.set_inner_limits(limits, printer),
             ViewCommand::ToggleGridShown => {

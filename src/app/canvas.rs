@@ -53,6 +53,9 @@ impl PlingDrawApp {
 
     /// The shape of the pointer, which says what the mouse does here.
     fn cursor(&self, at: Coord) -> CursorIcon {
+        if self.window.next_box.is_some() {
+            return CursorIcon::Crosshair;
+        }
         if let Some(points) = &self.points {
             let scale = HitScale::new(self.window.view.zoom().factor().value());
             return match self.drag {
@@ -80,6 +83,16 @@ impl PlingDrawApp {
 
     /// What to do next with the tool in use, for the status bar.
     pub(super) fn hint(&self) -> &'static str {
+        match self.window.next_box {
+            Some(BoxDrag::Zoom) => return "Drag a box around what to zoom to. Esc cancels",
+            Some(BoxDrag::OuterLimits) => {
+                return "Drag a box for the edges of the paper. Esc cancels";
+            }
+            Some(BoxDrag::InnerLimits) => {
+                return "Drag a box for the part inside the margins. Esc cancels";
+            }
+            None => {}
+        }
         if self.points.is_some() {
             return "Drag points with the right button. Click with the left to finish";
         }

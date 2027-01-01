@@ -23,7 +23,7 @@ use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUni
 use crate::history::{History, Step, Tool};
 use crate::import::{self, Contents, ImportError};
 use crate::object_type::TEXT_AREA;
-use crate::paper::{LimitCorner, PaperSize, Printer};
+use crate::paper::{PaperSize, Printer};
 use crate::path_edit::PointKind;
 use crate::path_entry::{Coord, PathTool};
 use crate::path_menu::{MenuEntry, entered_units};
@@ -139,7 +139,8 @@ struct Press {
     at: Pos2,
 }
 
-#[derive(Debug, Clone, Copy)]
+/// What a box is pulled out for. `!Draw` has Shift or Ctrl with a drag for these: see `docs/fixes.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BoxDrag {
     Zoom,
     OuterLimits,
@@ -255,6 +256,8 @@ struct Window {
     /// Where the menu at the pointer is, if it is open.
     context_menu: Option<Pos2>,
     last_press: Option<Press>,
+    /// What the next drag pulls out a box for, once that is chosen in a menu.
+    next_box: Option<BoxDrag>,
     canvas: Option<(RenderKey, TextureHandle)>,
     dropped: Option<Dropped>,
     toolbox_shown: bool,
@@ -274,6 +277,7 @@ impl Window {
             pointer: Vec2::ZERO,
             context_menu: None,
             last_press: None,
+            next_box: None,
             canvas: None,
             dropped: None,
             toolbox_shown: true,
@@ -515,6 +519,7 @@ impl PlingDrawApp {
             .open
             .take_if(|(loading, _)| *loading == Loading::Insert);
         self.window.dropped = None;
+        self.window.next_box = None;
         self.after_saving = None;
         self.unsaved_prompt = None;
         self.changed_prompt = false;
@@ -532,6 +537,7 @@ impl PlingDrawApp {
             other.view = self.window.view;
             other.last_press = None;
             other.dropped = None;
+            other.next_box = None;
         }
         self.redraw();
     }
@@ -876,6 +882,7 @@ impl PlingDrawApp {
     /// Changes the tool (`0x8668`). What is being entered is completed in the same step, except
     /// that a path goes on with another path tool, and leaving the Select tool clears the selection.
     fn set_tool(&mut self, tool: Tool) {
+        self.window.next_box = None;
         // A step by itself, and the Select tool selects the path again, unlike in `!Draw`: see
         // `docs/fixes.md`.
         self.finish_points(tool == Tool::Select);
