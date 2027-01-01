@@ -434,6 +434,19 @@ impl DrawingFonts {
         self.fonts.get(&font_id)?.1.as_ref()
     }
 
+    /// An area that holds all the ink of some text, and is usually larger. Finding it is much
+    /// faster than making the outlines. `None` means the font is missing.
+    pub(crate) fn rough_area(
+        &self,
+        font_id: u8,
+        size: (i32, i32),
+        transform: Affine,
+        text: &str,
+    ) -> Option<Rect> {
+        let width = self.font(font_id)?.width(size.0.into(), text);
+        Some(transform.transform_rect_bbox(rough_area(size, width)))
+    }
+
     /// Bottom and top of the box around any character, in whole OS units.
     fn extent(&self, font_id: u8, size: (i32, i32)) -> Option<(f64, f64)> {
         let (bottom, top) = self.font(font_id)?.extent;
@@ -542,6 +555,20 @@ pub fn system_outlines(size: (i32, i32), baseline: Point, text: &str) -> Vec<Bez
         })
     });
     letters.collect()
+}
+
+/// The same as [`DrawingFonts::rough_area`] for [`system_outlines`].
+pub(crate) fn rough_system_area(size: (i32, i32), baseline: Point, text: &str) -> Rect {
+    let width = f64::from(size.0) * text.chars().count() as f64;
+    rough_area(size, width) + baseline.to_vec2()
+}
+
+/// Text can go either way from the origin. No letter goes further outside its own space than twice
+/// the font size, which also leaves room for an underline and for kerning.
+fn rough_area(size: (i32, i32), width: f64) -> Rect {
+    let (x, y) = (f64::from(size.0).abs() * 2.0, f64::from(size.1).abs() * 2.0);
+    let x = width.abs() * 1.25 + x;
+    Rect::new(-x, -y, x, y)
 }
 
 fn map_points(path: &BezPath, map: impl Fn(Point) -> Point) -> BezPath {

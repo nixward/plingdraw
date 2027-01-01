@@ -19,6 +19,14 @@ pub(crate) fn has_simple_caps(style: &PathStyle) -> bool {
     style.start_cap == style.end_cap && style.start_cap != CapStyle::Triangle
 }
 
+/// The furthest that a path's line goes from the path.
+pub(crate) fn reach(style: &PathStyle, width: f64) -> f64 {
+    // Mitres go further than square caps.
+    let mitre = MITRE_LIMIT / 2.0;
+    let triangle = f64::from(style.cap_width.max(style.cap_length)) / 16.0;
+    width.max(0.0) * (mitre + triangle * 2.0)
+}
+
 /// The area covered by a path's line, to be filled with the non-zero rule.
 ///
 /// Empty if the width is 0, or if the path has no length.

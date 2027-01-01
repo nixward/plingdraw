@@ -4,7 +4,7 @@ use crate::drawfile::{
     CapStyle, DrawBBox, DrawColor, DrawDocument, DrawObject, JoinStyle, PathObject, TextObject,
     WindingRule, decode_latin1, tagged_contents,
 };
-use crate::fonts::{DrawingFonts, system_outlines};
+use crate::fonts::{DrawingFonts, rough_system_area, system_outlines};
 use crate::grid::{Grid, GridKind, SIN_60};
 use crate::object_type::{JPEG, SPRITE, TAGGED, TEXT_AREA, TRANSFORMED_SPRITE, TRANSFORMED_TEXT};
 use crate::pictures;
@@ -323,6 +323,11 @@ pub(crate) const THIN_LINE: i32 = 512;
 
 /// Somewhere to draw objects. All positions are in Draw units.
 pub(crate) trait Surface: Sized {
+    /// Whether anything in this area would be seen, so that the rest need not be prepared.
+    fn sees(&self, _area: Rect) -> bool {
+        true
+    }
+
     /// Draws things that belong together.
     fn group(&mut self, draw: impl FnOnce(&mut Self)) {
         draw(self);
@@ -411,9 +416,11 @@ pub(crate) fn draw_objects(
             } => {
                 // The picture fills the box (`0xd3bc`).
                 let area = bbox.to_kurbo_rect();
-                let place = Affine::translate(area.origin().to_vec2())
-                    * Affine::scale_non_uniform(area.width(), area.height());
-                draw_sprite(surface, &payload[field::SPRITE..], *bbox, |_| place);
+                if surface.sees(area) {
+                    let place = Affine::translate(area.origin().to_vec2())
+                        * Affine::scale_non_uniform(area.width(), area.height());
+                    draw_sprite(surface, &payload[field::SPRITE..], *bbox, |_| place);
+                }
             }
             DrawObject::Raw {
                 object_type: TRANSFORMED_SPRITE,
@@ -460,10 +467,15 @@ fn draw_sprite(
     }
 }
 
-/// Draws a JPEG. One that cannot be decoded becomes an error.
+/// Draws a JPEG. One that cannot be decoded becomes an error, which goes in its box.
 fn draw_jpeg(surface: &mut impl Surface, jpeg: Jpeg<'_>, bbox: DrawBBox) {
+    let place = jpeg.place();
+    let area = place.transform_rect_bbox(Rect::new(0.0, 0.0, 1.0, 1.0));
+    if !surface.sees(area) && !surface.sees(bbox.to_kurbo_rect()) {
+        return;
+    }
     match pictures::jpeg(jpeg.file()) {
-        Ok(picture) => surface.picture(&Picture::Jpeg(&picture, jpeg.file()), jpeg.place()),
+        Ok(picture) => surface.picture(&Picture::Jpeg(&picture, jpeg.file()), place),
         Err(error) => draw_error(surface, &error.to_string(), bbox),
     }
 }
@@ -482,6 +494,12 @@ fn draw_text(surface: &mut impl Surface, text: &TextObject, fonts: &DrawingFonts
     let size = (text.font_size_x, text.font_size_y);
     let baseline = point((text.baseline_x, text.baseline_y));
     let at = Affine::translate(baseline.to_vec2());
+    let area = fonts
+        .rough_area(text.font_id, size, at, &text.text)
+        .unwrap_or_else(|| rough_system_area(size, baseline, &text.text));
+    if !surface.sees(area) {
+        return;
+    }
     let letters = match text.font_id {
         0 => None,
         id => fonts.outlines(id, size, at, TextFlags::default(), &text.text),
@@ -504,6 +522,12 @@ fn draw_transformed_text(
     let (size, flags) = (object.size(), object.flags());
     let text = decode_latin1(object.string());
     let at = affine(object.matrix());
+    let area = fonts
+        .rough_area(font_id, size, at, &text)
+        .unwrap_or_else(|| at.transform_rect_bbox(rough_system_area(size, Point::ORIGIN, &text)));
+    if !surface.sees(area) {
+        return;
+    }
     let letters = match fonts.outlines(font_id, size, at, flags, &text) {
         Some(mut letters) => {
             letters.extend(fonts.underline(font_id, size, at, flags, &text));
@@ -579,11 +603,28 @@ impl Canvas<'_, '_> {
     }
 }
 
+/// Pixels outside the canvas where something can still have an effect inside it. The sharpest
+/// corner of a line one pixel wide goes 5 pixels further than its path.
+const SEEN_MARGIN: f64 = 8.0;
+
 impl Surface for Canvas<'_, '_> {
+    fn sees(&self, area: Rect) -> bool {
+        let area = self.view.affine.transform_rect_bbox(area);
+        let (width, height) = (self.pixmap.width(), self.pixmap.height());
+        // If something is not a number, nothing is known about where it is.
+        !(area.x1 < -SEEN_MARGIN
+            || area.y1 < -SEEN_MARGIN
+            || area.x0 > f64::from(width) + SEEN_MARGIN
+            || area.y0 > f64::from(height) + SEEN_MARGIN)
+    }
+
     fn fill(&mut self, path: &BezPath, rule: WindingRule, colour: DrawColor, clip: Option<Rect>) {
         let Some(paint) = Self::paint(colour) else {
             return;
         };
+        if !self.sees(path.control_box()) {
+            return;
+        }
         let Some(path) = kurbo_to_skia_path(path, self.view) else {
             return;
         };
@@ -606,6 +647,10 @@ impl Surface for Canvas<'_, '_> {
         let Some(paint) = Self::paint(obj.outline) else {
             return;
         };
+        let reach = stroke::reach(&obj.style, obj.outline_width.into());
+        if !self.sees(obj.path.control_box().inflate(reach, reach)) {
+            return;
+        }
         let scale = self.view.scale;
         if obj.outline_width > 0 && !stroke::has_simple_caps(&obj.style) {
             let pixel = 1.0 / f64::from(scale);
@@ -707,4 +752,117 @@ pub(crate) fn kurbo_to_skia_path(path: &BezPath, view: ViewTransform) -> Option<
         }
     }
     pb.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drawfile::{PathStyle, Payload};
+
+    const SIZE: u32 = 100;
+
+    /// Whether anything is drawn in a window of 100 pixels, each one Draw unit, from the origin.
+    fn is_seen(object: DrawObject) -> bool {
+        let affine = Affine::new([1.0, 0.0, 0.0, -1.0, 0.0, f64::from(SIZE)]);
+        let view = ViewTransform { affine, scale: 1.0 };
+        let mut pixmap = Pixmap::new(SIZE, SIZE).unwrap();
+        let fonts = DrawingFonts::default();
+        render_objects(&mut pixmap.as_mut(), &[object], &fonts, view);
+        pixmap.data().iter().any(|&byte| byte != 0)
+    }
+
+    /// Far from everything else, as in a damaged file.
+    const WRONG_BOX: DrawBBox = DrawBBox {
+        x0: 9000,
+        y0: 9000,
+        x1: 9001,
+        y1: 9001,
+    };
+
+    fn line(points: &[(f64, f64)], outline_width: i32, style: PathStyle) -> DrawObject {
+        let mut path = BezPath::new();
+        path.move_to(points[0]);
+        points[1..].iter().for_each(|&point| path.line_to(point));
+        DrawObject::Path(PathObject {
+            bbox: WRONG_BOX,
+            fill: DrawColor::TRANSPARENT,
+            outline: DrawColor::BLACK,
+            outline_width,
+            style,
+            path,
+        })
+    }
+
+    #[test]
+    fn lines_that_reach_the_window_from_outside_are_drawn() {
+        let style = PathStyle::default;
+        assert!(is_seen(line(&[(10.0, 10.0), (20.0, 10.0)], 1, style())));
+        assert!(is_seen(line(&[(-40.0, 0.0), (-40.0, 90.0)], 90, style())));
+        // The tip of a mitre goes much further than half the width.
+        let corner = [(-130.0, 38.0), (-30.0, 50.0), (-130.0, 62.0)];
+        assert!(is_seen(line(&corner, 20, style())));
+        assert!(!is_seen(line(&corner, 1, style())));
+        // So does a long cap.
+        let arrow = PathStyle {
+            end_cap: CapStyle::Triangle,
+            cap_width: 16,
+            cap_length: 255,
+            ..style()
+        };
+        assert!(is_seen(line(&[(-200.0, 50.0), (-100.0, 50.0)], 10, arrow)));
+    }
+
+    #[test]
+    fn text_is_drawn_even_if_its_box_is_wrong() {
+        let text = |baseline_x| {
+            DrawObject::Text(TextObject {
+                bbox: WRONG_BOX,
+                fill: DrawColor::BLACK,
+                background_hint: DrawColor::WHITE,
+                font_id: 0,
+                font_size_x: 40,
+                font_size_y: 40,
+                baseline_x,
+                baseline_y: 50,
+                text: "HHHHHHHHHH".to_owned(),
+            })
+        };
+        assert!(is_seen(text(10)));
+        assert!(is_seen(text(-380)), "only the last letter");
+        assert!(!is_seen(text(5000)));
+    }
+
+    #[test]
+    fn the_error_for_a_jpeg_goes_in_its_box() {
+        let bbox = DrawBBox {
+            x0: 10,
+            y0: 10,
+            x1: 90,
+            y1: 90,
+        };
+        // The matrix puts the picture somewhere else.
+        let words = [
+            10,
+            10,
+            90,
+            90,
+            80,
+            80,
+            90,
+            90,
+            1 << 16,
+            0,
+            0,
+            1 << 16,
+            9000,
+            9000,
+            0,
+        ];
+        let payload: Payload = words.into_iter().flat_map(i32::to_le_bytes).collect();
+        assert!(is_seen(DrawObject::Raw {
+            object_type: JPEG,
+            bbox: Some(bbox),
+            payload,
+        }));
+    }
 }
