@@ -45,6 +45,38 @@ jobs:
       - run: desktop-file-validate packaging/plingdraw.desktop
       - run: appstreamcli validate --no-net packaging/io.github.nixward.plingdraw.metainfo.xml
 
+  # Also finds crates whose licences are missing from the package.
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rustup toolchain install 1.93.1 --profile minimal
+          rustup default 1.93.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-about
+            target/deb-build/cargo
+            target/deb-build/target
+          key: package-${{ runner.os }}-1.93.1-${{ hashFiles('Cargo.lock') }}
+      - run: command -v cargo-about || cargo install --locked cargo-about --version 0.9.3 --features cli
+      - run: packaging/build-deb.sh
+      # Installs it and uses it on a virtual screen, on the oldest and the newest Ubuntu LTS.
+      - run: |
+          for release in 22.04 26.04; do
+              packaging/test-deb.sh target/debian/plingdraw_*_amd64.deb "ubuntu:$release" "screen-$release.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: package
+          path: |
+            target/debian/*.deb
+            screen-*.png
+
   dependencies:
     runs-on: ubuntu-24.04
     steps:

@@ -275,6 +275,9 @@ Even for features in the first column, some details are only from the code.
 double-clicking a DrawFile, and a package on a real desktop. The tests use stand-ins for the first two. The window for
 editing text and the selection of single columns have only been tested without a window.
 
+CI builds the package, installs it on the oldest and the newest Ubuntu LTS, and opens, changes and saves a drawing there on a
+virtual screen (`packaging/test-deb.sh`).
+
 ## Known gaps
 
 - `!Draw` 1.46, in the ROM of RISC OS 5.30, is a different build from 1.47. It is not known whether it behaves differently.
