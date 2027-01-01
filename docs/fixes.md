@@ -306,6 +306,15 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
   `src/render.rs`.
 - **Test:** `stage4_limits_at_the_edges_of_the_sheet_can_be_seen`.
 
+### Grids that are too dense
+
+- **`!Draw`:** without Auto adjust, points closer than a pixel are drawn a pixel apart (`0x17B30`), which fills the
+  window with the colour of the grid. Crosses that touch do nearly the same.
+- **Known from:** the code only.
+- **Port:** leaves out dots less than 3 RISC OS pixels apart, and draws crosses less than 8 pixels apart as dots. Snapping
+  does not change. `Marks` in `src/render.rs`.
+- **Test:** `stage4_a_dense_grid_does_not_hide_the_drawing`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

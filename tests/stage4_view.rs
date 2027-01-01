@@ -725,6 +725,33 @@ fn stage4_rectangular_grid_has_crosses_and_dots() {
 }
 
 #[test]
+fn stage4_a_dense_grid_does_not_hide_the_drawing() {
+    for kind in [GridKind::Rectangular, GridKind::Isometric] {
+        let marked = |pixels: f64, divisions| {
+            let axis = ResolvedAxis {
+                spacing: pixels * 512.0,
+                divisions,
+            };
+            let grid = Grid {
+                kind,
+                x: axis,
+                y: axis,
+            };
+            let rows = grid_rows(&grid, 64).concat();
+            rows.matches('#').count() as f64 / rows.len() as f64
+        };
+        for pixels in [0.1, 0.9, 1.0, 2.0, 2.9, 3.0, 4.5, 7.9, 8.0, 12.0, 30.0] {
+            for divisions in [1, 2, 10, 50] {
+                let part = marked(pixels, divisions);
+                assert!(part < 0.3, "{kind:?} {pixels} {divisions}: {part}");
+                // It is still there, as long as its crosses have room for a dot.
+                assert_eq!(part > 0.0, pixels >= 3.0, "{kind:?} {pixels} {divisions}");
+            }
+        }
+    }
+}
+
+#[test]
 fn stage4_isometric_grid_is_drawn_where_points_snap_to() {
     let resolved = |pixels: f64| ResolvedAxis {
         spacing: pixels * 512.0,

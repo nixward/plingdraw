@@ -198,6 +198,10 @@ struct Marks {
     view: ViewTransform,
 }
 
+/// How far apart dots and crosses must be, in RISC OS pixels. Crosses are 7 pixels wide.
+const DOT_ROOM: f64 = 3.0;
+const CROSS_ROOM: f64 = 8.0;
+
 impl Marks {
     /// Size of a RISC OS pixel in Draw units.
     fn pixel_size(&self) -> f64 {
@@ -234,23 +238,36 @@ impl Marks {
         ((from - margin) / step).floor() as i64..=((to + margin) / step).ceil() as i64
     }
 
+    /// Whether marks this far apart leave enough of the drawing to see between them.
+    fn has_room(&self, spacing: f64, pixels: f64) -> bool {
+        spacing >= pixels * self.pixel_size()
+    }
+
+    /// Marks that are too close together are left out. `!Draw` fills the window with them: see
+    /// `docs/fixes.md`.
     fn rectangular(&mut self, grid: &Grid, seen: Rect) {
-        let pixel = self.pixel_size();
         let (major_x, major_y) = (grid.x.spacing, grid.y.spacing);
-        // Points closer than a pixel fill the window.
-        let minor_x = (major_x / f64::from(grid.x.divisions)).max(pixel);
-        let minor_y = (major_y / f64::from(grid.y.divisions)).max(pixel);
-        for row in self.range(seen.y0, seen.y1, minor_y) {
-            for column in self.range(seen.x0, seen.x1, minor_x) {
-                self.point(column as f64 * minor_x, row as f64 * minor_y);
+        let minor_x = major_x / f64::from(grid.x.divisions);
+        let minor_y = major_y / f64::from(grid.y.divisions);
+        let crosses = self.has_room(major_x.min(major_y), CROSS_ROOM);
+        let (dots_x, dots_y) = if self.has_room(minor_x.min(minor_y), DOT_ROOM) {
+            (minor_x, minor_y)
+        } else {
+            (major_x, major_y)
+        };
+        // The dot in the middle of a cross is there even if there are no others.
+        if self.has_room(dots_x.min(dots_y), DOT_ROOM) {
+            for row in self.range(seen.y0, seen.y1, dots_y) {
+                for column in self.range(seen.x0, seen.x1, dots_x) {
+                    self.point(column as f64 * dots_x, row as f64 * dots_y);
+                }
             }
         }
-        if major_x < pixel || major_y < pixel {
-            return;
-        }
-        for row in self.range(seen.y0, seen.y1, major_y) {
-            for column in self.range(seen.x0, seen.x1, major_x) {
-                self.cross(column as f64 * major_x, row as f64 * major_y);
+        if crosses {
+            for row in self.range(seen.y0, seen.y1, major_y) {
+                for column in self.range(seen.x0, seen.x1, major_x) {
+                    self.cross(column as f64 * major_x, row as f64 * major_y);
+                }
             }
         }
     }
@@ -259,15 +276,16 @@ impl Marks {
     fn isometric(&mut self, grid: &Grid, seen: Rect) {
         let (major, divisions) = (grid.y.spacing as i32, grid.y.divisions);
         // `!Draw` has no limit, and takes very long over such a grid: see `docs/fixes.md`.
-        if f64::from(major) < self.pixel_size() || major < 2 {
+        if !self.has_room(major.into(), DOT_ROOM) || major < 2 {
             return;
         }
+        let crosses = self.has_room(major.into(), CROSS_ROOM);
         let (minor, row_height) = (major / divisions, major / 2);
         let half_minor = row_height / divisions;
         let minor_width = (f64::from(minor) * SIN_60) as i32;
         // Two columns, because every other one is half a step higher.
         let width = (f64::from(major) * SIN_60 * 2.0) as i32;
-        let minor_seen = f64::from(minor) * 64.0 >= self.pixel_size();
+        let minor_seen = self.has_room(minor.into(), DOT_ROOM);
 
         // Lines go up from each cross, so start one step lower.
         let rows = self.range(seen.y0 - f64::from(major), seen.y1, row_height.into());
@@ -280,7 +298,11 @@ impl Marks {
                 width.into(),
             ) {
                 let x = column * i64::from(width) + i64::from(offset);
-                self.cross(x as f64, y as f64);
+                if crosses {
+                    self.cross(x as f64, y as f64);
+                } else {
+                    self.point(x as f64, y as f64);
+                }
                 if !minor_seen {
                     continue;
                 }
