@@ -337,6 +337,21 @@ pub fn parse_sprite_file(bytes: &[u8]) -> Result<Vec<Sprite>, SpriteError> {
     Ok(sprites)
 }
 
+/// The bytes of the first sprite in a `,ff9` file.
+pub(crate) fn first_sprite(bytes: &[u8]) -> Result<&[u8], SpriteError> {
+    require(bytes, AREA_HEADER_LEN)?;
+    let offset = read_u32(bytes, 4) as usize;
+    let start = offset.wrapping_sub(AREA_OFFSET_BIAS);
+    if read_u32(bytes, 0) == 0 || start < AREA_HEADER_LEN {
+        return Err(SpriteError::InvalidOffset(offset));
+    }
+    sprite_record(
+        bytes
+            .get(start..)
+            .ok_or(SpriteError::InvalidOffset(offset))?,
+    )
+}
+
 /// Slices off the first sprite using the size in its header.
 fn sprite_record(bytes: &[u8]) -> Result<&[u8], SpriteError> {
     require(bytes, SPRITE_HEADER_LEN)?;

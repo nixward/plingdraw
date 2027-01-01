@@ -55,11 +55,11 @@ pub(crate) mod field {
 }
 
 pub(crate) const TEXT_AREA: u32 = 9;
-const TEXT_COLUMN: u32 = 10;
+pub(crate) const TEXT_COLUMN: u32 = 10;
 pub(crate) const TRANSFORMED_TEXT: u32 = 12;
 pub(crate) const TRANSFORMED_SPRITE: u32 = 13;
 pub(crate) const SPRITE: u32 = 5;
-const JPEG: u32 = 16;
+pub(crate) const JPEG: u32 = 16;
 
 /// How transformed text is set. `!Draw` has no menu entries for these, but draws them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -1120,7 +1120,7 @@ fn size(bbox: DrawBBox) -> Vec2 {
 }
 
 fn shift((x, y): Coord, by: Coord) -> Coord {
-    (x + by.0, y + by.1)
+    (x.saturating_add(by.0), y.saturating_add(by.1))
 }
 
 fn shift_box(bbox: DrawBBox, by: Coord) -> DrawBBox {

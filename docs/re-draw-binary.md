@@ -622,7 +622,7 @@ programs and the locked grid are from the code only.
 - Fonts are matched by name, ignoring case (`0x19C6C`). `!Draw` numbers fonts across all its drawings, so its
   numbers can differ from the port's, which numbers them in each drawing.
 - From other programs it takes DrawFiles, sprites, JPEGs and text (`0x2B22C`). The options of a DrawFile are
-  used if the drawing is empty. The port only takes DrawFiles, and ignores their options.
+  used if the drawing is empty. The port's Paste only takes DrawFiles, and ignores their options.
 
 The port does not use the desktop's clipboard yet. That belongs with the GUI in Stage 4.
 
@@ -907,6 +907,12 @@ live program.
 - Pixels are not smoothed when the sprite is larger or smaller than its natural size.
 - A sprite that cannot be drawn is an error, shown in its box as for [text](#drawing-text).
 
+## Drawing JPEGs
+
+Implemented as `render_jpeg` in `src/render.rs`, which decodes them with the `image` library. The object's matrix is applied
+to the picture at the size in the object. One that cannot be decoded is an error, shown in its box as for
+[text](#drawing-text). The results were not compared with the live program.
+
 ## Saving
 
 Implemented in `src/save.rs`. **Verified**: every file in `tests/data` that `!Draw` 1.47 saved is opened and saved again
@@ -940,24 +946,75 @@ Save in the menu has only File. Selection, Sprites, Text area, PostScript and JP
 
 ## Opening
 
-Implemented in `load_file` in `src/app.rs`, with the settings in `View::open`. `0x164A8` loads a file, by its type, into a
+Implemented in `load_file` in `src/app.rs`, with the settings in `View::open` and the kinds of file in `src/import.rs`. `0x164A8` loads a file, by its type, into a
 window or a new one. **From the code only**:
 
-- Into a new window, it uses the file's options. Into a drawing that has objects, it adds the file's objects, as one
-  step for undo. The port does not do this yet: `LOAD` in `Messages` describes it for File in the Misc menu.
+- Into a new window, it uses the file's options. Into a drawing, see [Inserting files](#inserting-files).
+- Anything but a DrawFile becomes a new drawing with no name, which counts as changed. Its object is at the origin,
+  is not selected, and cannot be undone.
 - If the file is already open and has no changes, its window is shown instead of a second one (`0x165C0`).
-- It takes DrawFiles, sprites (`&FF9`), JPEGs (`&C85`) and text (`&FFF`). The port only takes DrawFiles.
+- It takes DrawFiles, sprites (`&FF9`), JPEGs (`&C85`) and text (`&FFF`).
 - `0xC880` checks each object: see [Object checks](#object-checks).
 
-On RISC OS a drawing is opened from the Filer, so `!Draw` has no command for it. These are choices of the port:
+On RISC OS a drawing is usually opened from the Filer. In `!Draw`, `F2` also asks for the name of a file. These are
+choices of the port:
 
-- Open in the menu bar, or `^O`, asks for a file with the desktop's own window. `!Draw` does not use `^O`.
+- Open in the menu bar, `F2` or `^O` asks for a file with the desktop's own window. `!Draw` does not use `^O`.
 - There is only one window, so the file replaces the drawing. If that has changes that are not saved, the app asks
   first, but only after a file is chosen.
 - If the file cannot be opened, the drawing stays as it was. Like `!Draw`, the port refuses the whole file if it finds a
   mistake in it, such as a path that does not start with a move (`0xC46C`), but it does not make all the checks.
 - It also refuses groups inside more than 100 others, which could use up the stack.
 - The window lists all files, because the library can only filter by what follows a dot, and not by `,aff`.
+
+## Inserting files
+
+Implemented in `src/import.rs` and `insert_files` in `src/app.rs`, with the check of text areas in `src/area_check.rs`.
+**Verified** against the live program with the files in `tests/insert`. The drawings it saved are
+`tests/data/draw147_insert_1.aff` to `_4.aff`: `_1` has the files inserted with `⇧F2`, `_2` then has `cols` inserted over
+the text area, `_4` has `cols` dropped on empty space, and `_3` has `sign` dropped while that was selected instead. They
+match, apart from the box of the text in `sign` and the unused bytes after JPEGs, which `!Draw` does not clear.
+
+- `⇧F2` (`0x1C554`) asks for a file. The bottom left of its objects goes at the origin, and they are added to the
+  selection. File in the Misc menu only shows information about the drawing.
+- A file dropped on a drawing (`0x9794`) replaces the selection, with its bottom left where that was. If nothing is
+  selected it goes at the pointer, snapped if the grid is locked.
+- The tool does not change. A path or text being entered is abandoned (`0x8518`).
+- Whether the drawing is empty is decided before the selection is removed. If it was, a DrawFile is not moved, and the
+  drawing takes its name and options and counts as unchanged.
+- Fonts in a DrawFile are matched by name, as in Paste.
+
+| File | Becomes |
+|---|---|
+| Sprites (`0x14934`) | The first sprite, at its natural size |
+| JPEG (`0x14AF8`) | An object with the whole file. Each pixel is 46080 / dpi units, rounded down |
+| Text with no new line (`0x14CA4`) | A line of text in the current style |
+| Other text (`0x14E5C`) | A text area |
+
+- `JPEG_Info` gives the dots per inch. Dots per centimetre are multiplied by 2.54 and rounded down. If the file only
+  gives the shape of its pixels, or nothing, the answer is 90.
+- Text that does not start with `\` gets every `\` doubled, and the commands at `0x242F4` put first: Trinity and Corpus at
+  12 point, justified, with lines 12 point apart. A new line is added at the end if there is none.
+- `0x25F04` checks the commands. Text must start with `\! 1`, and choose a font before any other text. `\D` gives the
+  number of columns, and can only be used once.
+- A new column is 69120 units (1.5 inches) wide and high. Columns are 11520 apart, and the box of an area with more
+  than one is 9216 larger on each side.
+- If there is a text area at the position, even behind other objects, its text is replaced (`0x2666C`). It keeps its columns
+  and colours. More columns are added to the right of the last, with the same height.
+
+`!Draw` also measures every loaded object again (`0x1E5C4`). The port keeps the boxes in the file, as the fonts on Linux
+have slightly different sizes from those of RISC OS.
+
+These are choices of the port:
+
+- The kind of file is found from the end of the name, such as `,ff9`, `.jpg` or `.txt`, and otherwise from what is in it.
+- Text in UTF-8 is converted, with `?` for characters that RISC OS does not have. Other text is taken as Latin-1. New
+  lines from other systems are changed.
+- An empty file is refused.
+- Insert file is also in the Misc menu.
+- On X11 the position of the pointer is not known while files are dragged. The port waits until it moves, or for half a
+  second.
+- Several files dropped together are one step. Together they replace the selection, and all go in the same place.
 
 ## Undo and redo
 

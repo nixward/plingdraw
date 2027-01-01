@@ -14,5 +14,6 @@ cosmic-text = "0.12"
 rustybuzz = "0.14"
 undo = "0.51"
 png = "0.17"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 thiserror = "2"
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }

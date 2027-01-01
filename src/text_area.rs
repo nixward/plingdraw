@@ -110,19 +110,36 @@ struct AreaFont {
     size: (f64, f64),
 }
 
-/// Whether a text area uses a font, by its RISC OS name (`0x25f04`).
-pub(crate) fn uses_font(payload: &[u8], font: &str) -> bool {
+/// The RISC OS names of the fonts that a text area asks for (`0x25f04`).
+pub(crate) fn font_names(payload: &[u8]) -> Vec<String> {
     let Some(colours) = text_area_colours(payload) else {
-        return false;
+        return Vec::new();
     };
     let text = decode_latin1(&payload[colours + 8..]);
-    // `\F`, a number, then the name.
-    text.split("\\F").skip(1).any(|command| {
-        let name = command.trim_start_matches([' ', '\t']);
-        let name = name.trim_start_matches(|c: char| c.is_ascii_digit());
-        let name = name.split_ascii_whitespace().next();
-        name.is_some_and(|name| name.eq_ignore_ascii_case(font))
-    })
+    let mut names = Vec::new();
+    let mut rest = text.as_str();
+    while let Some((_, command)) = rest.split_once('\\') {
+        let mut after = command.chars();
+        let kind = after.next();
+        rest = after.as_str();
+        match kind {
+            // `\F`, a number, then the name.
+            Some('F') => {
+                let name = rest.trim_start_matches([' ', '\t']);
+                let name = name.trim_start_matches(|c: char| c.is_ascii_digit());
+                names.extend(name.split_ascii_whitespace().next().map(str::to_owned));
+            }
+            Some(';') => rest = rest.split_once('\n').map_or("", |(_, next)| next),
+            _ => {}
+        }
+    }
+    names
+}
+
+/// Whether a text area uses a font, by its RISC OS name.
+pub(crate) fn uses_font(payload: &[u8], font: &str) -> bool {
+    let names = font_names(payload);
+    names.iter().any(|name| name.eq_ignore_ascii_case(font))
 }
 
 /// Lays out a text area. `payload` is the object without its type and size.

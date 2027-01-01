@@ -29,6 +29,8 @@ pub enum Step {
     Change(Vec<(usize, DrawObject)>),
     /// An object was added at the front. It is kept here while the step is undone.
     Add(Option<DrawObject>),
+    /// These objects were removed, lowest first. They are kept here while the step is done.
+    Remove(Vec<(usize, Option<DrawObject>)>),
     /// The tool was this on the other side of the step.
     Tool(Tool),
     /// These were done in this order, and are undone together.
@@ -44,6 +46,14 @@ impl Step {
                 .filter_map(|&index| Some((index, objects.get(index)?.clone())))
                 .collect(),
         )
+    }
+
+    /// Removes the selected objects, without changing the selection.
+    pub fn remove(objects: &mut Vec<DrawObject>, selection: &Selection) -> Self {
+        let selected = selection.objects().iter().filter(|&&i| i < objects.len());
+        let mut removed: Vec<_> = selected.map(|&index| (index, None)).collect();
+        take_out(objects, &mut removed);
+        Self::Remove(removed)
     }
 
     /// Exchanges what is stored with what is in the drawing, which works both ways, except
@@ -68,6 +78,17 @@ impl Step {
                 Some(object) => drawing.objects.push(object),
                 None => *object = drawing.objects.pop(),
             },
+            Self::Remove(removed) => {
+                if removed.iter().any(|(_, object)| object.is_some()) {
+                    for (index, object) in removed {
+                        if let Some(object) = object.take() {
+                            drawing.objects.insert(*index, object);
+                        }
+                    }
+                } else {
+                    take_out(&mut drawing.objects, removed);
+                }
+            }
             Self::Tool(other) => std::mem::swap(other, &mut drawing.tool),
             Self::All(steps) => {
                 for step in steps {
@@ -75,6 +96,13 @@ impl Step {
                 }
             }
         }
+    }
+}
+
+/// Moves these objects out of the drawing. The lowest must come first.
+fn take_out(objects: &mut Vec<DrawObject>, removed: &mut [(usize, Option<DrawObject>)]) {
+    for (index, object) in removed.iter_mut().rev() {
+        *object = Some(objects.remove(*index));
     }
 }
 

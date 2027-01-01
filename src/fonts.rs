@@ -525,18 +525,26 @@ fn glyph(face: &Face<'_>, encoding: Encoding, c: char) -> Option<GlyphId> {
     }
 }
 
-/// RISC OS has more characters where Latin-1 has control codes. Strings in a drawing keep the
-/// codes, so that they are saved unchanged.
+/// RISC OS has more characters where Latin-1 has control codes, from 0x80. The ones with no
+/// Unicode equivalent are left as they are.
+const EXTRA: [char; 32] = [
+    '€', 'Ŵ', 'ŵ', '\u{83}', '\u{84}', 'Ŷ', 'ŷ', '\u{87}', '⇦', '⇨', '⇩', '⇧', '…', '™', '‰', '•',
+    '‘', '’', '‹', '›', '“', '”', '„', '–', '—', '−', 'Œ', 'œ', '†', '‡', 'ﬁ', 'ﬂ',
+];
+
+/// The character that RISC OS shows. Strings in a drawing keep the codes, so that they are
+/// saved unchanged.
 fn riscos_latin1(c: char) -> char {
-    /// From 0x80. The ones with no Unicode equivalent are left as they are.
-    const EXTRA: [char; 32] = [
-        '€', 'Ŵ', 'ŵ', '\u{83}', '\u{84}', 'Ŷ', 'ŷ', '\u{87}', '⇦', '⇨', '⇩', '⇧', '…', '™', '‰',
-        '•', '‘', '’', '‹', '›', '“', '”', '„', '–', '—', '−', 'Œ', 'œ', '†', '‡', 'ﬁ', 'ﬂ',
-    ];
     match c {
         '\u{80}'..='\u{9f}' => EXTRA[c as usize - 0x80],
         _ => c,
     }
+}
+
+/// The code for a character in RISC OS, if it has one.
+pub(crate) fn riscos_byte(c: char) -> Option<u8> {
+    let extra = EXTRA.iter().position(|&extra| extra == c);
+    extra.map_or_else(|| u8::try_from(c).ok(), |at| Some(0x80 + at as u8))
 }
 
 /// The outline of a character, in the font's own units.

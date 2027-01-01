@@ -136,6 +136,24 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 - **Port:** saves all the fonts if there is a tagged object. `fonts_used` in `src/save.rs`.
 - **Test:** `stage4_only_fonts_that_are_used_are_saved`.
 
+### Undoing a file dropped on a selection
+
+- **`!Draw`:** a dropped file replaces the selection, but removing the selection is recorded as part of the step before.
+  Undo takes the new objects out without putting the old ones back, and a second undo also undoes that earlier step.
+- **Cause:** `0x164A8` deletes the selection (`0x13E54`) before it starts a step (`0x296BC`).
+- **Known from:** the live program.
+- **Port:** the whole insertion is one step. `PlingDrawApp::add_contents` in `src/app.rs`.
+- **Tests:** `stage4_an_insertion_is_one_step`, `stage4_undo_restores_replaced_objects_in_their_order`.
+
+### Dropping a file that cannot be loaded
+
+- **`!Draw`:** deletes the selection before it looks at what is in the file, so a damaged file or one of an unknown
+  type leaves the drawing without the selected objects.
+- **Cause:** the order in `0x164A8`, as above.
+- **Known from:** the code only.
+- **Port:** reads the file first, and changes nothing if it cannot be used. `PlingDrawApp::insert_files` in `src/app.rs`.
+- **Test:** `stage4_files_that_cannot_be_inserted_change_nothing`.
+
 ## Not covered here
 
 Some differences are limits of the port, not decisions: bounding boxes ignore dashes and triangle caps, and

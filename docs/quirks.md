@@ -79,6 +79,13 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Text areas: a word split at a soft hyphen can stick out by the hyphen, which is not checked to fit | `0x25448` | `src/text_area.rs` | Code | `stage3_words_are_split_at_soft_hyphens` |
 | Text areas: if spaces before the end of a paragraph do not fit, the gap after the paragraph is left out | `0x25448` | `src/text_area.rs` | Code | None |
 | Text areas: a column too narrow for one character is skipped | `0x25A28` | `src/text_area.rs` | Code | None |
+| Inserting with `⇧F2` puts the file at the origin and adds it to the selection, but dropping one replaces the selection and ignores the pointer | `0x164A8` | `PlingDrawApp::insert_files` in `src/app.rs` | Live | `stage4_inserted_files_match_draw`, `stage4_dropped_files_go_to_the_pointer` |
+| Inserting text where there is a text area replaces the text of that area, even if it is behind other objects | `0x2666C` | `text_area_at` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |
+| Inserting a file abandons the line of text being typed, which undo does not bring back | `0x8518` | `PlingDrawApp::add_contents` in `src/app.rs` | Code | `stage4_inserting_abandons_the_line_being_typed_like_draw` |
+| A DrawFile inserted into an empty drawing stays where it was made, and the drawing takes its name and settings | `0x164A8` | `PlingDrawApp::add_contents` in `src/app.rs` | Code | `stage4_a_drawfile_inserted_into_an_empty_drawing_becomes_the_drawing` |
+| Only the first sprite in a file is loaded | `0x14934` | `sprite` in `src/import.rs` | Code | None |
+| JPEGs: the size of a pixel is rounded down to a whole unit, so at 300 dpi and above they are a little too small | `0x14AF8` | `jpeg` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |
+| JPEGs that do not give dots per inch or centimetre are taken to have 90 per inch, and the shape of their pixels is ignored | `JPEG_Info` in RISC OS | `jpeg_density` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |
 | Undo: changing tool is a step, together with the line of text it completes and the selection it clears, so one undo removes the text | `0x8668` | `PlingDrawApp::set_tool` in `src/app.rs` | Live | `stage4_changing_tool_is_one_step_with_the_line_and_the_selection_like_draw` |
 | Undo does nothing while there is a text caret, even if nothing has been typed | `0x29F38` | `PlingDrawApp::can_undo` in `src/app.rs` | Live | `stage4_changing_tool_is_one_step_with_the_line_and_the_selection_like_draw` |
 

@@ -6,11 +6,12 @@ use crate::drawfile::{
 };
 use crate::fonts::{DrawingFonts, system_outlines};
 use crate::grid::{Grid, GridKind, SIN_60};
+use crate::jpeg;
 use crate::sprite::{DESKTOP_COLOURS, Sprite};
 use crate::text_area;
 use crate::transform::{
-    FontMetrics, SPRITE, TEXT_AREA, TRANSFORMED_SPRITE, TRANSFORMED_TEXT, TextFlags, affine, field,
-    natural_size, point, read_coord, read_matrix, text_matrix, text_string,
+    FontMetrics, JPEG, SPRITE, TEXT_AREA, TRANSFORMED_SPRITE, TRANSFORMED_TEXT, TextFlags, affine,
+    field, natural_size, point, read_coord, read_matrix, text_matrix, text_string,
 };
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use tiny_skia::{
@@ -337,6 +338,11 @@ pub fn render_objects(
                 let sprite = &payload[field::TRANSFORMED_SPRITE..];
                 render_sprite(pixmap, sprite, *bbox, place, view);
             }
+            DrawObject::Raw {
+                object_type: JPEG,
+                bbox: Some(bbox),
+                payload,
+            } if payload.len() >= field::JPEG_DATA => render_jpeg(pixmap, payload, *bbox, view),
             _ => {}
         }
     }
@@ -366,10 +372,31 @@ fn render_sprite(
         let [r, g, b, a] = [0, 1, 2, 3].map(|channel| colour[channel]);
         *pixel = tiny_skia::ColorU8::from_rgba(r, g, b, a).premultiply();
     }
+    draw_picture(pixmap, &picture, place(&sprite), view);
+}
+
+/// Draws a JPEG. `payload` is the object without its type and
+/// size. One that cannot be decoded becomes an error.
+fn render_jpeg(pixmap: &mut PixmapMut<'_>, payload: &[u8], bbox: DrawBBox, view: ViewTransform) {
+    let length = read_u32(payload, field::JPEG_DATA - 4) as usize;
+    let data = &payload[field::JPEG_DATA..];
+    let picture = match jpeg::decode(data.get(..length).unwrap_or(data)) {
+        Ok(picture) => picture,
+        Err(error) => return render_error(pixmap, &error, bbox, view),
+    };
+    // The matrix is for the picture at the size in the object.
+    let (width, height) = read_coord(payload, field::JPEG_SIZE);
+    let matrix = affine(read_matrix(payload, field::JPEG_MATRIX));
+    let place = matrix * Affine::scale_non_uniform(width.into(), height.into());
+    draw_picture(pixmap, &picture, place, view);
+}
+
+/// Draws a picture. `place` is as for [`render_sprite`].
+fn draw_picture(pixmap: &mut PixmapMut<'_>, picture: &Pixmap, place: Affine, view: ViewTransform) {
     // Rows go down from the top.
-    let (width, height) = (sprite.width as f64, sprite.height as f64);
+    let (width, height) = (f64::from(picture.width()), f64::from(picture.height()));
     let from_pixels = Affine::new([1.0 / width, 0.0, 0.0, -1.0 / height, 0.0, 1.0]);
-    let at = (view.affine * place(&sprite) * from_pixels).as_coeffs();
+    let at = (view.affine * place * from_pixels).as_coeffs();
     let [a, b, c, d, e, f] = at.map(|value| value as f32);
     let paint = PixmapPaint::default();
     let transform = Transform::from_row(a, b, c, d, e, f);

@@ -1,8 +1,8 @@
 //! Saving a drawing, ported from `!Draw` 1.47 (`0x1594c`).
 
-use crate::clipboard::for_each_font;
+use crate::clipboard::{for_each_font, is_pasted};
 use crate::drawfile::{
-    DRAW_MAJOR_VERSION, DrawBBox, DrawDocument, DrawObject, FontEntry, OptionsObject, VIEW_SETTINGS,
+    DRAW_MAJOR_VERSION, DrawBBox, DrawDocument, DrawObject, FontEntry, OptionsObject,
 };
 use crate::fonts::DrawingFonts;
 use crate::history::Tool;
@@ -39,18 +39,7 @@ pub fn document(
     // `!Draw` always saves an empty box here.
     options.bbox = OptionsObject::default().bbox;
 
-    let is_drawn = |object: &&DrawObject| {
-        !matches!(
-            object,
-            DrawObject::FontTable(_)
-                | DrawObject::Options(_)
-                | DrawObject::Raw {
-                    object_type: VIEW_SETTINGS,
-                    ..
-                }
-        )
-    };
-    let mut drawn: Vec<_> = objects.iter().filter(is_drawn).cloned().collect();
+    let mut drawn: Vec<_> = objects.iter().filter(is_pasted).cloned().collect();
     let bbox = union(drawn.iter().filter_map(selectable_bbox)).unwrap_or(DrawBBox {
         x0: 0,
         y0: 0,

@@ -1,5 +1,6 @@
 //! Native Xubuntu desktop shell (`eframe` + `egui`) displaying `tiny-skia` rendered DrawFiles.
 
+use crate::clipboard::{is_pasted, renumber_fonts};
 use crate::drawdefs::ZOOM_MAX;
 use crate::drawfile::{
     DRAW_MAJOR_VERSION, DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, TextObject,
@@ -7,6 +8,7 @@ use crate::drawfile::{
 use crate::fonts::DrawingFonts;
 use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUnit};
 use crate::history::{History, Step, Tool};
+use crate::import::{self, Contents, ImportError};
 use crate::paper::{LimitCorner, PaperSize, Printer};
 use crate::path_entry::Coord;
 use crate::render::{render_grid, render_objects, render_paper_limits};
@@ -16,7 +18,9 @@ use crate::selection::{HANDLE_SIZE, HitScale, Selection, can_rotate, selectable_
 use crate::sprite::DESKTOP_COLOURS;
 use crate::style::{CurrentStyle, ShownStyle, StyleChange, change_selection};
 use crate::style_menu::{MixedColour, StyleChoice, style_menu};
+use crate::text_area::font_names;
 use crate::text_entry::TextEntry;
+use crate::transform::{TEXT_AREA, union};
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
 use egui::scroll_area::ScrollBarVisibility;
@@ -38,6 +42,8 @@ const OS_UNITS_PER_POINT: f32 = 2.0;
 const EDGE_SCROLL_INTERVAL: f64 = 0.04;
 /// The name suggested for a new drawing, which is `DrawFile` in `!Draw`.
 const DEFAULT_NAME: &str = "DrawFile.aff";
+/// Seconds to wait for the position of the pointer after files are dropped on the window.
+const DROP_WAIT: f64 = 0.5;
 /// Width of the scroll bars, in points.
 const SCROLL_BAR_WIDTH: f32 = 12.0;
 const OUTSIDE_SHEET: Color32 = Color32::from_gray(160);
@@ -84,6 +90,20 @@ enum Leaving {
     Quit,
 }
 
+/// What to do with a file that the user is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Loading {
+    Open,
+    Insert,
+}
+
+/// Files dropped on the window, until it is known where.
+#[derive(Debug)]
+struct Dropped {
+    files: Vec<PathBuf>,
+    time: f64,
+}
+
 /// Asks for a file, starting from this file name or path. It can take as long as it needs,
 /// because it has a thread to itself. Returns `None` if the user cancels.
 type AskForFile = dyn Fn(&Path) -> Option<PathBuf> + Send + Sync;
@@ -108,7 +128,9 @@ pub struct PlingDrawApp {
     ask_where_to_save: Arc<AskForFile>,
     save_as: Option<Answer>,
     ask_what_to_open: Arc<AskForFile>,
-    open: Option<Answer>,
+    ask_what_to_insert: Arc<AskForFile>,
+    open: Option<(Loading, Answer)>,
+    dropped: Option<Dropped>,
     /// What to do after saving.
     after_saving: Option<Leaving>,
     /// What to do once the user has said whether to save.
@@ -141,12 +163,14 @@ impl Default for PlingDrawApp {
             document: None,
             fonts: DrawingFonts::default(),
             loaded_path: None,
-            status_message: "Ready — open a RISC OS DrawFile (,aff / .aff)".to_owned(),
+            status_message: "Ready — open a RISC OS DrawFile, sprite, JPEG or text".to_owned(),
             saved: Vec::new(),
             ask_where_to_save: Arc::new(ask_where_to_save),
             save_as: None,
             ask_what_to_open: Arc::new(ask_what_to_open),
+            ask_what_to_insert: Arc::new(ask_what_to_insert),
             open: None,
+            dropped: None,
             after_saving: None,
             unsaved_prompt: None,
             quitting: false,
@@ -212,6 +236,9 @@ impl PlingDrawApp {
         self.saved = self.objects().to_vec();
         // An answer that comes later was for the last drawing.
         self.save_as = None;
+        self.open
+            .take_if(|(loading, _)| *loading == Loading::Insert);
+        self.dropped = None;
         self.after_saving = None;
         self.unsaved_prompt = None;
         self.tool = Tool::default();
@@ -223,26 +250,184 @@ impl PlingDrawApp {
         self.canvas = None;
     }
 
+    /// Opens a file in place of the drawing, which stays if that fails. Anything but a
+    /// DrawFile becomes a new drawing without a name.
     pub fn load_file(&mut self, path: &Path) {
-        match std::fs::read(path) {
-            Ok(bytes) => match DrawDocument::parse(&bytes) {
-                Ok(doc) => {
-                    let count = doc.objects.len();
-                    self.view = View::open(&doc, &mut self.new_drawing, &self.printer);
-                    self.fonts = DrawingFonts::new(&doc.objects);
-                    self.document = Some(doc);
-                    self.loaded_path = Some(path.to_path_buf());
-                    self.reset_tools();
-                    self.status_message =
-                        format!("Loaded {} ({count} top-level objects)", path.display());
-                }
-                Err(err) => {
-                    self.status_message = format!("Parse error in {}: {err}", path.display());
-                }
-            },
-            Err(err) => {
-                self.status_message = format!("Failed to read {}: {err}", path.display());
+        match import::read_file(path) {
+            Ok(Contents::Drawing(doc)) => {
+                let count = doc.objects.len();
+                self.view = View::open(&doc, &mut self.new_drawing, &self.printer);
+                self.fonts = DrawingFonts::new(&doc.objects);
+                self.document = Some(doc);
+                self.loaded_path = Some(path.to_path_buf());
+                self.reset_tools();
+                self.status_message =
+                    format!("Loaded {} ({count} top-level objects)", path.display());
             }
+            Ok(contents) => {
+                self.new_drawing();
+                self.add_contents(vec![(path, contents)], (0, 0), false);
+                // In a new window, `!Draw` selects nothing and there is nothing to undo.
+                self.select = SelectTool::default();
+                self.history = History::default();
+                self.status_message = format!("Loaded {}", path.display());
+            }
+            Err(error) => {
+                self.status_message = format!("Cannot load {}: {error}", path.display());
+            }
+        }
+    }
+
+    /// Adds files to the drawing in one step, and selects what was in them (`0x164a8`).
+    ///
+    /// The bottom left of each goes at `at`. If `replace` is true, they replace the selection,
+    /// and go where it was instead. Otherwise it stays selected.
+    ///
+    /// The files are read first, so that the selection is not lost if none can be used. See
+    /// `docs/fixes.md`.
+    pub fn insert_files(&mut self, files: &[PathBuf], at: Coord, replace: bool) {
+        let is_empty = !self.has_objects();
+        let (mut loaded, mut messages) = (Vec::new(), Vec::new());
+        for path in files {
+            let contents = import::read_file(path).and_then(|contents| match &contents {
+                Contents::Drawing(doc)
+                    if !is_empty && !doc.objects.iter().any(|o| is_pasted(&o)) =>
+                {
+                    Err(ImportError::Empty)
+                }
+                _ => Ok(contents),
+            });
+            match contents {
+                Ok(contents) => loaded.push((path.as_path(), contents)),
+                Err(error) => messages.push(format!("Cannot load {}: {error}", path.display())),
+            }
+        }
+        if !loaded.is_empty() {
+            let names: Vec<_> = loaded.iter().map(|(path, _)| path.display()).collect();
+            let names: Vec<_> = names.iter().map(ToString::to_string).collect();
+            messages.insert(0, format!("Inserted {}", names.join(", ")));
+            self.add_contents(loaded, at, replace);
+        }
+        self.status_message = messages.join(". ");
+    }
+
+    /// Whether the drawing has anything but settings.
+    fn has_objects(&self) -> bool {
+        self.objects().iter().any(|object| is_pasted(&object))
+    }
+
+    fn add_contents(&mut self, files: Vec<(&Path, Contents)>, at: Coord, replace: bool) {
+        self.cancel();
+        self.last_press = None;
+        let was_empty = !self.has_objects();
+        let scale = HitScale::new(self.view.zoom().factor().value());
+        let objects = &mut self.document.get_or_insert_with(empty_document).objects;
+
+        let old = self.select.selection_mut();
+        let mut steps = vec![Step::Select(old.clone())];
+        let mut at = at;
+        if replace && !old.is_empty() {
+            let replaced = old.objects().iter().filter_map(|&i| objects.get(i));
+            if let Some(bbox) = union(replaced.filter_map(selectable_bbox)) {
+                at = (bbox.x0, bbox.y0);
+            }
+            steps.push(Step::remove(objects, old));
+            old.clear();
+        }
+
+        let before = objects.len();
+        let mut replaced_areas = Vec::new();
+        for (index, (path, contents)) in files.into_iter().enumerate() {
+            let mut added = match contents {
+                Contents::Drawing(doc) => {
+                    let mut added: Vec<_> = doc.objects.iter().filter(is_pasted).cloned().collect();
+                    let first = was_empty && index == 0;
+                    if first && self.fonts.names().next().is_none() {
+                        self.fonts = DrawingFonts::new(&doc.objects);
+                    } else {
+                        renumber_fonts(&mut added, &doc.objects, |name| self.fonts.number(name));
+                    }
+                    add_area_fonts(&mut self.fonts, &added);
+                    if first {
+                        // The drawing becomes that file, so nothing is moved.
+                        self.view = View::open(&doc, &mut self.new_drawing, &self.printer);
+                        self.loaded_path = Some(path.to_path_buf());
+                        steps.extend(added.iter().map(|_| Step::Add(None)));
+                        objects.extend(added);
+                        self.saved = objects.clone();
+                        continue;
+                    }
+                    added
+                }
+                Contents::Picture(picture) => vec![picture],
+                Contents::Line(text) => vec![import::line(text, &self.style.text, &self.fonts)],
+                Contents::Area(text, columns) => {
+                    // Only areas that were there before, and each only once.
+                    let under = import::text_area_at(&objects[..before], at, scale);
+                    let under = under.filter(|under| !replaced_areas.contains(under));
+                    let area = import::text_area(&text, columns, under.map(|i| &objects[i]));
+                    add_area_fonts(&mut self.fonts, std::slice::from_ref(&area));
+                    if let Some(under) = under {
+                        let area = std::mem::replace(&mut objects[under], area);
+                        steps.push(Step::Change(vec![(under, area)]));
+                        replaced_areas.push(under);
+                        continue;
+                    }
+                    vec![area]
+                }
+            };
+            import::place(&mut added, at);
+            steps.extend(added.iter().map(|_| Step::Add(None)));
+            objects.extend(added);
+        }
+
+        let selection = self.select.selection_mut();
+        for index in (before..objects.len()).chain(replaced_areas) {
+            selection.add(index);
+        }
+        self.history.push(Step::All(steps));
+        self.canvas = None;
+    }
+
+    /// Inserts files that were dropped on the window, which is at `rect` on the screen.
+    fn finish_drop(&mut self, ui: &Ui, rect: egui::Rect) {
+        let (now, files, moved, latest) = ui.input(|input| {
+            let files = input.raw.dropped_files.iter();
+            let files: Vec<_> = files.filter_map(|file| file.path.clone()).collect();
+            let moved = input.events.iter().rev().find_map(|event| match event {
+                Event::PointerMoved(at) => Some(*at),
+                _ => None,
+            });
+            (input.time, files, moved, input.pointer.latest_pos())
+        });
+        // The prompt is about the drawing as it is.
+        if self.unsaved_prompt.is_some() {
+            self.dropped = None;
+            return;
+        }
+        if !files.is_empty() {
+            let dropped = self.dropped.get_or_insert_with(|| Dropped {
+                files: Vec::new(),
+                time: now,
+            });
+            dropped.files.extend(files);
+        }
+        let Some(Dropped { time, .. }) = self.dropped else {
+            return;
+        };
+        // X11 does not report the pointer while files are dragged, only just after.
+        let left = time + DROP_WAIT - now;
+        if moved.is_none() && left > 0.0 {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(left));
+            return;
+        }
+        let at = moved.or(latest).map_or((0, 0), |position| {
+            pointer_in(&self.view, rect, rect.clamp(position)).snapped
+        });
+        if let Some(dropped) = self.dropped.take() {
+            self.insert_files(&dropped.files, at, true);
+            ui.ctx().request_repaint();
         }
     }
 
@@ -266,6 +451,14 @@ impl PlingDrawApp {
     pub fn is_modified(&self) -> bool {
         let typed = self.text.preview(&self.fonts);
         typed.is_some_and(|line| !line.text.is_empty()) || self.objects() != self.saved
+    }
+
+    /// Replaces the window that asks what to insert.
+    pub fn set_ask_what_to_insert(
+        &mut self,
+        ask: impl Fn(&Path) -> Option<PathBuf> + Send + Sync + 'static,
+    ) {
+        self.ask_what_to_insert = Arc::new(ask);
     }
 
     /// Saves the drawing as a DrawFile. Returns whether it worked.
@@ -296,12 +489,25 @@ impl PlingDrawApp {
         self.save_as = Some(self.ask_for_file(&self.ask_where_to_save, ctx));
     }
 
-    /// Asks what to open (`^O`). The drawing stays until there is an answer, and after that if
+    /// Asks what to open (`F2` or `^O`). The drawing stays until there is an answer, and after that if
     /// the file cannot be opened.
     fn open(&mut self, ctx: &egui::Context) {
+        self.ask_what_to_load(Loading::Open, ctx);
+    }
+
+    /// Asks what to add to the drawing (`⇧F2`).
+    fn insert(&mut self, ctx: &egui::Context) {
+        self.ask_what_to_load(Loading::Insert, ctx);
+    }
+
+    fn ask_what_to_load(&mut self, loading: Loading, ctx: &egui::Context) {
         // One window at a time.
         if self.open.is_none() && self.save_as.is_none() {
-            self.open = Some(self.ask_for_file(&self.ask_what_to_open, ctx));
+            let ask = match loading {
+                Loading::Open => &self.ask_what_to_open,
+                Loading::Insert => &self.ask_what_to_insert,
+            };
+            self.open = Some((loading, self.ask_for_file(ask, ctx)));
         }
     }
 
@@ -319,15 +525,16 @@ impl PlingDrawApp {
         answer
     }
 
-    /// Opens the file if the user has chosen one.
+    /// Opens or inserts the file if the user has chosen one.
     fn finish_open(&mut self, ctx: &egui::Context) {
         // The user may still be deciding what to do with this drawing for another reason.
         if self.unsaved_prompt.is_some() || self.save_as.is_some() {
             return;
         }
-        let Some(answer) = &self.open else {
+        let Some((loading, answer)) = &self.open else {
             return;
         };
+        let loading = *loading;
         let path = match answer.try_recv() {
             Ok(path) => path,
             Err(TryRecvError::Empty) => return,
@@ -338,7 +545,11 @@ impl PlingDrawApp {
         };
         self.open = None;
         if let Some(path) = path {
-            self.ask_to_leave(ctx, Leaving::Open(path));
+            match loading {
+                Loading::Open => self.ask_to_leave(ctx, Leaving::Open(path)),
+                // As in `!Draw`, the origin is used and the selection stays.
+                Loading::Insert => self.insert_files(&[path], (0, 0), false),
+            }
         }
         // This frame has already been drawn.
         ctx.request_repaint();
@@ -454,6 +665,9 @@ impl PlingDrawApp {
                         }
                         clicked
                     };
+                    if entry(ui, true, "Insert file  ⇧F2") {
+                        self.insert(ui.ctx());
+                    }
                     if entry(ui, self.can_undo(), "Undo  F8") {
                         self.undo();
                     }
@@ -512,7 +726,14 @@ impl PlingDrawApp {
         if ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::O)) {
             self.open(ctx);
         }
+        // Shift comes first, because the other key would match with Shift held too.
+        if ctx.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F2)) {
+            self.insert(ctx);
+        }
         let pressed = |key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        if pressed(Key::F2) {
+            self.open(ctx);
+        }
         if pressed(Key::F3) {
             self.save_as(ctx);
         }
@@ -622,18 +843,7 @@ impl PlingDrawApp {
     }
 
     fn add_object(&mut self, object: DrawObject) -> Step {
-        let document = self.document.get_or_insert_with(|| DrawDocument {
-            major_version: DRAW_MAJOR_VERSION,
-            minor_version: 0,
-            creator: *b"Draw        ",
-            bbox: DrawBBox {
-                x0: 0,
-                y0: 0,
-                x1: 0,
-                y1: 0,
-            },
-            objects: Vec::new(),
-        });
+        let document = self.document.get_or_insert_with(empty_document);
         document.objects.push(object);
         self.canvas = None;
         Step::Add(None)
@@ -752,6 +962,7 @@ impl PlingDrawApp {
         let size = rect.size();
         let response = ui.interact(rect, ui.id().with("canvas"), Sense::click_and_drag());
         self.mouse(ui, rect, &response);
+        self.finish_drop(ui, rect);
 
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 0.0, OUTSIDE_SHEET);
@@ -1143,6 +1354,40 @@ impl eframe::App for PlingDrawApp {
     }
 }
 
+fn empty_document() -> DrawDocument {
+    DrawDocument {
+        major_version: DRAW_MAJOR_VERSION,
+        minor_version: 0,
+        creator: *b"Draw        ",
+        bbox: DrawBBox {
+            x0: 0,
+            y0: 0,
+            x1: 0,
+            y1: 0,
+        },
+        objects: Vec::new(),
+    }
+}
+
+/// Adds the fonts that text areas ask for by name, so that they are saved with the drawing.
+fn add_area_fonts(fonts: &mut DrawingFonts, objects: &[DrawObject]) {
+    for object in objects {
+        match object {
+            DrawObject::Group(group) => add_area_fonts(fonts, &group.children),
+            DrawObject::Raw {
+                object_type: TEXT_AREA,
+                payload,
+                ..
+            } => {
+                for name in font_names(payload) {
+                    fonts.number(&name);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Shows the desktop's own window for choosing where to save.
 fn ask_where_to_save(start: &Path) -> Option<PathBuf> {
     let mut dialog = file_dialog(start).set_title("Save as");
@@ -1158,6 +1403,10 @@ fn ask_where_to_save(start: &Path) -> Option<PathBuf> {
 /// RISC OS can end in `,aff`.
 fn ask_what_to_open(start: &Path) -> Option<PathBuf> {
     file_dialog(start).set_title("Open").pick_file()
+}
+
+fn ask_what_to_insert(start: &Path) -> Option<PathBuf> {
+    file_dialog(start).set_title("Insert file").pick_file()
 }
 
 /// A window that starts in the folder of this file.

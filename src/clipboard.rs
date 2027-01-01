@@ -67,14 +67,9 @@ pub fn paste(
     if objects.is_empty() {
         return;
     }
-    if let Some(fonts) = font_table(&clipboard.objects) {
-        // Finds the drawing's number for each font only when it is needed.
-        for_each_font(&mut objects, &mut |font_id| {
-            let name = fonts.iter().find(|f| f.id == *font_id).map(|f| &f.name);
-            // As in `!Draw`, a number that is not in the table becomes the system font.
-            *font_id = name.map_or(0, |name| font_number(doc, selection, name));
-        });
-    }
+    renumber_fonts(&mut objects, &clipboard.objects, |name| {
+        font_number(doc, selection, name)
+    });
 
     let replaced = selection.objects().iter().filter_map(|&i| doc.get(i));
     let to = union(replaced.filter_map(selectable_bbox)).map_or(pointer, |b| (b.x0, b.y0));
@@ -90,8 +85,25 @@ pub fn paste(
     }
 }
 
-/// Leaves out the clipboard's font table and settings (`0x14194`, `0x146b4`).
-fn is_pasted(object: &&DrawObject) -> bool {
+/// Changes the font numbers of objects from another drawing to those of this one (`0x1408c`).
+///
+/// `number` finds the number of a font by its name. It is only called for fonts that are used.
+pub(crate) fn renumber_fonts(
+    objects: &mut [DrawObject],
+    from: &[DrawObject],
+    mut number: impl FnMut(&str) -> u8,
+) {
+    if let Some(fonts) = font_table(from) {
+        for_each_font(objects, &mut |font_id| {
+            let name = fonts.iter().find(|f| f.id == *font_id).map(|f| &f.name);
+            // As in `!Draw`, a number that is not in the table becomes the system font.
+            *font_id = name.map_or(0, |name| number(name));
+        });
+    }
+}
+
+/// Leaves out a drawing's font table and settings (`0x14194`, `0x146b4`).
+pub(crate) fn is_pasted(object: &&DrawObject) -> bool {
     !matches!(
         object,
         DrawObject::FontTable(_)

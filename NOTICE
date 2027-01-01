@@ -17,6 +17,15 @@ copyright lines:
     Copyright 2019 RISC OS Open Ltd
     Copyright 2020 RISC OS Open Ltd
 
+The source code of plingdraw also contains these files from RISC OS, unchanged
+and under the same licence:
+
+    tests/insert/spr,ff9      icons of !Draw
+    tests/insert/sign,aff     a drawing from the tutorial for !Draw
+
+The drawing is published at
+https://gitlab.riscosopen.org/RiscOS/Sources/SystemRes/UserGuide.
+
 The documents in docs, and some of the source code and tests, contain text of
 !Draw, such as its menus and messages.
 
