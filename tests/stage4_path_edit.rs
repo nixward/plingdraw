@@ -320,7 +320,7 @@ fn stage4_edit_points_needs_one_path_and_selects_it_again() {
 }
 
 #[test]
-fn stage4_a_session_is_one_undo_step_like_draw() {
+fn stage4_a_session_is_one_undo_step_if_it_changes_anything() {
     let mut driver = Driver::with_selected_line();
     let before = driver.app.objects().to_vec();
     driver.key(CTRL, Key::E);
@@ -338,10 +338,14 @@ fn stage4_a_session_is_one_undo_step_like_draw() {
     driver.key(NONE, Key::F9);
     assert_eq!(driver.app.objects(), after);
 
-    // A session that changes nothing is a step too.
+    // A session that changes nothing is not a step, and what was undone can still be redone.
     driver.key(CTRL, Key::E);
     driver.click(C, SELECT);
     driver.key(NONE, Key::F8);
+    assert_eq!(driver.app.objects(), before);
+    driver.key(CTRL, Key::E);
+    driver.click(C, SELECT);
+    driver.key(NONE, Key::F9);
     assert_eq!(driver.app.objects(), after);
 }
 

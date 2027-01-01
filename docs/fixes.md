@@ -221,6 +221,14 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
 - **Port:** greys them out. `PathEdit::is_available` in `src/path_menu.rs`.
 - **Test:** `stage3_path_menu_greys_out_entries_that_would_do_nothing`.
 
+### Looking at the points of a path
+
+- **`!Draw`:** editing points is an undo step even if nothing was changed (`0x10EA4`), so the next undo seems to do
+  nothing, and what was undone before can no longer be redone.
+- **Known from:** the code only.
+- **Port:** it is a step only if something changed. `PointTool::finish` in `src/point_tool.rs`.
+- **Test:** `stage4_a_session_is_one_undo_step_if_it_changes_anything`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

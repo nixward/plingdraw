@@ -36,7 +36,7 @@ Correcting any of these would make files differ from those `!Draw` saves.
 
 | Quirk | `!Draw` | Port | Known from | Test |
 |---|---|---|---|---|
-| Path edit: everything from entering to leaving is one undo step, even if nothing was changed, and `F8` does nothing meanwhile (`^Z` does: see [fixes.md](fixes.md#keys-changed-to-those-of-other-programs)) | `0x10EA4`, `0x29F38` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_a_session_is_one_undo_step_like_draw` |
+| Path edit: everything from entering to leaving is one undo step, and `F8` does nothing meanwhile (`^Z` does: see [fixes.md](fixes.md#keys-changed-to-those-of-other-programs)) | `0x10EA4`, `0x29F38` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_a_session_is_one_undo_step_if_it_changes_anything` |
 | Path edit: choosing a tool, even Select, does not select the path again, although a click with Select does | `0x10E6C` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_changing_tool_while_editing_keeps_the_path_when_undone` |
 | Path edit: if a control point is picked, it is the end of its segment that is red | `0xF1D0` | `PlingDrawApp::points_overlay` in `src/app.rs` | Code | None |
 | Tagged objects can be selected, but not moved | `0x202B8` | `translate` in `src/transform.rs` | Code | `stage3_tagged_objects_do_not_move` |

@@ -2313,8 +2313,9 @@ impl PlingDrawApp {
         self.coordinate = None;
         if let (Some(points), Some(document)) = (self.points.take(), &mut self.document) {
             let selection = self.select.selection_mut();
-            let step = points.finish(&mut document.objects, selection, reselect);
-            self.history.push(step);
+            if let Some(step) = points.finish(&mut document.objects, selection, reselect) {
+                self.history.push(step);
+            }
             self.canvas = None;
         }
     }

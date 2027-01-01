@@ -242,7 +242,8 @@ impl PointTool {
         }
     }
 
-    /// Finishes editing, and returns all of it as one step.
+    /// Finishes editing, and returns all of it as one step, or `None` if nothing changed. `!Draw`
+    /// records a step even then: see `docs/fixes.md`.
     ///
     /// The path is selected if editing started from the Select tool and `reselect` is true, which
     /// it is not when another tool is chosen (`0x10e6c`).
@@ -252,7 +253,7 @@ impl PointTool {
         objects: &mut [DrawObject],
         selection: &mut Selection,
         reselect: bool,
-    ) -> Step {
+    ) -> Option<Step> {
         self.end_drag(objects);
         if self.deleted.is_none() {
             let path = self.edit.clone().leave(objects);
@@ -266,7 +267,7 @@ impl PointTool {
             steps.push(Step::Select(self.selection_before));
         }
         steps.extend(Step::replace(self.objects_before, objects));
-        Step::All(steps)
+        (!steps.is_empty()).then_some(Step::All(steps))
     }
 }
 
