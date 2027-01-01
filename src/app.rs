@@ -1616,8 +1616,9 @@ impl PlingDrawApp {
     /// Changes the tool (`0x8668`). What is being entered is completed in the same step, except
     /// that a path goes on with another path tool, and leaving the Select tool clears the selection.
     fn set_tool(&mut self, tool: Tool) {
-        // A step by itself, unlike in `!Draw`: see `docs/fixes.md`.
-        self.finish_points(false);
+        // A step by itself, and the Select tool selects the path again, unlike in `!Draw`: see
+        // `docs/fixes.md`.
+        self.finish_points(tool == Tool::Select);
         if self.tool == tool {
             return;
         }

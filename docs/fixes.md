@@ -426,6 +426,14 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
   fractions can still be typed. `ZoomFactor::stepped_in` and `ZoomFactor::stepped_out` in `src/zoom.rs`.
 - **Test:** `stage3_zoom_steps_from_a_fraction_go_to_the_next_whole_step`.
 
+### Choosing Select while editing points
+
+- **`!Draw`:** if editing started from the Select tool, a click with Select finishes it and selects the path again, but choosing
+  the Select tool finishes it with nothing selected (`0x10E6C`).
+- **Known from:** the code only.
+- **Port:** both select the path. Other tools still clear the selection. `PlingDrawApp::set_tool` in `src/app.rs`.
+- **Test:** `stage4_choosing_select_while_editing_selects_the_path_again`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

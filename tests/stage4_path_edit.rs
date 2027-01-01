@@ -385,6 +385,21 @@ fn stage4_changing_tool_while_editing_keeps_the_path_when_undone() {
     // Choosing the tool that is already in use finishes as well.
     driver.key(CTRL, Key::E);
     driver.key(NONE, Key::F6);
+    assert!(!driver.editing());
+}
+
+/// As a click with Select does. In `!Draw` nothing is selected then.
+#[test]
+fn stage4_choosing_select_while_editing_selects_the_path_again() {
+    let mut driver = Driver::with_selected_line();
+    driver.key(CTRL, Key::E);
+    assert!(driver.selected().is_empty());
+    driver.key(NONE, Key::F6);
+    assert!(!driver.editing());
+    assert_eq!(driver.selected(), [0]);
+    // Another tool still clears the selection.
+    driver.key(CTRL, Key::E);
+    driver.key(CTRL, Key::F7);
     assert!(!driver.editing() && driver.selected().is_empty());
 }
 

@@ -47,7 +47,6 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Quirk | `!Draw` | Port | Known from | Test |
 |---|---|---|---|---|
 | Path edit: everything from entering to leaving is one undo step once it is finished | `0x10EA4` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_a_session_is_one_undo_step_if_it_changes_anything` |
-| Path edit: choosing a tool, even Select, does not select the path again, although a click with Select does | `0x10E6C` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_changing_tool_while_editing_keeps_the_path_when_undone` |
 | Path edit: if a control point is picked, it is the end of its segment that is red | `0xF1D0` | `PlingDrawApp::points_overlay` in `src/app.rs` | Code | None |
 | Text entry: Return starts another line, although the `HelpT2` message says it finishes | `0x1CC04` | `new_line` in `src/text_entry.rs` | Live | `stage3_text_session_matches_draw` |
 | Convert to path: text with only spaces becomes an empty group, which can still be selected | `0x236E4` | `outlined` in `src/to_path.rs` | Live | `stage3_converted_spaces_leave_an_empty_group_like_draw` |
@@ -119,6 +118,7 @@ for each of these changes. The addresses, code and tests are in [fixes.md](fixes
 | Zoom lock is kept for new drawings if it is chosen in the menu, but not with `^L` | It is kept either way | A key and a menu entry with the same name should do the same | [Zoom lock with the key](fixes.md#zoom-lock-with-the-key) |
 | Opening a file changes the zoom of new drawings | It does not | New drawings should start as the user left them, not as the last file was saved | [Zoom of new drawings after opening a file](fixes.md#zoom-of-new-drawings-after-opening-a-file) |
 | Zooming in or out from a fraction only changes its first number, so 2:3 zooms out to 1:3, and 8:3 does not zoom in | It goes to the next of the usual steps, such as 1:2 or 3:1 | After zooming to a box, steps were uneven, and zooming in could stop at 1:1 | [Zoom steps from a fraction](fixes.md#zoom-steps-from-a-fraction) |
+| Path edit: choosing the Select tool finishes editing with nothing selected, although a click with Select selects the path again | Both select it | Both ways of going back to Select should do the same, and the path is usually wanted next | [Choosing Select while editing points](fixes.md#choosing-select-while-editing-points) |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
 when the part is ported.

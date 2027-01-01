@@ -246,7 +246,7 @@ impl PointTool {
     /// records a step even then: see `docs/fixes.md`.
     ///
     /// The path is selected if editing started from the Select tool and `reselect` is true, which
-    /// it is not when another tool is chosen (`0x10e6c`).
+    /// it is not when another tool is chosen. In `!Draw` that includes Select (`0x10e6c`).
     #[must_use]
     pub fn finish(
         mut self,
