@@ -1,8 +1,8 @@
 //! 2D vector rasterizer for `DrawDocument` backed by `kurbo` + `tiny-skia`.
 
 use crate::drawfile::{
-    CapStyle, DrawBBox, DrawColor, DrawDocument, DrawObject, JoinStyle, PathObject, TextObject,
-    WindingRule, decode_latin1, read_u32,
+    CapStyle, DrawBBox, DrawColor, DrawDocument, DrawObject, JoinStyle, PathObject, TAGGED,
+    TextObject, WindingRule, decode_latin1, read_u32, tagged_contents,
 };
 use crate::fonts::{DrawingFonts, system_outlines};
 use crate::grid::{Grid, GridKind, SIN_60};
@@ -343,6 +343,12 @@ pub fn render_objects(
                 bbox: Some(bbox),
                 payload,
             } if payload.len() >= field::JPEG_DATA => render_jpeg(pixmap, payload, *bbox, view),
+            // Only the object in it is drawn, not what follows (`0xde0c`).
+            DrawObject::Raw {
+                object_type: TAGGED,
+                payload,
+                ..
+            } => render_objects(pixmap, tagged_contents(payload).as_slice(), fonts, view),
             _ => {}
         }
     }

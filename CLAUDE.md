@@ -72,7 +72,7 @@ Claude Code is wired to **two complementary MCP servers** in this workspace:
 - **Tests:** `tests/stage1_drawfile.rs` (parses real `Sign,aff` and `Map,aff` from `~/RPCEmu`, validates object counts/bounds/colors/paths, and tests lossless binary round-trip serialization).
 
 ### Stage 2 — High-Fidelity Vector Rendering & Visual Golden Tests
-- Done: paths, text, text areas, sprites and JPEGs (`src/render.rs`, `src/jpeg.rs`). Not drawn yet: tagged objects and triangle caps.
+- Done: paths, text, text areas, sprites, JPEGs and tagged objects (`src/render.rs`, `src/jpeg.rs`). Not drawn yet: triangle caps.
 - Render full `DrawDocument` trees (`Path`, `Group`, `Text` via `cosmic-text`, `Sprite` via Acorn `,ff9` decoder) onto `tiny-skia::Pixmap` with accurate Y-up -> screen Y-down affine view transforms, stroke caps/joins/dashes, and winding rules.
 - Capture reference screenshots of `Sign,aff` and `Map,aff` in live RISC OS `!Draw` via `riscos_screenshot()` and compare against `plingdraw`'s offscreen PNG output.
 - **Tests:** `tests/stage2_render.rs` (pixel/structural golden assertions on rendered `tiny-skia::Pixmap` outputs for winding rules, caps/joins, dashed strokes, text baselines, sprites, and `Sign,aff` / `Map,aff`).

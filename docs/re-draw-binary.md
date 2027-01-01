@@ -916,6 +916,15 @@ Implemented as `render_jpeg` in `src/render.rs`, which decodes them with the `im
 to the picture at the size in the object. One that cannot be decoded is an error, shown in its box as for
 [text](#drawing-text). The results were not compared with the live program.
 
+## Drawing tagged objects
+
+Implemented in `render_objects` in `src/render.rs`. **Tried in the live program**, except for damaged objects.
+
+- `0xDE0C` draws the object that starts at `+28`, which can be a group or another tagged object. Anything after it is not
+  drawn, even if it looks like an object.
+- The box of the object inside decides whether it is drawn. The box of the tagged object itself is not used.
+- **Port:** a damaged object inside is not drawn, and is kept when the drawing is saved.
+
 ## Saving
 
 Implemented in `src/save.rs`. **Verified**: every file in `tests/data` that `!Draw` 1.47 saved is opened and saved again
@@ -967,7 +976,7 @@ choices of the port:
   first, but only after a file is chosen.
 - If the file cannot be opened, the drawing stays as it was. Like `!Draw`, the port refuses the whole file if it finds a
   mistake in it, such as a path that does not start with a move (`0xC46C`), but it does not make all the checks.
-- It also refuses groups inside more than 100 others, which could use up the stack.
+- It also refuses groups and tagged objects inside more than 100 others, which could use up the stack.
 - The window lists all files, because the library can only filter by what follows a dot, and not by `,aff`.
 
 ## Inserting files

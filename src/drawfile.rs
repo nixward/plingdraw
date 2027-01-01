@@ -18,7 +18,12 @@ pub const DRAW_MAJOR_VERSION: u32 = 201;
 
 /// Object type of the grid settings that `!Draw` 1.47 saves after the options.
 pub(crate) const VIEW_SETTINGS: u32 = 17;
-/// Groups are handled recursively, so a damaged file could otherwise use up the stack.
+/// Object type of an object with a tag for another program.
+pub(crate) const TAGGED: u32 = 7;
+/// Where the object is in a tagged object, after the box and the tag.
+const TAGGED_CONTENTS: usize = 20;
+/// Groups and tagged objects are handled recursively, so a damaged file could otherwise use up
+/// the stack.
 const MAX_GROUP_DEPTH: usize = 100;
 
 #[derive(Debug, Error)]
@@ -549,6 +554,19 @@ fn parse_single_object(
         })),
         // Other objects (e.g. 5 = Sprite): preserve lossless raw payload
         _ => {
+            // `!Draw` does not check what is in a tagged object, but deep nesting is as
+            // dangerous there as in groups.
+            if object_type == TAGGED
+                && let Some((inner, body)) = tagged_record(body)
+            {
+                if depth > MAX_GROUP_DEPTH {
+                    return Err(DrawError::GroupsTooDeep { offset: obj_offset });
+                }
+                let contents = parse_single_object(inner, body, obj_offset, depth + 1);
+                if let Err(error @ DrawError::GroupsTooDeep { .. }) = contents {
+                    return Err(error);
+                }
+            }
             let bbox = if object_type != 0 && body.len() >= 16 {
                 Some(read_bbox(body, 0))
             } else {
@@ -561,6 +579,25 @@ fn parse_single_object(
             })
         }
     }
+}
+
+/// The type of the object in a tagged object, and its contents after the type and size.
+///
+/// `payload` is the tagged object without its own type and size: a box, the tag, then the object.
+/// Anything after that is data for the program that made the tag.
+fn tagged_record(payload: &[u8]) -> Option<(u32, &[u8])> {
+    let record = payload.get(TAGGED_CONTENTS..)?;
+    if record.len() < 8 {
+        return None;
+    }
+    let body = record.get(8..read_u32(record, 4) as usize)?;
+    Some((read_u32(record, 0), body))
+}
+
+/// The object in a tagged object, or `None` if it is damaged.
+pub(crate) fn tagged_contents(payload: &[u8]) -> Option<DrawObject> {
+    let (object_type, body) = tagged_record(payload)?;
+    parse_single_object(object_type, body, 0, 0).ok()
 }
 
 fn parse_bez_path(

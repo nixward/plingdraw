@@ -2,7 +2,7 @@
 
 use crate::clipboard::{for_each_font, is_pasted};
 use crate::drawfile::{
-    DRAW_MAJOR_VERSION, DrawBBox, DrawDocument, DrawObject, FontEntry, OptionsObject,
+    DRAW_MAJOR_VERSION, DrawBBox, DrawDocument, DrawObject, FontEntry, OptionsObject, TAGGED,
 };
 use crate::fonts::DrawingFonts;
 use crate::history::Tool;
@@ -15,8 +15,6 @@ use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
-
-const TAGGED: u32 = 7;
 
 /// What goes in the file: the fonts used, the settings, then the objects (`0x157d0`).
 pub fn document(

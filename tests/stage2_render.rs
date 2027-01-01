@@ -1,7 +1,8 @@
 //! Stage 2 Verification Tests:
 //! - Drawing sprites, with their palettes and masks, stretched to their boxes or transformed
+//! - Drawing what is in tagged objects
 
-use plingdraw::drawfile::{DrawBBox, DrawDocument, DrawObject, GroupObject};
+use plingdraw::drawfile::{DrawBBox, DrawDocument, DrawError, DrawObject, GroupObject};
 use plingdraw::render::{ViewTransform, render_document_to_pixmap};
 use std::path::Path;
 use tiny_skia::Pixmap;
@@ -146,6 +147,71 @@ fn stage2_a_bad_sprite_becomes_an_error() {
         let corner = picture.pixel(1, 6).unwrap();
         assert_eq!((corner.red(), corner.blue()), (0xdd, 0xdd));
     }
+}
+
+/// An object as it is in a file.
+fn record(object: DrawObject) -> Vec<u8> {
+    document(object).to_bytes().split_off(40)
+}
+
+/// A tagged object with a box that is wrong, as `!Draw` does not use it.
+fn tagged(contents: &[u8]) -> DrawObject {
+    object(
+        7,
+        area(0, 0, 1, 1),
+        &[&words(&[0x1234])[..], contents].concat(),
+    )
+}
+
+/// Tried in the live program.
+#[test]
+fn stage2_the_object_in_a_tagged_object_is_drawn_like_draw() {
+    let sprite = object(5, area(1, 1, 7, 7), &sprite());
+    assert_eq!(draw(tagged(&record(sprite.clone()))), STRETCHED);
+    assert_eq!(
+        draw(tagged(&record(tagged(&record(sprite.clone()))))),
+        STRETCHED
+    );
+    let group = DrawObject::Group(GroupObject {
+        bbox: area(1, 1, 7, 7),
+        name: GroupObject::UNNAMED,
+        children: vec![tagged(&record(sprite.clone()))],
+    });
+    assert_eq!(draw(tagged(&record(group))), STRETCHED);
+
+    // What follows the object is for another program, even if it looks like an object.
+    let hidden = object(5, area(0, 0, 8, 8), &self::sprite());
+    let both = [record(sprite), record(hidden)].concat();
+    assert_eq!(draw(tagged(&both)), STRETCHED);
+}
+
+#[test]
+fn stage2_damaged_tagged_objects_are_not_drawn() {
+    let whole = record(object(5, area(1, 1, 7, 7), &sprite()));
+    for length in [0, 4, 8, 24, whole.len() - 4] {
+        let object = tagged(&whole[..length]);
+        let bytes = document(object.clone()).to_bytes();
+        assert_eq!(
+            DrawDocument::parse(&bytes).unwrap().objects,
+            [object.clone()]
+        );
+        assert_eq!(draw(object), ["........"; 8], "{length} bytes");
+    }
+}
+
+#[test]
+fn stage2_tagged_objects_cannot_be_nested_too_deeply() {
+    let mut nested = object(5, area(1, 1, 7, 7), &sprite());
+    for _ in 0..50 {
+        nested = tagged(&record(nested));
+    }
+    assert!(DrawDocument::parse(&document(nested.clone()).to_bytes()).is_ok());
+    assert_eq!(draw(nested.clone()), STRETCHED);
+    for _ in 0..100 {
+        nested = tagged(&record(nested));
+    }
+    let error = DrawDocument::parse(&document(nested).to_bytes()).unwrap_err();
+    assert!(matches!(error, DrawError::GroupsTooDeep { .. }));
 }
 
 fn hostfs() -> std::path::PathBuf {
