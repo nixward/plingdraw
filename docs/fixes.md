@@ -338,6 +338,15 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
 - **Port:** completes it first. `PlingDrawApp::paste` in `src/app.rs`.
 - **Test:** `stage4_pasting_objects_completes_the_line_being_typed`.
 
+### Drags that start near the edge of the window
+
+- **`!Draw`:** scrolls at once, even if the pointer moves away from the edge (`0x886C`), so a box cannot be pulled out
+  from there without the drawing moving.
+- **Known from:** the code only.
+- **Port:** scrolls once the pointer has been away from the edges, or outside the window. `PlingDrawApp::scroll_at_edge`
+  in `src/app.rs`.
+- **Test:** `stage4_a_drag_that_starts_at_the_edge_does_not_scroll_at_once`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

@@ -882,6 +882,33 @@ fn stage4_a_plain_drag_moves_objects_and_does_not_scroll() {
 }
 
 #[test]
+fn stage4_a_drag_that_starts_at_the_edge_does_not_scroll_at_once() {
+    let (none, select) = (Modifiers::NONE, PointerButton::Primary);
+    let mut driver = with_squares();
+    let before = scroll(driver.app.view());
+    let size = canvas_size(&driver);
+    let at = |x: f32| driver.origin + egui::vec2(x, size.y / 2.0);
+    let (edge, near, away) = (at(size.x - 2.0), at(size.x - 10.0), at(size.x / 2.0));
+    let outside = at(size.x + 30.0);
+
+    for arms in [away, outside] {
+        driver.button(edge, select, true, none);
+        for _ in 0..3 {
+            driver.frame(none, vec![Event::PointerMoved(near)]);
+        }
+        assert!(driver.app.select_tool().is_dragging());
+        assert_eq!(scroll(driver.app.view()), before);
+        driver.frame(none, vec![Event::PointerMoved(arms)]);
+        driver.frame(none, vec![Event::PointerMoved(edge)]);
+        assert!(scroll(driver.app.view()).0 > before.0);
+        driver.button(edge, select, false, none);
+        driver.app.new_drawing();
+        driver.frame(none, vec![]);
+        driver.time += 1.0;
+    }
+}
+
+#[test]
 fn stage4_a_move_does_not_scroll_at_the_edge_like_draw() {
     let mut driver = with_squares();
     let before = scroll(driver.app.view());

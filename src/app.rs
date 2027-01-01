@@ -240,6 +240,8 @@ pub struct PlingDrawApp {
     context_menu: MenuRootManager,
     /// When a drag at the edge can scroll the window again.
     next_edge_scroll: f64,
+    /// Whether the pointer has been away from the edges of the window during this drag, or outside.
+    can_edge_scroll: bool,
     last_press: Option<Press>,
     canvas: Option<(RenderKey, TextureHandle)>,
     toolbox_shown: bool,
@@ -293,6 +295,7 @@ impl Default for PlingDrawApp {
             drag: None,
             context_menu: MenuRootManager::default(),
             next_edge_scroll: 0.0,
+            can_edge_scroll: false,
             last_press: None,
             canvas: None,
             toolbox_shown: true,
@@ -2071,6 +2074,9 @@ impl PlingDrawApp {
                 self.select.is_dragging().then_some(Drag::Select)
             };
             self.next_edge_scroll = ui.input(|input| input.time);
+            let from = (origin - rect.min) * OS_UNITS_PER_POINT;
+            let mut scrolled = view;
+            self.can_edge_scroll = !scrolled.scroll_at_edge(from.x as i32, from.y as i32);
         }
 
         // Drags that scroll keep the pointer inside the window (`0x126e8`).
@@ -2079,9 +2085,9 @@ impl PlingDrawApp {
             Some(Drag::Box(..) | Drag::Point) => true,
             None => false,
         };
-        let drag_position = response
-            .interact_pointer_pos()
-            .map(|to| if scrolls { rect.clamp(to) } else { to });
+        let position = response.interact_pointer_pos();
+        self.can_edge_scroll |= position.is_some_and(|at| !rect.contains(at));
+        let drag_position = position.map(|to| if scrolls { rect.clamp(to) } else { to });
         if scrolls
             && !response.drag_stopped()
             && let Some(to) = drag_position
@@ -2487,10 +2493,17 @@ impl PlingDrawApp {
 
     /// Scrolls during a drag, if the pointer is near the edge. It is at `offset` from the top
     /// left of the window, in OS units.
+    ///
+    /// A drag that starts there does not scroll until the pointer has been somewhere else. In
+    /// `!Draw` it scrolls at once: see `docs/fixes.md`.
     fn scroll_at_edge(&mut self, ui: &Ui, offset: Vec2) {
         let now = ui.input(|input| input.time);
         let mut moved = self.view;
         if !moved.scroll_at_edge(offset.x as i32, offset.y as i32) {
+            self.can_edge_scroll = true;
+            return;
+        }
+        if !self.can_edge_scroll {
             return;
         }
         if now >= self.next_edge_scroll {
