@@ -33,6 +33,7 @@
 - Zooming to a box and setting the limits of the paper are in the View menu. They were drags with Shift or Ctrl, which
   were hard to find and easy to do by accident.
 - The menus and panels use a newer version of `egui`. A tool that cannot be used is dimmer in the toolbox.
+- The program is a fifth smaller than it would be otherwise, but takes a few minutes to compile for release.
 - The pictures in the toolbox are sharp on screens with a high resolution.
 - Files dropped on the window go to the pointer, and do not replace the selected objects.
 - `F8` undoes the same as `Ctrl+Z`.
