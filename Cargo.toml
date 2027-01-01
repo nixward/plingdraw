@@ -18,6 +18,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 thiserror = "2"
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 base64 = "0.22"
+x11rb = { version = "0.13", default-features = false }
 
 [dev-dependencies]
 resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
