@@ -150,11 +150,19 @@ fn stage3_zoom_to_box_never_fits_exactly_like_draw() {
 }
 
 #[test]
-fn stage3_zoom_to_box_with_the_lock_can_be_too_close_like_draw() {
-    let mut view = zoom(1, 1, true);
-    // 1:3 would fit, but the power of two towards 1:1 is 1:2.
-    view.zoom_to_box(os_box(0, 0, 2900, 100), WINDOW);
-    assert_eq!(numbers(&view), (1, 2));
+fn stage3_zoom_to_box_with_the_lock_still_shows_the_whole_box() {
+    // The widths fit at 1:3, 3:4, 1:7, 1:4 and 3:1.
+    for (width, expected) in [
+        (2900, (1, 4)),
+        (1300, (1, 2)),
+        (6900, (1, 8)),
+        (3900, (1, 4)),
+        (330, (2, 1)),
+    ] {
+        let mut view = zoom(1, 1, true);
+        view.zoom_to_box(os_box(0, 0, width, 100), WINDOW);
+        assert_eq!(numbers(&view), expected, "{width}");
+    }
 }
 
 #[test]

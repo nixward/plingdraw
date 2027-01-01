@@ -92,7 +92,7 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
   damaged file.
 - **Known from:** the code only.
 - **Port:** brings the spacing and subdivisions into a safe range, and does not draw an isometric grid with major
-  points closer than a pixel. `DrawingGrid::load` in `src/grid.rs`, `Marks::isometric` in `src/render.rs`.
+  points too close together. `DrawingGrid::load` in `src/grid.rs`, `Marks::isometric` in `src/render.rs`.
 - **Test:** `stage4_grid_in_a_damaged_file_is_brought_into_range`.
 
 ### Undoing a rotation
@@ -314,6 +314,13 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
 - **Port:** leaves out dots less than 3 RISC OS pixels apart, and draws crosses less than 8 pixels apart as dots. Snapping
   does not change. `Marks` in `src/render.rs`.
 - **Test:** `stage4_a_dense_grid_does_not_hide_the_drawing`.
+
+### Zoom to a box with Zoom lock
+
+- **`!Draw`:** below 1:1, rounds the zoom up to a power of two (`0xB74C`), so the box may not fit in the window.
+- **Known from:** the code only.
+- **Port:** rounds it down, as above 1:1. `Zoom::zoom_to_box` in `src/zoom.rs`.
+- **Test:** `stage3_zoom_to_box_with_the_lock_still_shows_the_whole_box`.
 
 ## Keys changed to those of other programs
 

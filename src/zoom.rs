@@ -233,7 +233,12 @@ impl Zoom {
         };
         let mut factor = ZoomFactor::fitting(area, window).unwrap_or(self.factor);
         if self.locked {
+            let fits = factor.value();
             factor = factor.power_of_two();
+            // Below 1:1 that is closer, and `!Draw` leaves it there: see `docs/fixes.md`.
+            if factor.value() > fits {
+                factor = ZoomFactor::new(1, factor.divider * 2);
+            }
         }
         self.set(factor);
         window.centred_on(area, factor)
