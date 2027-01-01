@@ -38,3 +38,4 @@ jobs:
       # Tests that need files from RISC OS are ignored: see build.rs.
       - run: cargo test --locked
       - run: desktop-file-validate packaging/plingdraw.desktop
+      - run: appstreamcli validate --no-net packaging/io.github.nixward.plingdraw.metainfo.xml

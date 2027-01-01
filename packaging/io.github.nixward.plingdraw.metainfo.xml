@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.nixward.plingdraw</id>
+  <name>plingdraw</name>
+  <summary>Draw, and edit RISC OS DrawFiles</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <developer id="io.github.nixward">
+    <name>Nick Ward</name>
+  </developer>
+  <description>
+    <p>
+      A vector drawing program that opens, edits and saves the drawings of !Draw, the drawing
+      program of RISC OS. It works like !Draw, with the keys and menus of current Linux programs.
+    </p>
+    <ul>
+      <li>Draw lines, curves, rectangles, ellipses and text, and edit the points of paths</li>
+      <li>Insert sprites, JPEGs and text files</li>
+      <li>Export PNG, SVG, PDF and PostScript, and print</li>
+    </ul>
+    <p>This is an early version. It is not made or supported by RISC OS Open Ltd.</p>
+  </description>
+  <launchable type="desktop-id">plingdraw.desktop</launchable>
+  <icon type="stock">plingdraw</icon>
+  <categories>
+    <category>Graphics</category>
+    <category>VectorGraphics</category>
+    <category>2DGraphics</category>
+  </categories>
+  <url type="homepage">https://github.com/nixward/plingdraw</url>
+  <url type="bugtracker">https://github.com/nixward/plingdraw/issues</url>
+  <provides>
+    <binary>plingdraw</binary>
+    <mediatype>image/x-drawfile</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

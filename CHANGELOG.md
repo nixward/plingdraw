@@ -1,0 +1,28 @@
+# Changelog
+
+## Not released yet
+
+### Added
+
+- Changes that are not saved are copied within 30 seconds. If the program stops, the next one to start offers to recover
+  them.
+- A manual page, and a description for software centres.
+- Several views of a drawing, and new windows.
+- Printing, and exporting PDF and PostScript.
+- Objects can be copied to other programs, and between windows.
+- The selection, and sprites, text areas and JPEGs in it, can be saved as files.
+- Rotating and scaling by typed amounts.
+- A window for editing text, and single columns of text areas can be selected.
+- The drawing tools, styles, editing paths, undo, and opening, saving and exporting drawings.
+
+### Changed
+
+- Files dropped on the window go to the pointer, and do not replace the selected objects.
+- `F8` undoes the same as `Ctrl+Z`.
+- Typed numbers that are out of range are brought into range.
+- The size of everything follows the scale of the desktop without a restart.
+
+### Fixed
+
+- Curves with dashes of 0, which are dots, froze the program and used up the memory.
+- So did objects in damaged files with very large coordinates, and selecting one with a very large box.

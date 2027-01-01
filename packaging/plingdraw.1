@@ -1,0 +1,49 @@
+.TH PLINGDRAW 1 "" "plingdraw" "User Commands"
+.SH NAME
+plingdraw \- draw, and edit RISC OS DrawFiles
+.SH SYNOPSIS
+.B plingdraw
+.RI [ file ]
+.SH DESCRIPTION
+.B plingdraw
+is a vector drawing program that works like !Draw on RISC OS, and uses the same files.
+.PP
+The
+.I file
+can be a DrawFile, which is opened. A sprite file, a JPEG or a text file starts a new drawing with it instead.
+Only the first file is opened.
+.SH KEYS
+The menus show the keys for most commands. The function keys do the same as in !Draw.
+.TP
+.BR Ctrl+O ", " Ctrl+S ", " Ctrl+P
+Open, save and print.
+.TP
+.BR Ctrl+Z ", " Ctrl+Y
+Undo and redo.
+.TP
+.B Shift+F2
+Insert a file.
+.TP
+.BR Ctrl+Shift+N
+Open a new window.
+.SH ENVIRONMENT
+.TP
+.B WINIT_X11_SCALE_FACTOR
+The size of everything in the window, such as 2. Without it, the scale of the desktop is used.
+.TP
+.B XDG_STATE_HOME
+The place for the files below, if it is not
+.IR ~/.local/state .
+.SH FILES
+.TP
+.I ~/.local/state/plingdraw/recovery
+Copies of drawings with changes that are not saved. They are deleted when the drawing is saved or the changes are
+discarded.
+.SH NOTES
+The kind of a file is found from the end of its name, such as
+.I ,aff
+or
+.I .aff
+for a DrawFile. If that says nothing, its contents are used.
+.SH BUGS
+Report them at https://github.com/nixward/plingdraw/issues.

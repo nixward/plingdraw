@@ -1,0 +1,59 @@
+# plingdraw
+
+A vector drawing program for Linux that opens, edits and saves the drawings of `!Draw`, the drawing program of RISC OS.
+It works like `!Draw`, with the keys and menus of current Linux programs.
+
+- **Draw** lines, curves, rectangles, ellipses and text, and edit the points of paths.
+- **Change** objects: move, scale, rotate, style, group, align, interpolate and grade them.
+- **Open and insert** DrawFiles, sprites, JPEGs and text files.
+- **Save** DrawFiles that `!Draw` can open, and **export** PNG, SVG, PDF and PostScript.
+- **Recover** changes that were not saved if the program stops.
+
+This is an early version. It has been tested mostly without a window, so keep copies of drawings that matter.
+
+## Install
+
+There is no download yet. You can build a package for 64-bit Intel and AMD computers with Ubuntu 22.04 or later. This
+needs Docker and [cargo-about](https://github.com/EmbarkStudios/cargo-about):
+
+```sh
+cargo install --locked cargo-about --features cli
+packaging/build-deb.sh
+sudo apt install ./target/debian/plingdraw_*_amd64.deb
+```
+
+Or build only the program, with Rust 1.93 or later, and run it:
+
+```sh
+cargo run --release -- drawing.aff
+```
+
+It needs X11, or XWayland on a Wayland desktop. Drawings look best with the fonts that stand in for those of RISC OS:
+`sudo apt install fonts-urw-base35 fonts-dejavu-core`.
+
+## Use
+
+Click an object to select it, and drag it or its handles. Double-click a path to edit its points. The middle mouse
+button opens the menu at the pointer, and the right button adds to the selection, as in RISC OS. The status bar says
+what to do next, and the menus show the keys.
+
+## Development
+
+```sh
+cargo test
+```
+
+Tests that need files from RISC OS are shown as ignored where those are missing.
+
+| Document | What is in it |
+|---|---|
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
+| [docs/development.md](docs/development.md) | How it was made, how it differs from `!Draw`, and what has been checked |
+| [docs/fixes.md](docs/fixes.md) and [docs/quirks.md](docs/quirks.md) | Each difference from `!Draw`, and each oddity that is copied |
+| [docs/re-draw-binary.md](docs/re-draw-binary.md) | How `!Draw` works |
+| [docs/re-resources-and-formats.md](docs/re-resources-and-formats.md) | Its files, and the DrawFile format |
+
+## Licence
+
+Apache-2.0: see [LICENSE](LICENSE). Much of this program is a port of `!Draw`, which RISC OS Open Ltd publishes under the
+same licence. [NOTICE](NOTICE) has the details. plingdraw is not made, endorsed or supported by RISC OS Open Ltd.

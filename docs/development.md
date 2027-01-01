@@ -1,7 +1,8 @@
 # How `plingdraw` was developed
 
 This document describes how the app was built, how it differs from RISC OS `!Draw`, and what was fixed and improved on
-the way. It covers all 127 commits from 31 December 2026 to 1 January 2027, up to `0c4a446`.
+the way. The timeline covers the 127 commits from 31 December 2026 to 1 January 2027, up to `0c4a446`. Later
+changes are in [CHANGELOG.md](../CHANGELOG.md).
 
 It is a summary. The details are kept in:
 
@@ -17,9 +18,9 @@ saves the same DrawFiles.
 
 - **Compatibility:** files saved by `!Draw` are saved again byte for byte, apart from the tool that was in use, which
   the test does not compare. A drawing with every type of object, saved by the port, loads in the real `!Draw` without errors.
-- **Differences:** 16 mistakes in `!Draw` are fixed, and 26 of its quirks were changed to help users. 48 other quirks
+- **Differences:** 16 mistakes in `!Draw` are fixed, and 39 of its quirks were changed to help users. 40 other quirks
   are still copied. The keys and menus follow current Linux programs.
-- **Tests:** 417 pass. One more is ignored because it only writes the file for the check in `!Draw`.
+- **Tests:** 429 pass. One more is ignored because it only writes the file for the check in `!Draw`.
 - **Not confirmed:** some behaviour was only read from the code of `!Draw`, and much of the app has only been tested
   without a window. See [What has been checked](#what-has-been-checked).
 
@@ -28,7 +29,7 @@ saves the same DrawFiles.
 ### Who did what
 
 Nick Ward directed the work and made the decisions. AI coding agents did the reverse engineering and wrote the code,
-tests and documents. Gemini Carbon made the first four commits, and Claude made the other 122.
+tests and documents. Gemini Carbon made the first four commits, and Claude made the other 125.
 
 ### Method
 
