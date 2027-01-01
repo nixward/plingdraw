@@ -1006,7 +1006,24 @@ the port:
 - Closing the window or choosing New asks first if the objects have changed, like the `close` window of `!Draw`. The
   objects are compared with those last saved, so undoing every change means there is nothing to save.
 
-Save in the menu has only File. Selection, Sprites, Text area, PostScript and JPEG are not ported.
+### Parts of a drawing
+
+Implemented in `src/save_part.rs`. **From the code only**. The other entries of the Save menu use the selection, and do not
+look in groups:
+
+| Entry | Key | What is saved |
+|---|---|---|
+| Selection | `⇧F3` | A DrawFile with the font table and the objects, but no settings (`0x15E08`) |
+| Sprites | `^F3` | All sprites, also turned ones, in one sprite file without their transform (`0x1617C`) |
+| Text area | `^⇧F3` | The source of the one text area, up to its zero byte (`0x16C70`) |
+| JPEG Image | `^F3` | The file in the first object, without checking that it is a JPEG (`0x16EB4`) |
+| PostScript | `^⇧PRINT` | The whole drawing as EPSF, made by the printer driver (`0x16DB8`, `0x1F7B0`) |
+
+These are choices of the port:
+
+- `^F3` is only for sprites. Entries for things that are not selected are grey.
+- Only a JPEG can be saved as one, and only one at a time.
+- PostScript is made by the app, and is with the other formats in [Exporting](#exporting). It has no key.
 
 ### Files from the port in `!Draw`
 
@@ -1024,8 +1041,8 @@ To repeat this after a change to what is saved:
 
 ## Exporting
 
-Implemented in `src/export.rs`. `!Draw` has nothing like this, so all of it is a choice of the port. The entries are in the
-Save menu, and use the same window for choosing a file as Save as. Exporting does not count as saving the drawing.
+Implemented in `src/export.rs`. `!Draw` has only PostScript, which it makes in another way, so all of it is a choice of the
+port. The entries are in the File menu, and use the same window for choosing a file as Save as. Exporting does not count as saving the drawing.
 
 - The file covers the boxes of the objects, with a point on each side, and not the sheet. It has no background, grid or
   paper limits.
@@ -1033,7 +1050,9 @@ Save menu, and use the same window for choosing a file as Save as. Exporting doe
 - An SVG has the coordinates of the file, and its real size. Text becomes shapes, as other programs do not have the same
   fonts. So do lines with triangle caps, or with a different cap at each end, which SVG does not have. Sprites are PNGs
   in the file, and JPEGs are unchanged.
-- Thin lines are 1/90 inch wide in both, which is a pixel at 1:1 in `!Draw`.
+- PostScript is Encapsulated PostScript, Level 3. Text and some lines become shapes, as in an SVG. Partly transparent
+  pixels of sprites are mixed with white. **Verified** by drawing it with Ghostscript.
+- Thin lines are 1/90 inch wide in all of them, which is a pixel at 1:1 in `!Draw`.
 
 ## Opening
 

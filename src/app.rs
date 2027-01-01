@@ -20,6 +20,7 @@ use crate::path_menu::{MenuEntry, entered_units};
 use crate::point_tool::{PointTool, selected_path};
 use crate::render::{render_grid, render_objects, render_paper_limits};
 use crate::save;
+use crate::save_part::{SavedPart, selected_drawing};
 use crate::select_tool::{Pointer, SelectTool};
 use crate::selection::{HANDLE_SIZE, HitScale, Part, Selection, can_rotate, selectable_bbox};
 use crate::shape_entry::ShapeTool;
@@ -140,6 +141,13 @@ type AskForFile = dyn Fn(&Path) -> Option<PathBuf> + Send + Sync;
 /// Gets the answer while the user is being asked for a file.
 type Answer = Receiver<Option<PathBuf>>;
 
+/// A file being made for which the user is choosing a name.
+enum Exporting {
+    Picture(Format),
+    /// Contents that were ready before, as the selection can change in the meantime.
+    Part(Vec<u8>),
+}
+
 /// What was last copied in this window.
 struct Clipboard {
     drawing: DrawDocument,
@@ -198,7 +206,7 @@ pub struct PlingDrawApp {
     saved: Vec<DrawObject>,
     ask_where_to_save: Arc<AskForFile>,
     save_as: Option<Answer>,
-    export: Option<(Format, Answer)>,
+    export: Option<(Exporting, Answer)>,
     ask_what_to_open: Arc<AskForFile>,
     ask_what_to_insert: Arc<AskForFile>,
     open: Option<(Loading, Answer)>,
@@ -758,20 +766,35 @@ impl PlingDrawApp {
 
     /// Asks where to export.
     fn export(&mut self, ctx: &egui::Context, format: Format) {
+        let start = format.file_name(&self.start_path());
+        self.ask_where_to_export(ctx, Exporting::Picture(format), start);
+    }
+
+    /// Asks where to save part of the drawing, if there is anything like it in the selection.
+    fn save_part(&mut self, ctx: &egui::Context, part: SavedPart) {
+        self.update_boxes();
+        match part.contents(self.objects(), self.select.selection(), &self.fonts) {
+            Ok(file) => {
+                let start = part.file_name(&self.start_path());
+                self.ask_where_to_export(ctx, Exporting::Part(file), start);
+            }
+            Err(error) => self.status_message = error.to_string(),
+        }
+    }
+
+    fn ask_where_to_export(&mut self, ctx: &egui::Context, what: Exporting, start: PathBuf) {
         // One window at a time.
         if self.open.is_none() && self.save_as.is_none() && self.export.is_none() {
-            let start = format.file_name(&self.start_path());
             let answer = self.ask_for_file(&self.ask_where_to_save, start, ctx);
-            self.export = Some((format, answer));
+            self.export = Some((what, answer));
         }
     }
 
     /// Exports if the user has said where.
     fn finish_export(&mut self) {
-        let Some((format, answer)) = &self.export else {
+        let Some((_, answer)) = &self.export else {
             return;
         };
-        let format = *format;
         let path = match answer.try_recv() {
             Ok(path) => path,
             Err(TryRecvError::Empty) => return,
@@ -780,9 +803,19 @@ impl PlingDrawApp {
                 None
             }
         };
-        self.export = None;
-        if let Some(path) = path {
-            self.export_file(&path, format);
+        let (Some((what, _)), Some(path)) = (self.export.take(), path) else {
+            return;
+        };
+        match what {
+            Exporting::Picture(format) => {
+                self.export_file(&path, format);
+            }
+            Exporting::Part(file) => {
+                self.status_message = match save::write_file(&path, &file) {
+                    Ok(()) => format!("Saved {}", path.display()),
+                    Err(error) => format!("Cannot save {}: {error}", path.display()),
+                };
+            }
         }
     }
 
@@ -1041,6 +1074,7 @@ impl PlingDrawApp {
             Command::Insert => self.insert(ctx),
             Command::Save => self.save(ctx),
             Command::SaveAs => self.save_as(ctx),
+            Command::SavePart(part) => self.save_part(ctx, part),
             Command::Quit => self.ask_to_leave(ctx, Leaving::Quit),
             Command::Undo => self.undo_typing_or_step(),
             Command::UndoStep => self.undo(),
@@ -1163,18 +1197,11 @@ impl PlingDrawApp {
         if self.select.is_dragging() {
             return false;
         }
-        let Some(mut drawing) = clipboard::copy(self.objects(), self.select.selection()) else {
+        let selection = self.select.selection();
+        let Some(drawing) = selected_drawing(self.objects(), selection, &self.fonts) else {
             return false;
         };
-        // The fonts of a drawing are not kept in its font table while it is open.
-        drawing
-            .objects
-            .retain(|object| !matches!(object, DrawObject::FontTable(_)));
-        let count = drawing.objects.len();
-        let fonts = save::fonts_used(&mut drawing.objects, &self.fonts);
-        if !fonts.is_empty() {
-            drawing.objects.insert(0, DrawObject::FontTable(fonts));
-        }
+        let count = drawing.objects.iter().filter(is_pasted).count();
         self.copies += 1;
         let objects = if count == 1 { "object" } else { "objects" };
         let (window, copy) = (std::process::id(), self.copies);
@@ -1346,6 +1373,17 @@ impl PlingDrawApp {
         ui.separator();
         item(ui, true, "Save", Command::Save, &mut chosen);
         item(ui, true, "Save as", Command::SaveAs, &mut chosen);
+        for part in SavedPart::ALL {
+            let enabled = part.is_in(self.objects(), self.select.selection());
+            item(
+                ui,
+                enabled,
+                part.name(),
+                Command::SavePart(part),
+                &mut chosen,
+            );
+        }
+        ui.separator();
         for format in Format::ALL {
             if ui.button(format!("Export {}", format.name())).clicked() {
                 self.export(ui.ctx(), format);

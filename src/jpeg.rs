@@ -48,3 +48,18 @@ pub fn decode(file: &[u8]) -> Result<Arc<Pixmap>, String> {
     }
     Ok(picture)
 }
+
+/// How many numbers a file has for each pixel: 1 for greys, 3 for colours and 4 for inks.
+pub(crate) fn components(file: &[u8]) -> Option<u8> {
+    // Each segment has a marker of two bytes, then its length, which includes itself.
+    let mut segments = file.get(2..)?;
+    while let [0xff, marker, high, low, ..] = *segments {
+        // The one that says the size. The others in this range are tables.
+        if matches!(marker, 0xc0..=0xcf) && !matches!(marker, 0xc4 | 0xc8 | 0xcc) {
+            return segments.get(9).copied();
+        }
+        let length = usize::from(u16::from_be_bytes([high, low]));
+        segments = segments.get(length + 2..)?;
+    }
+    None
+}

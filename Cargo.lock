@@ -1946,6 +1946,7 @@ dependencies = [
  "cosmic-text",
  "eframe",
  "egui",
+ "flate2",
  "image",
  "kurbo",
  "png 0.17.16",

@@ -4,6 +4,7 @@
 
 use crate::history::Tool;
 use crate::path_menu::MenuEntry;
+use crate::save_part::SavedPart;
 use crate::view::ViewCommand;
 use egui::{Key, Modifiers};
 
@@ -16,6 +17,8 @@ pub enum Command {
     /// Saves to the file that was opened or saved last, or asks if there is none.
     Save,
     SaveAs,
+    /// Saves what is selected, or something in it.
+    SavePart(SavedPart),
     Quit,
     /// Removes the last letter instead while a line of text is being typed.
     Undo,
@@ -59,6 +62,7 @@ impl Command {
                 | Self::Insert
                 | Self::Save
                 | Self::SaveAs
+                | Self::SavePart(_)
                 | Self::Quit
                 | Self::Tool(_)
                 | Self::Path { .. }
@@ -82,6 +86,10 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     (CTRL, Key::S, Command::Save),
     (CTRL_SHIFT, Key::S, Command::SaveAs),
     (NONE, Key::F3, Command::SaveAs),
+    (SHIFT, Key::F3, Command::SavePart(SavedPart::Selection)),
+    // The menu of `!Draw` has this key for JPEGs as well.
+    (CTRL, Key::F3, Command::SavePart(SavedPart::Sprites)),
+    (CTRL_SHIFT, Key::F3, Command::SavePart(SavedPart::TextArea)),
     (CTRL, Key::Q, Command::Quit),
     (CTRL, Key::W, Command::Quit),
     (CTRL, Key::Z, Command::Undo),

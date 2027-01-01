@@ -1,6 +1,6 @@
 //! Stage 4 Verification Tests:
-//! - Exporting a drawing as a PNG or an SVG
-//! - Another program draws the SVG in the same way as the port
+//! - Exporting a drawing as a PNG, an SVG or PostScript
+//! - Other programs draw the last two in the same way as the port
 
 use plingdraw::drawfile::{DrawBBox, DrawColor, DrawDocument, DrawObject};
 use plingdraw::export::{ExportError, Format};
@@ -8,7 +8,9 @@ use plingdraw::fonts::DrawingFonts;
 use plingdraw::render::{ViewTransform, render_document_to_pixmap};
 use plingdraw::style::PathLook;
 use resvg::{tiny_skia, usvg};
+use std::io::Write;
 use std::path::Path;
+use std::process::{Command, Stdio};
 
 const INCH: i32 = 46_080;
 /// Left round the objects.
@@ -120,12 +122,11 @@ fn stage4_an_svg_has_exact_coordinates_and_the_real_size() {
     assert_eq!(svg.matches("<path").count(), 2);
 }
 
-/// Draws an SVG and the drawing it was made from, and returns the average difference between
-/// the colours, and how many pixels are very different. Both are for each pixel that is not
-/// white.
-fn compare(doc: &DrawDocument) -> (f64, f64) {
-    /// Draw units in a pixel, as in `!Draw` at 1:1.
-    const PIXEL: f64 = 512.0;
+/// Draw units in a pixel, as in `!Draw` at 1:1.
+const PIXEL: f64 = 512.0;
+
+/// Draws the SVG of a drawing.
+fn drawn_svg(doc: &DrawDocument) -> tiny_skia::Pixmap {
     let tree = usvg::Tree::from_str(&svg(&doc.objects), &usvg::Options::default()).unwrap();
     // `usvg` has 96 pixels to an inch.
     let scale = (96.0 * PIXEL / f64::from(INCH)).recip() as f32;
@@ -138,7 +139,14 @@ fn compare(doc: &DrawDocument) -> (f64, f64) {
     drawn.fill(tiny_skia::Color::WHITE);
     let transform = tiny_skia::Transform::from_scale(scale, scale);
     resvg::render(&tree, transform, &mut drawn.as_mut());
+    drawn
+}
 
+/// Compares a drawing with what another program made of it, and returns the average difference
+/// between the colours, and how many pixels are very different. Both are for each pixel that is
+/// not white.
+fn compare(doc: &DrawDocument, drawn: &tiny_skia::Pixmap) -> (f64, f64) {
+    let (width, height) = (drawn.width(), drawn.height());
     let mut boxes = doc.objects.iter().filter_map(|object| match object {
         DrawObject::Path(path) => Some(path.bbox),
         DrawObject::Text(text) => Some(text.bbox),
@@ -176,12 +184,46 @@ fn compare(doc: &DrawDocument) -> (f64, f64) {
 }
 
 fn assert_same_as_ours(name: &str, file: &[u8]) {
-    let (average, different) = compare(&DrawDocument::parse(file).unwrap());
+    let doc = DrawDocument::parse(file).unwrap();
+    let assert_close = |format, limit, (average, different): (f64, f64)| {
+        assert!(
+            average < limit && different < 0.01,
+            "{name} as {format}: {average} {different}"
+        );
+    };
     // The port makes lines at least a pixel wide on the screen, but not in a file.
-    assert!(
-        average < 7.0 && different < 0.01,
-        "{name}: {average} {different}"
-    );
+    assert_close("SVG", 7.0, compare(&doc, &drawn_svg(&doc)));
+    let eps = Format::Eps.export(&doc.objects, &DrawingFonts::new(&doc.objects));
+    if let Some(drawn) = ghostscript(&eps.unwrap()) {
+        // Ghostscript makes small letters darker.
+        assert_close("EPS", 20.0, compare(&doc, &drawn));
+    }
+}
+
+/// Draws a PostScript file, if this computer has a program for that.
+fn ghostscript(file: &[u8]) -> Option<tiny_skia::Pixmap> {
+    let mut command = Command::new("gs");
+    command.args(["-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-dEPSCrop"]);
+    // It makes shapes up to a pixel wider, so they are drawn larger first.
+    command.args(["-sDEVICE=png16m", "-r720", "-dDownScaleFactor=8"]);
+    drawn_by(command.args(["-sOutputFile=-", "-"]), file)
+}
+
+/// Gives a program a file, and gets a PNG from it.
+fn drawn_by(command: &mut Command, file: &[u8]) -> Option<tiny_skia::Pixmap> {
+    let command = command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let Ok(mut program) = command.spawn() else {
+        eprintln!("{command:?} is not on this computer");
+        return None;
+    };
+    let mut input = program.stdin.take().unwrap();
+    let output = std::thread::scope(|scope| {
+        scope.spawn(move || input.write_all(file));
+        program.wait_with_output().unwrap()
+    });
+    assert!(output.status.success());
+    let errors = || String::from_utf8_lossy(&output.stdout).into_owned();
+    Some(tiny_skia::Pixmap::decode_png(&output.stdout).unwrap_or_else(|_| panic!("{}", errors())))
 }
 
 macro_rules! same_as_ours {
@@ -195,17 +237,17 @@ macro_rules! same_as_ours {
 
 // Separate tests, so that they run at the same time.
 same_as_ours! {
-    stage4_svg_caps_and_dashes_are_drawn_the_same: "draw147_caps"
-    stage4_svg_styles_sprites_and_text_are_drawn_the_same: "draw147_style_3"
-    stage4_svg_groups_are_drawn_the_same: "draw147_blend_after"
-    stage4_svg_photographs_are_drawn_the_same: "draw147_insert_4"
-    stage4_svg_text_areas_are_drawn_the_same: "text_areas"
-    stage4_svg_missing_fonts_are_drawn_the_same: "draw147_to_path_missing_font"
-    stage4_svg_underlines_are_drawn_the_same: "draw147_underline_before"
+    stage4_caps_and_dashes_are_drawn_the_same: "draw147_caps"
+    stage4_styles_sprites_and_text_are_drawn_the_same: "draw147_style_3"
+    stage4_groups_are_drawn_the_same: "draw147_blend_after"
+    stage4_photographs_are_drawn_the_same: "draw147_insert_4"
+    stage4_text_areas_are_drawn_the_same: "text_areas"
+    stage4_missing_fonts_are_drawn_the_same: "draw147_to_path_missing_font"
+    stage4_underlines_are_drawn_the_same: "draw147_underline_before"
 }
 
 #[test]
-fn stage4_svg_map_is_drawn_the_same() {
+fn stage4_map_is_drawn_the_same() {
     let folder = "/home/nick/RPCEmu/machines/New Machine/hostfs/Documents/UserGuide/DrawTutor";
     for name in ["Sign,aff", "Map,aff"] {
         let Ok(file) = std::fs::read(Path::new(folder).join(name)) else {

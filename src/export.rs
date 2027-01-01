@@ -1,7 +1,9 @@
-//! Exporting a drawing for programs that cannot read DrawFiles. `!Draw` has nothing like it.
+//! Exporting a drawing for programs that cannot read DrawFiles. `!Draw` has only PostScript, which
+//! it makes with the printer driver of RISC OS.
 
 use crate::drawdefs::UNITS_PER_INCH;
 use crate::drawfile::{DRAW_UNITS_PER_POINT, DrawObject};
+use crate::eps::{Eps, Inline};
 use crate::fonts::DrawingFonts;
 use crate::render::{ViewTransform, draw_objects, render_for_export};
 use crate::selection::selectable_bbox;
@@ -35,15 +37,26 @@ pub enum ExportError {
 pub enum Format {
     Png,
     Svg,
+    /// Encapsulated PostScript, which `!Draw` can save too.
+    Eps,
 }
 
 impl Format {
-    pub const ALL: [Self; 2] = [Self::Png, Self::Svg];
+    pub const ALL: [Self; 3] = [Self::Png, Self::Svg, Self::Eps];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Png => "PNG",
             Self::Svg => "SVG",
+            Self::Eps => "PostScript",
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Svg => "svg",
+            Self::Eps => "eps",
         }
     }
 
@@ -56,7 +69,7 @@ impl Format {
             let (stem, found) = name.split_at_checked(at)?;
             found.eq_ignore_ascii_case(end).then_some(stem)
         });
-        let extension = self.name().to_ascii_lowercase();
+        let extension = self.extension();
         drawing.with_file_name(format!("{}.{extension}", stem.unwrap_or(&name)))
     }
 
@@ -72,6 +85,12 @@ impl Format {
                 let mut svg = Svg::new(bounds(objects)?);
                 draw_objects(&mut svg, objects, fonts);
                 Ok(svg.finish(DRAW_UNITS_PER_POINT).into_bytes())
+            }
+            Self::Eps => {
+                let bounds = bounds(objects)?;
+                let mut eps = Eps::new(bounds.origin(), Inline);
+                draw_objects(&mut eps, objects, fonts);
+                Ok(eps.finish(bounds).into_bytes())
             }
         }
     }

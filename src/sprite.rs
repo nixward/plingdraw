@@ -1,6 +1,6 @@
 //! Acorn sprite files (filetype `0xFF9`) and the single sprites held in DrawFile objects.
 
-use crate::drawfile::{decode_latin1, read_u32};
+use crate::drawfile::{decode_latin1, read_u32, write_u32};
 use thiserror::Error;
 
 /// A sprite file is a sprite area without its first word, so stored offsets are 4 too large.
@@ -352,8 +352,20 @@ pub(crate) fn first_sprite(bytes: &[u8]) -> Result<&[u8], SpriteError> {
     )
 }
 
+/// A `,ff9` file with these sprites.
+pub(crate) fn sprite_file(sprites: &[&[u8]]) -> Vec<u8> {
+    let first = AREA_HEADER_LEN + AREA_OFFSET_BIAS;
+    let length: usize = sprites.iter().map(|sprite| sprite.len()).sum();
+    let mut file = Vec::with_capacity(AREA_HEADER_LEN + length);
+    for word in [sprites.len(), first, first + length] {
+        write_u32(&mut file, word as u32);
+    }
+    file.extend(sprites.iter().copied().flatten());
+    file
+}
+
 /// Slices off the first sprite using the size in its header.
-fn sprite_record(bytes: &[u8]) -> Result<&[u8], SpriteError> {
+pub(crate) fn sprite_record(bytes: &[u8]) -> Result<&[u8], SpriteError> {
     require(bytes, SPRITE_HEADER_LEN)?;
     let size = read_u32(bytes, 0) as usize;
     if size < SPRITE_HEADER_LEN {

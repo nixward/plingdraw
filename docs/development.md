@@ -200,7 +200,8 @@ program, and "code" that it was only read from its code.
 
 ### Features that `!Draw` does not have
 
-- Export to PNG, at 300 dots per inch on a transparent background, and to SVG.
+- Export to PNG, at 300 dots per inch on a transparent background, and to SVG. PostScript is not new, but it does not need
+  a printer driver.
 - JPEGs that are turned or mirrored are drawn. `!Draw` shows an error on RISC OS 5.30, which can only scale them.
 - Text from other programs can be pasted into the line being typed.
 
@@ -255,7 +256,6 @@ double-clicking a DrawFile, and a package on a real desktop. The tests use stand
 ## Known gaps
 
 - There is one window, and no printing. Objects cannot be copied to another window or program.
-- Save has only whole drawings. `!Draw` can also save the selection, sprites, text areas, PostScript and JPEGs.
 - It is not known whether `!Draw` 1.46, in the ROM of RISC OS 5.30, differs from 1.47.
 
 ## Sources

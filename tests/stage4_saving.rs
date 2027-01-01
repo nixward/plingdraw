@@ -365,6 +365,30 @@ fn stage4_exporting_does_not_count_as_saving() {
 }
 
 #[test]
+fn stage4_the_selection_can_be_saved_without_the_rest() {
+    let folder = Folder::new("selection");
+    let file = folder.0.join("part.aff");
+    let mut driver = Driver::new(Some(file.clone()));
+    driver.key(Key::F3, Modifiers::SHIFT);
+    driver.frames();
+    assert!(driver.shows("Nothing is selected"));
+
+    driver.type_line("one");
+    driver.key(Key::Enter, NONE);
+    driver.key(Key::A, Modifiers::CTRL);
+    driver.key(Key::F3, Modifiers::SHIFT);
+    // What was selected when it was chosen is saved.
+    driver.key(Key::F6, Modifiers::SHIFT);
+    driver.wait_for(|driver| driver.shows(&format!("Saved {}", file.display())));
+    assert_eq!(texts(&file), ["one"]);
+    assert!(driver.app.is_modified(), "the drawing itself is not saved");
+
+    driver.key(Key::F3, Modifiers::CTRL);
+    driver.frames();
+    assert!(driver.shows("No selected sprites"));
+}
+
+#[test]
 fn stage4_cancelling_or_failing_to_save_changes_nothing() {
     let mut driver = Driver::new(None);
     driver.type_line("still here");
