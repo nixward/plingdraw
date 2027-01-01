@@ -543,6 +543,33 @@ fn stage4_closing_asks_before_changes_are_lost() {
 }
 
 #[test]
+fn stage4_closing_saves_to_the_file_of_the_drawing() {
+    let folder = Folder::new("close-named");
+    let (file, other) = (folder.0.join("named.aff"), folder.0.join("other.aff"));
+    let mut driver = Driver::new(Some(other.clone()));
+    driver.type_line("one");
+    assert!(driver.app.save_file(&file));
+    driver.type_line("two");
+    assert!(!driver.close());
+    driver.choose("Save");
+    assert!(driver.commands.contains(&ViewportCommand::Close));
+    assert_eq!(texts(&file), ["one", "two"]);
+
+    // If another program changed it, closing waits for the answer about that.
+    let mut driver = Driver::new(Some(other.clone()));
+    driver.app.load_file(&file);
+    driver.type_line("three");
+    fs::write(&file, b"theirs").unwrap();
+    assert!(!driver.close());
+    driver.choose("Save");
+    assert!(!driver.commands.contains(&ViewportCommand::Close));
+    driver.choose("Save as");
+    driver.wait_for(|driver| driver.commands.contains(&ViewportCommand::Close));
+    assert_eq!(texts(&other), ["one", "two", "three"]);
+    assert_eq!(fs::read(&file).unwrap(), b"theirs");
+}
+
+#[test]
 fn stage4_changes_can_be_discarded() {
     let mut driver = Driver::new(None);
     driver.type_line("gone");

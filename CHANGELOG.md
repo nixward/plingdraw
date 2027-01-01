@@ -22,6 +22,7 @@
 - Large drawings, and those with much text or many pictures, are drawn faster. Undo no longer keeps more copies of
   pictures that did not change.
 - Drawings are drawn by several threads at once, and the app can be used while it exports a picture.
+- Save, in the question before a drawing is closed, only asks for a name if the drawing has none.
 - The menus and panels use a newer version of `egui`. A tool that cannot be used is dimmer in the toolbox.
 - The pictures in the toolbox are sharp on screens with a high resolution.
 - Files dropped on the window go to the pointer, and do not replace the selected objects.

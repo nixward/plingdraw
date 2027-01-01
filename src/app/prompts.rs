@@ -78,7 +78,7 @@ impl PlingDrawApp {
                 if save.clicked() {
                     self.unsaved_prompt = None;
                     self.after_saving = Some(leaving.clone());
-                    self.save_as(ui.ctx());
+                    self.save(ui.ctx());
                 }
                 if ui.button("Discard").clicked() {
                     self.unsaved_prompt = None;
