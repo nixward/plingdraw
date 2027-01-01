@@ -155,12 +155,6 @@ impl SelectTool {
         }
     }
 
-    /// Whether this drag scrolls the window at its edges. Moving does not (`0x88f0`).
-    pub fn scrolls_at_edge(&self) -> bool {
-        self.drag
-            .is_some_and(|drag| !matches!(drag, Drag::Move(..)))
-    }
-
     /// Drops the drag and leaves the objects as they are (`0x8518`).
     pub fn cancel(&mut self) {
         self.drag = None;

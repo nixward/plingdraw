@@ -2079,12 +2079,9 @@ impl PlingDrawApp {
             self.can_edge_scroll = !scrolled.scroll_at_edge(from.x as i32, from.y as i32);
         }
 
-        // Drags that scroll keep the pointer inside the window (`0x126e8`).
-        let scrolls = match self.drag {
-            Some(Drag::Select) => self.select.scrolls_at_edge(),
-            Some(Drag::Box(..) | Drag::Point) => true,
-            None => false,
-        };
+        // Drags that scroll keep the pointer inside the window (`0x126e8`). In `!Draw` that is not
+        // the case for moving objects (`0x88f0`): see `docs/fixes.md`.
+        let scrolls = self.drag.is_some();
         let position = response.interact_pointer_pos();
         self.can_edge_scroll |= position.is_some_and(|at| !rect.contains(at));
         let drag_position = position.map(|to| if scrolls { rect.clamp(to) } else { to });

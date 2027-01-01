@@ -909,7 +909,7 @@ fn stage4_a_drag_that_starts_at_the_edge_does_not_scroll_at_once() {
 }
 
 #[test]
-fn stage4_a_move_does_not_scroll_at_the_edge_like_draw() {
+fn stage4_a_move_scrolls_at_the_edge() {
     let mut driver = with_squares();
     let before = scroll(driver.app.view());
     let from = middle(&driver, LEFT);
@@ -919,7 +919,12 @@ fn stage4_a_move_does_not_scroll_at_the_edge_like_draw() {
         driver.frame(Modifiers::NONE, vec![Event::PointerMoved(to)]);
     }
     assert!(driver.app.select_tool().is_dragging());
-    assert_eq!(scroll(driver.app.view()), before);
+    assert!(scroll(driver.app.view()).0 > before.0);
+    driver.button(to, PointerButton::Primary, false, Modifiers::NONE);
+
+    // The object is where it was released, further than it could go without scrolling.
+    let moved = middle(&driver, box_of(&driver, 1));
+    assert!((moved - to).length() <= 1.5, "{moved} {to}");
 }
 
 #[test]

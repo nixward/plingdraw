@@ -60,7 +60,6 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | New drawings: opening a file changes the zoom of new drawings, but not their paper, grid or Zoom lock | `0xB72C` | `View::open` in `src/view.rs` | Code | `stage4_opening_a_drawing_keeps_only_its_zoom_for_new_ones_like_draw` |
 | New drawings: Zoom lock is kept for them if chosen in the menu, but not with `^L` | `0x1CBF4` | `View::apply` in `src/view.rs` | Code | `stage4_zoom_lock_by_key_is_not_kept_for_new_drawings_like_draw` |
 | New drawings: portrait A4 opens part of the way down, at the height of landscape A4 | `0x3A254` | `NEW_WINDOW` in `src/view.rs` | Code | `stage4_the_window_stays_on_the_sheet` |
-| Dragging to the edge of the window scrolls it, except when moving objects | `0x88F0` | `SelectTool::scrolls_at_edge` in `src/select_tool.rs` | Code | `stage4_a_move_does_not_scroll_at_the_edge_like_draw` |
 | Undo: each click that changes the selection is a step, so undoing a drag of an unselected object takes two: the move, then the selection | `0x20A3C` | `SelectTool::press` in `src/select_tool.rs` | Live for a click with Adjust, otherwise code | `stage4_undo_and_redo_go_through_clicks_and_moves_like_draw` |
 | Text areas: a missing font is replaced by the first font that is there, not the system font | `0x24670` | `src/text_area.rs` | Live | `stage3_text_areas_are_split_into_the_same_lines_as_draw` |
 | Text areas: if the last colour in a paragraph is transparent, the whole paragraph is hidden, even text before it | `0x257F4` | `src/text_area.rs` | Code | None |

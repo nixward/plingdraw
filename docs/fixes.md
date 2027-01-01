@@ -347,6 +347,14 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
   in `src/app.rs`.
 - **Test:** `stage4_a_drag_that_starts_at_the_edge_does_not_scroll_at_once`.
 
+### Moving objects to the edge of the window
+
+- **`!Draw`:** every drag scrolls the window at its edges except moving objects (`0x88F0`), so an object can only be
+  moved as far as can be seen.
+- **Known from:** the code only.
+- **Port:** moving scrolls too. `PlingDrawApp::mouse` in `src/app.rs`.
+- **Test:** `stage4_a_move_scrolls_at_the_edge`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to
