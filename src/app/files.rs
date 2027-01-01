@@ -20,7 +20,7 @@ impl PlingDrawApp {
                 self.add_contents(vec![contents], Some((0, 0)));
                 // In a new window, `!Draw` selects nothing and there is nothing to undo.
                 self.select = SelectTool::default();
-                self.history = History::default();
+                self.document.history = History::default();
                 self.status_message = format!("Loaded {}", path.display());
             }
             Err(error) => {
@@ -31,10 +31,7 @@ impl PlingDrawApp {
 
     fn open_drawing(&mut self, doc: DrawDocument, path: Option<PathBuf>, stamp: Option<Stamp>) {
         self.window.view = View::open(&doc, &self.new_drawing, &self.printer);
-        self.fonts = DrawingFonts::new(&doc.objects);
-        self.document = Some(doc);
-        self.loaded_path = path;
-        self.on_disk = stamp;
+        self.document = Document::new(doc.objects, path, stamp);
         self.reset_tools();
     }
 
@@ -44,7 +41,7 @@ impl PlingDrawApp {
     /// If a file was opened, that one stays, and the user is only told about the copy.
     pub fn set_recovery(&mut self, recovery: Recovery) {
         if let Some((copy, _)) = recovery.left_behind() {
-            if self.loaded_path.is_none() && !self.has_objects() {
+            if self.document.path().is_none() && !self.has_objects() {
                 self.backup.found = Some(copy);
             } else {
                 self.status_message
@@ -78,12 +75,12 @@ impl PlingDrawApp {
             return;
         }
         let drawing = self.copy_of_drawing();
-        let path = self.loaded_path.as_deref();
+        let path = self.document.path();
         let written = self
             .backup
             .store
             .as_mut()
-            .map(|recovery| recovery.write(drawing.to_bytes(), path, self.on_disk));
+            .map(|recovery| recovery.write(drawing.to_bytes(), path, self.document.on_disk()));
         if let Some(Err(error)) = written {
             self.status_message = format!("Cannot keep a copy of the changes: {error}");
         }
@@ -92,11 +89,11 @@ impl PlingDrawApp {
     /// The drawing as it would be saved now, without completing what is being entered.
     fn copy_of_drawing(&self) -> DrawDocument {
         let mut objects = self.objects().to_vec();
-        let line = self.text.preview(&self.fonts);
+        let line = self.text.preview(&self.document.fonts);
         let line = line.filter(|line| !line.text.is_empty());
         objects.extend(line.map(DrawObject::Text));
         objects.extend(self.draw.clone().finish().map(DrawObject::Path));
-        save::document(&objects, &self.fonts, &self.window.view, self.tool)
+        save::document(&objects, &self.document.fonts, &self.window.view, self.tool)
     }
 
     pub(super) fn forget_copy(&mut self) {
@@ -116,7 +113,7 @@ impl PlingDrawApp {
                 let stamp = stamp.or_else(|| Stamp::of(original.as_deref()?));
                 self.open_drawing(doc, original, stamp);
                 // So that it counts as changed.
-                self.saved = Vec::new();
+                self.document.was_recovered();
                 if let Some(recovery) = &mut self.backup.store {
                     recovery.adopt(copy);
                 }
@@ -172,7 +169,7 @@ impl PlingDrawApp {
         let was_empty = !self.has_objects();
         let at = dropped_at.unwrap_or_else(|| self.window.view.bottom_left());
         let scale = HitScale::new(self.window.view.zoom().factor().value());
-        let objects = &mut self.document.get_or_insert_with(empty_document).objects;
+        let objects = &mut self.document.objects;
 
         let selection_before = std::mem::take(self.select.selection_mut());
         let mut steps = vec![Step::Select(selection_before)];
@@ -183,12 +180,14 @@ impl PlingDrawApp {
                 Contents::Drawing(doc) => {
                     let mut added: Vec<_> = doc.objects.iter().filter(is_pasted).cloned().collect();
                     let first = was_empty && index == 0;
-                    if first && self.fonts.names().next().is_none() {
-                        self.fonts = DrawingFonts::new(&doc.objects);
+                    if first && self.document.fonts.names().next().is_none() {
+                        self.document.fonts = DrawingFonts::new(&doc.objects);
                     } else {
-                        renumber_fonts(&mut added, &doc.objects, |name| self.fonts.number(name));
+                        renumber_fonts(&mut added, &doc.objects, |name| {
+                            self.document.fonts.number(name)
+                        });
                     }
-                    add_area_fonts(&mut self.fonts, &added);
+                    add_area_fonts(&mut self.document.fonts, &added);
                     if first {
                         // The drawing takes its settings, and nothing is moved. `!Draw` also takes
                         // its name, so saving would replace the file: see `docs/fixes.md`.
@@ -200,14 +199,16 @@ impl PlingDrawApp {
                     added
                 }
                 Contents::Picture(picture) => vec![picture],
-                Contents::Line(text) => vec![import::line(text, &self.style.text, &self.fonts)],
+                Contents::Line(text) => {
+                    vec![import::line(text, &self.style.text, &self.document.fonts)]
+                }
                 Contents::Area(text, columns) => {
                     // Only areas that were there before, and each only once.
                     let under = dropped_at
                         .and_then(|at| import::text_area_at(&objects[..before], at, scale));
                     let under = under.filter(|under| !replaced_areas.contains(under));
                     let area = import::text_area(&text, columns, under.map(|i| &objects[i]));
-                    add_area_fonts(&mut self.fonts, std::slice::from_ref(&area));
+                    add_area_fonts(&mut self.document.fonts, std::slice::from_ref(&area));
                     if let Some(under) = under {
                         let area = std::mem::replace(&mut objects[under], area);
                         steps.push(Step::Change(vec![(under, area)]));
@@ -226,7 +227,7 @@ impl PlingDrawApp {
         for index in (before..objects.len()).chain(replaced_areas) {
             selection.add(index);
         }
-        self.history.push(Step::All(steps));
+        self.document.history.push(Step::All(steps));
         self.redraw();
     }
 
@@ -298,10 +299,10 @@ impl PlingDrawApp {
 
     /// Whether anything would be lost without saving, which includes what is being entered.
     pub fn is_modified(&self) -> bool {
-        let typed = self.text.preview(&self.fonts);
+        let typed = self.text.preview(&self.document.fonts);
         typed.is_some_and(|line| !line.text.is_empty())
             || self.draw.clone().finish().is_some()
-            || self.objects() != self.saved
+            || self.document.is_modified()
     }
 
     /// Replaces the window that asks what to insert.
@@ -320,13 +321,16 @@ impl PlingDrawApp {
         // The line being typed is not one of the objects yet.
         self.complete_entry();
         self.update_boxes();
-        let document = save::document(self.objects(), &self.fonts, &self.window.view, self.tool);
+        let document = save::document(
+            self.objects(),
+            &self.document.fonts,
+            &self.window.view,
+            self.tool,
+        );
         match save::write_file(path, &document.to_bytes()) {
             Ok(stamp) => {
-                self.on_disk = stamp;
-                self.saved = self.objects().to_vec();
+                self.document.saved_to(path, stamp);
                 self.forget_copy();
-                self.loaded_path = Some(path.to_path_buf());
                 self.status_message = format!("Saved {}", path.display());
                 true
             }
@@ -350,13 +354,11 @@ impl PlingDrawApp {
     /// Saves to the same file as before, or asks where if there is none. Asks first if another
     /// program has changed the file.
     pub(super) fn save(&mut self, ctx: &egui::Context) {
-        match self.loaded_path.clone() {
+        match self.document.path().map(Path::to_path_buf) {
             // The user is already choosing another file.
             _ if self.files.save_as.is_some() => {}
-            Some(path) => match Stamp::of(&path) {
-                Some(stamp) if Some(stamp) != self.on_disk => self.changed_prompt = true,
-                _ => self.save_and_leave(ctx, &path),
-            },
+            Some(_) if self.document.changed_on_disk() => self.changed_prompt = true,
+            Some(path) => self.save_and_leave(ctx, &path),
             None => self.save_as(ctx),
         }
     }
@@ -397,8 +399,8 @@ impl PlingDrawApp {
 
     /// The drawing's file, or the name suggested for one.
     fn start_path(&self) -> PathBuf {
-        let path = self.loaded_path.clone();
-        path.unwrap_or_else(|| PathBuf::from(DEFAULT_NAME))
+        let path = self.document.path();
+        path.unwrap_or(Path::new(DEFAULT_NAME)).to_path_buf()
     }
 
     /// The window in use, for those of the desktop to stay in front of. `egui` only says what the
@@ -476,7 +478,7 @@ impl PlingDrawApp {
         // As when saving, the line being typed is part of the drawing.
         self.complete_entry();
         self.update_boxes();
-        let exported = export(self.objects(), &self.fonts, path, format);
+        let exported = export(self.objects(), &self.document.fonts, path, format);
         let worked = exported.is_ok();
         self.report(exported);
         worked
@@ -502,7 +504,7 @@ impl PlingDrawApp {
         self.complete_entry();
         self.update_boxes();
         self.status_message = format!("Exporting {}", path.display());
-        let (objects, fonts) = (self.objects().to_vec(), self.fonts.clone());
+        let (objects, fonts) = (self.objects().to_vec(), self.document.fonts.clone());
         let (sender, result) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -534,7 +536,11 @@ impl PlingDrawApp {
     /// Asks where to save part of the drawing, if there is anything like it in the selection.
     pub(super) fn save_part(&mut self, ctx: &egui::Context, part: SavedPart) {
         self.update_boxes();
-        match part.contents(self.objects(), self.select.selection(), &self.fonts) {
+        match part.contents(
+            self.objects(),
+            self.select.selection(),
+            &self.document.fonts,
+        ) {
             Ok(file) => {
                 let start = part.file_name(&self.start_path());
                 self.ask_where_to_export(ctx, Exporting::Part(file), start);
@@ -591,7 +597,7 @@ impl PlingDrawApp {
         self.update_boxes();
         let paper = self.window.view.paper();
         let page = paper.outer_limits();
-        let pdf = match page_pdf(self.objects(), &self.fonts, page) {
+        let pdf = match page_pdf(self.objects(), &self.document.fonts, page) {
             Ok(pdf) => pdf,
             Err(ExportError::Empty) => {
                 self.status_message = "Nothing to print".to_owned();

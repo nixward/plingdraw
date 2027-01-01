@@ -1,6 +1,7 @@
 //! Native Xubuntu desktop shell (`eframe` + `egui`) displaying `tiny-skia` rendered DrawFiles.
 
 mod canvas;
+mod document;
 mod files;
 mod input;
 mod menus;
@@ -12,9 +13,7 @@ use crate::clipboard::{self, is_pasted, renumber_fonts};
 use crate::desktop_clipboard::{Copied, DesktopClipboard};
 use crate::draw_tool::DrawTool;
 use crate::drawdefs::{UNITS_PER_INCH, ZOOM_MAX};
-use crate::drawfile::{
-    DRAW_MAJOR_VERSION, DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, PathObject,
-};
+use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, PathObject};
 use crate::export::{ExportError, Format, page_pdf};
 use crate::file_chooser::{
     Chosen, Parent, Request, ask_what_to_insert, ask_what_to_open, ask_where_to_save,
@@ -50,6 +49,7 @@ use crate::toolbox::{self, Choice, Icons, toolbox};
 use crate::transform::{TransformEntry, transform, union};
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
+use document::Document;
 use egui::scroll_area::ScrollBarVisibility;
 use egui::style::ScrollStyle;
 use egui::{
@@ -354,14 +354,8 @@ pub struct PlingDrawApp {
     prompt_in: Option<u32>,
     /// How many times something changed that is part of the picture on the canvas.
     drawn: u64,
-    document: Option<DrawDocument>,
-    fonts: DrawingFonts,
-    loaded_path: Option<PathBuf>,
-    /// What was in that file when it was last loaded or saved.
-    on_disk: Option<Stamp>,
+    document: Document,
     status_message: String,
-    /// The objects when the drawing was last saved or loaded.
-    saved: Vec<DrawObject>,
     /// What to do after saving.
     after_saving: Option<Leaving>,
     /// What to do once the user has said whether to save.
@@ -391,7 +385,6 @@ pub struct PlingDrawApp {
     mixed_colour: MixedColour,
     /// The same for the style panel.
     mixed_in_panel: MixedColour,
-    history: History,
     clipboard: Option<Clipboard>,
     /// Shared with other programs. Without it, `egui` shares only text.
     desktop_clipboard: Option<Box<dyn DesktopClipboard>>,
@@ -426,12 +419,8 @@ impl Default for PlingDrawApp {
             next_window: 1,
             prompt_in: None,
             drawn: 0,
-            document: None,
-            fonts: DrawingFonts::default(),
-            loaded_path: None,
-            on_disk: None,
+            document: Document::default(),
             status_message: "Ready — open a RISC OS DrawFile, sprite, JPEG or text".to_owned(),
-            saved: Vec::new(),
             after_saving: None,
             unsaved_prompt: None,
             changed_prompt: false,
@@ -450,7 +439,6 @@ impl Default for PlingDrawApp {
             style: CurrentStyle::default(),
             mixed_colour: None,
             mixed_in_panel: None,
-            history: History::default(),
             clipboard: None,
             desktop_clipboard: None,
             copies: 0,
@@ -506,15 +494,12 @@ impl PlingDrawApp {
     }
 
     pub fn objects(&self) -> &[DrawObject] {
-        self.document.as_ref().map_or(&[], |doc| &doc.objects)
+        &self.document.objects
     }
 
     /// Starts an empty drawing with the last zoom and paper settings.
     pub fn new_drawing(&mut self) {
-        self.document = None;
-        self.fonts = DrawingFonts::default();
-        self.loaded_path = None;
-        self.on_disk = None;
+        self.document = Document::default();
         self.window.view = View::new(&self.new_drawing, &self.printer);
         self.reset_tools();
         self.status_message = "New drawing".to_owned();
@@ -523,7 +508,6 @@ impl PlingDrawApp {
     /// Forgets what was being done to the last drawing.
     fn reset_tools(&mut self) {
         self.forget_copy();
-        self.saved = self.objects().to_vec();
         // An answer that comes later was for the last drawing.
         self.files.save_as = None;
         self.files.export = None;
@@ -543,7 +527,6 @@ impl PlingDrawApp {
         self.coordinate = None;
         self.edited_text = None;
         self.style = CurrentStyle::default();
-        self.history = History::default();
         self.drag = None;
         for other in &mut self.others {
             other.view = self.window.view;
@@ -560,7 +543,7 @@ impl PlingDrawApp {
 
     /// Whether the drawing has anything but settings.
     fn has_objects(&self) -> bool {
-        self.objects().iter().any(|object| is_pasted(&object))
+        self.document.has_objects()
     }
 
     /// Says how to open another window. Without this, the menu entry is grey.
@@ -735,8 +718,7 @@ impl PlingDrawApp {
 
     /// Puts the name of the drawing in the title of the window, with a star if it has changes.
     fn update_title(&mut self, ctx: &egui::Context) {
-        let name = self.loaded_path.as_deref().and_then(Path::file_name);
-        let name = name.map_or("Untitled".into(), |name| name.to_string_lossy());
+        let name = self.document.name().unwrap_or("Untitled".into());
         let star = if self.is_modified() { "*" } else { "" };
         // `!Draw` also has the number of windows in the title (`0xaf68`).
         let views = match self.view_count() {
@@ -760,21 +742,7 @@ impl PlingDrawApp {
         if self.select.is_dragging() || self.points.is_some() {
             return;
         }
-        let Some(document) = &mut self.document else {
-            return;
-        };
-        let objects = &mut document.objects;
-        let selection = self.select.selection_mut();
-        let (objects_before, selection_before) = (objects.clone(), selection.clone());
-        change(objects, selection, &self.fonts);
-
-        let mut steps = Vec::new();
-        if *selection != selection_before {
-            steps.push(Step::Select(selection_before));
-        }
-        steps.extend(Step::replace(objects_before, objects));
-        if !steps.is_empty() {
-            self.history.push(Step::All(steps));
+        if self.document.arrange(self.select.selection_mut(), change) {
             // The next press is not the second half of a double-click on what was there.
             self.window.last_press = None;
             self.redraw();
@@ -820,7 +788,8 @@ impl PlingDrawApp {
             return false;
         }
         let selection = self.select.selection();
-        let Some(drawing) = selected_drawing(self.objects(), selection, &self.fonts) else {
+        let Some(drawing) = selected_drawing(self.objects(), selection, &self.document.fonts)
+        else {
             return false;
         };
         let count = drawing.objects.iter().filter(is_pasted).count();
@@ -864,7 +833,7 @@ impl PlingDrawApp {
         if self.select.is_dragging() {
             return;
         }
-        let fonts = &mut self.fonts;
+        let fonts = &mut self.document.fonts;
         let objects = clipboard::objects_to_paste(drawing, |name| fonts.number(name));
         add_area_fonts(fonts, &objects);
         // `!Draw` abandons what is being entered (`0x2b398`): see `docs/fixes.md`.
@@ -873,7 +842,6 @@ impl PlingDrawApp {
         self.finish_points(true);
         let window = egui::Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
         let pointer = pointer_in(&self.window.view, window, self.window.pointer.to_pos2()).snapped;
-        self.document.get_or_insert_with(empty_document);
         let grid = self.window.view.resolved_grid();
         let by = grid.nudge(self.window.view.grid().locked);
         self.arrange(|doc, selection, _| {
@@ -890,10 +858,10 @@ impl PlingDrawApp {
 
     /// Drops the drag or whatever is being entered (`0x8518`). The tool stays.
     fn cancel(&mut self) {
-        if let (Some(points), Some(document)) = (&mut self.points, &mut self.document)
+        if let Some(points) = &mut self.points
             && points.is_dragging()
         {
-            points.cancel_drag(&mut document.objects);
+            points.cancel_drag(&mut self.document.objects);
             self.redraw();
         }
         self.select.cancel();
@@ -915,7 +883,7 @@ impl PlingDrawApp {
             return;
         }
         let mut steps = Vec::new();
-        if let Some(line) = self.text.finish(&self.fonts) {
+        if let Some(line) = self.text.finish(&self.document.fonts) {
             steps.push(self.add_object(DrawObject::Text(line)));
         }
         if let Some(path) = self.draw.set_tool(tool) {
@@ -933,14 +901,14 @@ impl PlingDrawApp {
         if !self.select.selection().is_empty() {
             steps.push(Step::Select(std::mem::take(self.select.selection_mut())));
         }
-        self.history.push(Step::All(steps));
+        self.document.history.push(Step::All(steps));
     }
 
     /// Adds something that was completed, if there is anything, as a step.
     fn add_entered(&mut self, object: Option<DrawObject>) {
         if let Some(object) = object {
             let step = self.add_object(object);
-            self.history.push(step);
+            self.document.history.push(step);
         }
     }
 
@@ -950,7 +918,7 @@ impl PlingDrawApp {
 
     /// Completes the line of text, path or shape in progress. The tool stays.
     fn complete_entry(&mut self) {
-        let line = self.text.finish(&self.fonts);
+        let line = self.text.finish(&self.document.fonts);
         self.add_entered(line.map(DrawObject::Text));
         let path = self.draw.finish();
         self.add_path(path);
@@ -961,10 +929,8 @@ impl PlingDrawApp {
     }
 
     fn add_object(&mut self, object: DrawObject) -> Step {
-        let document = self.document.get_or_insert_with(empty_document);
-        document.objects.push(object);
         self.redraw();
-        Step::Add(None)
+        self.document.add(object)
     }
 
     /// Changes between the open and closed tools, also for the path being entered.
@@ -986,7 +952,7 @@ impl PlingDrawApp {
 
     /// Chooses a font by its RISC OS name, or the system font.
     pub fn change_font(&mut self, name: Option<&str>) {
-        let font_id = name.map_or(0, |name| self.fonts.number(name));
+        let font_id = name.map_or(0, |name| self.document.fonts.number(name));
         self.change_style(&[StyleChange::Font(font_id)]);
     }
 
@@ -994,13 +960,17 @@ impl PlingDrawApp {
     /// undo does not change back. The line of text being typed changes too.
     pub fn change_style(&mut self, changes: &[StyleChange]) {
         let selection = self.select.selection();
-        if let Some(document) = &mut self.document
-            && !selection.is_empty()
-        {
-            self.history
-                .push(Step::change(&document.objects, selection));
+        if !selection.is_empty() {
+            self.document
+                .history
+                .push(Step::change(&self.document.objects, selection));
             for change in changes {
-                change_selection(&mut document.objects, selection, change, &self.fonts);
+                change_selection(
+                    &mut self.document.objects,
+                    selection,
+                    change,
+                    &self.document.fonts,
+                );
             }
         }
         for change in changes {
@@ -1013,11 +983,11 @@ impl PlingDrawApp {
     /// Whether there is a step to undo. As in `!Draw`, there is none during a drag, while there is a
     /// caret, or while points are edited (`0x29f38`), but the keys do something else then.
     pub fn can_undo(&self) -> bool {
-        self.is_idle() && self.history.can_undo()
+        self.is_idle() && self.document.history.can_undo()
     }
 
     pub fn can_redo(&self) -> bool {
-        self.is_idle() && self.history.can_redo()
+        self.is_idle() && self.document.history.can_redo()
     }
 
     fn is_idle(&self) -> bool {
@@ -1027,7 +997,7 @@ impl PlingDrawApp {
     /// Reverses the last change to the objects or the selection.
     pub fn undo(&mut self) {
         if self.can_undo() {
-            self.step_history(History::undo);
+            self.step_history(Document::undo);
         }
     }
 
@@ -1035,8 +1005,8 @@ impl PlingDrawApp {
     /// `docs/fixes.md`. It removes the last letter, or the caret if there are none. In a path it
     /// removes the last point. While points are edited it reverses the last change to them.
     fn undo_typing_or_step(&mut self) {
-        if let (Some(points), Some(document)) = (&mut self.points, &mut self.document) {
-            points.undo(&mut document.objects);
+        if let Some(points) = &mut self.points {
+            points.undo(&mut self.document.objects);
             self.redraw();
             return;
         }
@@ -1044,7 +1014,7 @@ impl PlingDrawApp {
             self.draw.delete_point();
             return;
         }
-        let Some(line) = self.text.preview(&self.fonts) else {
+        let Some(line) = self.text.preview(&self.document.fonts) else {
             self.undo();
             return;
         };
@@ -1058,8 +1028,8 @@ impl PlingDrawApp {
 
     /// The counterpart of [`Self::undo_typing_or_step`].
     fn redo_point_or_step(&mut self) {
-        if let (Some(points), Some(document)) = (&mut self.points, &mut self.document) {
-            points.redo(&mut document.objects);
+        if let Some(points) = &mut self.points {
+            points.redo(&mut self.document.objects);
             self.redraw();
             return;
         }
@@ -1068,19 +1038,16 @@ impl PlingDrawApp {
 
     pub fn redo(&mut self) {
         if self.can_redo() {
-            self.step_history(History::redo);
+            self.step_history(Document::redo);
         }
     }
 
-    fn step_history(
-        &mut self,
-        step: impl FnOnce(&mut History, &mut Vec<DrawObject>, &mut Selection, &mut Tool),
-    ) {
-        // Without a document there are no objects, but clicks are still steps.
-        let mut none = Vec::new();
-        let objects = self.document.as_mut().map_or(&mut none, |d| &mut d.objects);
-        let selection = self.select.selection_mut();
-        step(&mut self.history, objects, selection, &mut self.tool);
+    fn step_history(&mut self, step: impl FnOnce(&mut Document, &mut Selection, &mut Tool)) {
+        step(
+            &mut self.document,
+            self.select.selection_mut(),
+            &mut self.tool,
+        );
         // Nothing was being entered, so nothing is completed.
         let _ = self.draw.set_tool(self.tool);
         // The next press is not the second half of a double-click on what was there before.
@@ -1115,21 +1082,19 @@ impl PlingDrawApp {
         if self.select.is_dragging() || self.points.is_some() {
             return;
         }
-        if let Some(document) = &self.document {
-            let selection = self.select.selection_mut();
-            self.points = PointTool::open_selected(&document.objects, selection);
-            self.window.last_press = None;
-        }
+        let selection = self.select.selection_mut();
+        self.points = PointTool::open_selected(&self.document.objects, selection);
+        self.window.last_press = None;
     }
 
     /// Goes back to the tool that was in use. `reselect` is whether the path can be selected.
     fn finish_points(&mut self, reselect: bool) {
         self.end_point_drag();
         self.coordinate = None;
-        if let (Some(points), Some(document)) = (self.points.take(), &mut self.document) {
+        if let Some(points) = self.points.take() {
             let selection = self.select.selection_mut();
-            if let Some(step) = points.finish(&mut document.objects, selection, reselect) {
-                self.history.push(step);
+            if let Some(step) = points.finish(&mut self.document.objects, selection, reselect) {
+                self.document.history.push(step);
             }
             self.redraw();
         }
@@ -1137,8 +1102,8 @@ impl PlingDrawApp {
 
     /// The boxes of edited paths are out of date until editing finishes, but files need them.
     fn update_boxes(&mut self) {
-        if let (Some(points), Some(document)) = (&self.points, &mut self.document) {
-            points.update_boxes(&mut document.objects);
+        if let Some(points) = &self.points {
+            points.update_boxes(&mut self.document.objects);
         }
     }
 
@@ -1148,10 +1113,10 @@ impl PlingDrawApp {
             self.window.view.grid().locked,
         );
         let grid_in_use = self.can_snap();
-        let (Some(points), Some(document)) = (&mut self.points, &mut self.document) else {
+        let Some(points) = &mut self.points else {
             return;
         };
-        let objects = &mut document.objects;
+        let objects = &mut self.document.objects;
         if !points.can_choose(objects, entry, grid_in_use) {
             return;
         }
@@ -1182,20 +1147,5 @@ fn panel_id(ctx: &egui::Context, name: &str) -> egui::Id {
     match ctx.viewport_id() {
         ViewportId::ROOT => egui::Id::new(name),
         window => egui::Id::new((name, window)),
-    }
-}
-
-fn empty_document() -> DrawDocument {
-    DrawDocument {
-        major_version: DRAW_MAJOR_VERSION,
-        minor_version: 0,
-        creator: *b"Draw        ",
-        bbox: DrawBBox {
-            x0: 0,
-            y0: 0,
-            x1: 0,
-            y1: 0,
-        },
-        objects: Vec::new(),
     }
 }

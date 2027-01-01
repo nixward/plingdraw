@@ -61,8 +61,8 @@ impl PlingDrawApp {
         let Some(leaving) = self.unsaved_prompt.clone() else {
             return;
         };
-        let text = match self.loaded_path.as_deref().and_then(Path::file_name) {
-            Some(name) => format!("Drawing '{}' has been modified", name.to_string_lossy()),
+        let text = match self.document.name() {
+            Some(name) => format!("Drawing '{name}' has been modified"),
             None => "This drawing has been modified".to_owned(),
         };
         let prompt = Modal::new("unsaved".into()).show(ctx, |ui| {
@@ -102,8 +102,8 @@ impl PlingDrawApp {
         if !self.changed_prompt {
             return;
         }
-        let path = self.loaded_path.clone().unwrap_or_default();
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let path = self.document.path().unwrap_or(Path::new("")).to_path_buf();
+        let name = self.document.name().unwrap_or_default();
         let (mut save_as, mut replace, mut cancel) = (false, false, false);
         let prompt = Modal::new("changed".into()).show(ctx, |ui| {
             ui.label(format!(
@@ -232,8 +232,8 @@ impl PlingDrawApp {
             match entry.typed() {
                 Ok(to) => {
                     self.coordinate = None;
-                    if let (Some(points), Some(document)) = (&mut self.points, &mut self.document) {
-                        points.move_to(&mut document.objects, to);
+                    if let Some(points) = &mut self.points {
+                        points.move_to(&mut self.document.objects, to);
                         self.redraw();
                     }
                 }

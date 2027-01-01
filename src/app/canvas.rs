@@ -192,7 +192,7 @@ impl PlingDrawApp {
             self.entry_marks(painter, origin);
         }
         self.points_overlay(painter, origin);
-        if let Some(caret) = self.text.caret(&self.fonts) {
+        if let Some(caret) = self.text.caret(&self.document.fonts) {
             let (x, y) = caret.bottom;
             let bottom = self.on_screen(origin, x.into(), y.into());
             let top = self.on_screen(origin, x.into(), f64::from(y) + f64::from(caret.height));
@@ -341,22 +341,20 @@ impl PlingDrawApp {
                 transform,
             );
         }
-        if let Some(document) = &self.document {
-            // `!Draw` leaves out the path being edited too (`0x8df0`). Only its outline is shown,
-            // so nothing is left where a segment was before it was dragged.
-            let objects = &document.objects[..];
-            let edited = key.edited.filter(|&index| index < objects.len());
-            let (below, above) = edited.map_or((objects, &[][..]), |index| {
-                (&objects[..index], &objects[index + 1..])
-            });
-            for objects in [below, above] {
-                render_in_bands(&mut pixmap, objects, &self.fonts, transform);
-            }
+        // `!Draw` leaves out the path being edited too (`0x8df0`). Only its outline is shown,
+        // so nothing is left where a segment was before it was dragged.
+        let objects = &self.document.objects[..];
+        let edited = key.edited.filter(|&index| index < objects.len());
+        let (below, above) = edited.map_or((objects, &[][..]), |index| {
+            (&objects[..index], &objects[index + 1..])
+        });
+        for objects in [below, above] {
+            render_in_bands(&mut pixmap, objects, &self.document.fonts, transform);
         }
         // The caret alone has no text to draw.
-        if let Some(line) = self.text.preview(&self.fonts) {
+        if let Some(line) = self.text.preview(&self.document.fonts) {
             let line = [DrawObject::Text(line)];
-            render_objects(&mut pixmap.as_mut(), &line, &self.fonts, transform);
+            render_objects(&mut pixmap.as_mut(), &line, &self.document.fonts, transform);
         }
         let grid = key.view.grid();
         if grid.shown {

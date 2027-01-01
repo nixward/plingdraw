@@ -269,7 +269,7 @@ impl PlingDrawApp {
         egui::Grid::new("transform").num_columns(2).show(ui, |ui| {
             for ((name, entry, unit, _), text) in TRANSFORMS.iter().zip(&mut self.transforms) {
                 let kind = entry(1.0);
-                let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
+                let objects = &self.document.objects[..];
                 let enabled = kind.is_available(objects, self.select.selection());
                 let button = egui::Button::new(*name);
                 let mut accept = ui.add_enabled(enabled, button).clicked();
@@ -301,7 +301,7 @@ impl PlingDrawApp {
 
     pub(super) fn style_menu(&mut self, ui: &mut Ui) {
         let shown = self.shown_style();
-        let chosen = style_menu(ui, &shown, &self.fonts, &mut self.mixed_colour);
+        let chosen = style_menu(ui, &shown, &self.document.fonts, &mut self.mixed_colour);
         self.choose_style(chosen);
     }
 
@@ -329,7 +329,7 @@ impl PlingDrawApp {
                 ui.label(title);
                 ui.separator();
                 let area = ScrollArea::vertical().auto_shrink(false);
-                let (fonts, mixed) = (&self.fonts, &mut self.mixed_in_panel);
+                let (fonts, mixed) = (&self.document.fonts, &mut self.mixed_in_panel);
                 area.show(ui, |ui| style_panel(ui, &shown, fonts, mixed))
                     .inner
             });

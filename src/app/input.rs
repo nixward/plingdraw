@@ -179,7 +179,7 @@ impl PlingDrawApp {
             Event::Paste(text) => {
                 for (index, letters) in text.lines().enumerate() {
                     if index > 0 {
-                        let line = self.text.new_line(&self.fonts);
+                        let line = self.text.new_line(&self.document.fonts);
                         self.add_entered(line.map(DrawObject::Text));
                     }
                     for c in letters.chars() {
@@ -195,7 +195,7 @@ impl PlingDrawApp {
             } if !modifiers.ctrl => match key {
                 Key::Backspace | Key::Delete => self.text.delete_char(),
                 Key::Enter => {
-                    let line = self.text.new_line(&self.fonts);
+                    let line = self.text.new_line(&self.document.fonts);
                     self.add_entered(line.map(DrawObject::Text));
                 }
                 _ => return false,
@@ -208,20 +208,20 @@ impl PlingDrawApp {
     /// Selects the object here, or picks the point, so that the menu is about it, unless
     /// something is selected.
     pub(super) fn select_for_menu(&mut self, at: Coord) {
-        if let (Some(points), Some(document)) = (&mut self.points, &self.document) {
+        if let Some(points) = &mut self.points {
             let scale = HitScale::new(self.window.view.zoom().factor().value());
-            points.pick_for_menu(&document.objects, at, scale);
+            points.pick_for_menu(&self.document.objects, at, scale);
             return;
         }
         if self.tool != Tool::Select || !self.select.selection().is_empty() {
             return;
         }
-        let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
+        let objects = &self.document.objects[..];
         let scale = HitScale::new(self.window.view.zoom().factor().value());
         let step = self.select.press(objects, at, scale);
         // Nothing may have been there.
         if let Some(step) = step.filter(|_| !self.select.selection().is_empty()) {
-            self.history.push(step);
+            self.document.history.push(step);
         }
     }
 
@@ -249,8 +249,8 @@ impl PlingDrawApp {
             if modifiers.ctrl {
                 self.finish_points(true);
             }
-            self.drag = if let (Some(points), Some(document)) = (&mut self.points, &self.document) {
-                let objects = &document.objects;
+            self.drag = if let Some(points) = &mut self.points {
+                let objects = &self.document.objects;
                 let started = response.drag_started_by(adjust)
                     && points.start_drag(objects, start.at, scale, modifiers.shift);
                 started.then_some(Drag::Point)
@@ -263,7 +263,7 @@ impl PlingDrawApp {
             } else if self.tool != Tool::Select {
                 None
             } else {
-                let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
+                let objects = &self.document.objects[..];
                 if response.drag_started_by(select) {
                     self.select
                         .start_drag(objects, start, scale, modifiers.shift);
@@ -300,9 +300,9 @@ impl PlingDrawApp {
         }
         if matches!(self.drag, Some(Drag::Point))
             && let Some(to) = drag_position
-            && let (Some(points), Some(document)) = (&self.points, &mut self.document)
+            && let Some(points) = &self.points
         {
-            points.drag_to(&mut document.objects, pointer(to).snapped);
+            points.drag_to(&mut self.document.objects, pointer(to).snapped);
         }
         if response.drag_stopped() {
             match (self.drag.take(), drag_position) {
@@ -385,7 +385,7 @@ impl PlingDrawApp {
                 return;
             }
         }
-        let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
+        let objects = &self.document.objects[..];
         let at = pointer.at;
         let step = match (press.button, double) {
             // `!Draw` does not look at Shift or Ctrl here (`0x92c4`).
@@ -399,7 +399,7 @@ impl PlingDrawApp {
             _ => None,
         };
         if let Some(step) = step {
-            self.history.push(step);
+            self.document.history.push(step);
         }
     }
 
@@ -414,14 +414,16 @@ impl PlingDrawApp {
     ) {
         let at = pointer.snapped;
         let line = match (button, double) {
-            (PointerButton::Primary, false) if !modifiers.ctrl => self.text.click(at, &self.fonts),
-            (PointerButton::Primary, true) => self.text.finish(&self.fonts),
+            (PointerButton::Primary, false) if !modifiers.ctrl => {
+                self.text.click(at, &self.document.fonts)
+            }
+            (PointerButton::Primary, true) => self.text.finish(&self.document.fonts),
             (PointerButton::Secondary, false) if !modifiers.ctrl && !modifiers.shift => {
                 if self.text.is_empty() {
                     self.enter_points(pointer.at, scale);
                     return;
                 }
-                self.text.finish(&self.fonts)
+                self.text.finish(&self.document.fonts)
             }
             _ => None,
         };
@@ -468,7 +470,7 @@ impl PlingDrawApp {
         at: Coord,
         scale: HitScale,
     ) {
-        let (Some(points), Some(document)) = (&mut self.points, &mut self.document) else {
+        let Some(points) = &mut self.points else {
             return;
         };
         let goes_on = match button {
@@ -477,7 +479,7 @@ impl PlingDrawApp {
             PointerButton::Secondary
                 if !double && !modifiers.ctrl || double && !modifiers.shift =>
             {
-                points.press_adjust(&mut document.objects, at, scale, double)
+                points.press_adjust(&mut self.document.objects, at, scale, double)
             }
             _ => true,
         };
@@ -487,10 +489,10 @@ impl PlingDrawApp {
     }
 
     pub(super) fn end_point_drag(&mut self) {
-        if let (Some(points), Some(document)) = (&mut self.points, &self.document)
+        if let Some(points) = &mut self.points
             && points.is_dragging()
         {
-            points.end_drag(&document.objects);
+            points.end_drag(&self.document.objects);
             self.drag = None;
             self.redraw();
         }
@@ -498,16 +500,13 @@ impl PlingDrawApp {
 
     /// Ends a drag of the Select tool.
     fn release(&mut self) {
-        let objects = self
-            .document
-            .as_mut()
-            .map_or(&mut [][..], |doc| &mut doc.objects);
-        match self.select.release(objects, &self.fonts) {
+        let objects = &mut self.document.objects[..];
+        match self.select.release(objects, &self.document.fonts) {
             Ok(Some(step)) => {
                 if matches!(step, Step::Move(..) | Step::Change(_)) {
                     self.redraw();
                 }
-                self.history.push(step);
+                self.document.history.push(step);
             }
             Ok(None) => {}
             Err(error) => self.status_message = error.to_string(),
