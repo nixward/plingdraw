@@ -26,6 +26,7 @@ pub mod path_menu;
 mod pdf;
 pub mod point_tool;
 pub mod print;
+pub mod recovery;
 pub mod render;
 pub mod save;
 pub mod save_part;

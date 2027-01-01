@@ -211,6 +211,8 @@ program, and "code" that it was only read from its code.
 - JPEGs that are turned or mirrored are drawn. `!Draw` shows an error on RISC OS 5.30, which can only scale them.
 - Text from other programs can be pasted into the line being typed.
 - Copied objects can be pasted in other programs as an SVG or a PNG.
+- Changes that are not saved are copied to `~/.local/state/plingdraw/recovery` within 30 seconds. If the program stops, the next one to
+  start offers to recover them.
 
 ## Bugs fixed in the port
 

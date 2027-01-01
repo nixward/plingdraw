@@ -20,6 +20,7 @@ use crate::path_entry::{Coord, PathTool};
 use crate::path_menu::{MenuEntry, entered_units};
 use crate::point_tool::{PointTool, selected_path};
 use crate::print::{self, Job};
+use crate::recovery::{self, Recovery};
 use crate::render::{render_grid, render_objects, render_paper_limits};
 use crate::save;
 use crate::save_part::{SavedPart, selected_drawing};
@@ -312,6 +313,13 @@ pub struct PlingDrawApp {
     /// What to do once the user has said whether to save.
     unsaved_prompt: Option<Leaving>,
     quitting: bool,
+    /// Keeps a copy of changes that are not saved. Without it, nothing is written.
+    recovery: Option<Recovery>,
+    /// When to make the next copy, and how many times the drawing had changed when that was set.
+    next_copy: Option<f64>,
+    drawn_at_copy: u64,
+    /// A copy that the user has to decide about.
+    recovering: Option<recovery::Copy>,
     new_drawing: NewDrawing,
     printer: Printer,
     tool: Tool,
@@ -380,6 +388,10 @@ impl Default for PlingDrawApp {
             after_saving: None,
             unsaved_prompt: None,
             quitting: false,
+            recovery: None,
+            next_copy: None,
+            drawn_at_copy: 0,
+            recovering: None,
             new_drawing,
             printer,
             tool: Tool::default(),
@@ -464,6 +476,7 @@ impl PlingDrawApp {
 
     /// Forgets what was being done to the last drawing.
     fn reset_tools(&mut self) {
+        self.forget_copy();
         self.saved = self.objects().to_vec();
         // An answer that comes later was for the last drawing.
         self.save_as = None;
@@ -502,11 +515,7 @@ impl PlingDrawApp {
         match import::read_file(path) {
             Ok(Contents::Drawing(doc)) => {
                 let count = doc.objects.len();
-                self.window.view = View::open(&doc, &self.new_drawing, &self.printer);
-                self.fonts = DrawingFonts::new(&doc.objects);
-                self.document = Some(doc);
-                self.loaded_path = Some(path.to_path_buf());
-                self.reset_tools();
+                self.open_drawing(doc, Some(path.to_path_buf()));
                 self.status_message =
                     format!("Loaded {} ({count} top-level objects)", path.display());
             }
@@ -520,6 +529,155 @@ impl PlingDrawApp {
             }
             Err(error) => {
                 self.status_message = format!("Cannot load {}: {error}", path.display());
+            }
+        }
+    }
+
+    fn open_drawing(&mut self, doc: DrawDocument, path: Option<PathBuf>) {
+        self.window.view = View::open(&doc, &self.new_drawing, &self.printer);
+        self.fonts = DrawingFonts::new(&doc.objects);
+        self.document = Some(doc);
+        self.loaded_path = path;
+        self.reset_tools();
+    }
+
+    /// Keeps copies of changes that are not saved, and asks about one that a program left
+    /// behind when it stopped.
+    ///
+    /// If a file was opened, that one stays, and the user is only told about the copy.
+    pub fn set_recovery(&mut self, recovery: Recovery) {
+        if let Some((copy, _)) = recovery.left_behind() {
+            if self.loaded_path.is_none() && !self.has_objects() {
+                self.recovering = Some(copy);
+            } else {
+                self.status_message
+                    .push_str(". There are changes to recover: choose New window");
+            }
+        }
+        self.recovery = Some(recovery);
+    }
+
+    /// Copies the drawing a while after it changed. This is done once the changes have been
+    /// drawn, so one that stops the program does not replace the last copy.
+    fn keep_copy(&mut self, ctx: &egui::Context) {
+        if self.quitting || self.recovery.is_none() {
+            return;
+        }
+        let (now, touched) = ctx.input(|input| (input.time, !input.events.is_empty()));
+        if self.next_copy.is_none() && (touched || self.drawn != self.drawn_at_copy) {
+            self.next_copy = Some(now + recovery::INTERVAL);
+            self.drawn_at_copy = self.drawn;
+        }
+        let Some(due) = self.next_copy else {
+            return;
+        };
+        if now < due {
+            ctx.request_repaint_after(Duration::from_secs_f64(due - now));
+            return;
+        }
+        self.next_copy = None;
+        if !self.is_modified() {
+            self.forget_copy();
+            return;
+        }
+        let drawing = self.copy_of_drawing();
+        let path = self.loaded_path.as_deref();
+        let written = self
+            .recovery
+            .as_mut()
+            .map(|recovery| recovery.write(drawing.to_bytes(), path));
+        if let Some(Err(error)) = written {
+            self.status_message = format!("Cannot keep a copy of the changes: {error}");
+        }
+    }
+
+    /// The drawing as it would be saved now, without completing what is being entered.
+    fn copy_of_drawing(&self) -> DrawDocument {
+        let mut objects = self.objects().to_vec();
+        let line = self.text.preview(&self.fonts);
+        let line = line.filter(|line| !line.text.is_empty());
+        objects.extend(line.map(DrawObject::Text));
+        objects.extend(self.draw.clone().finish().map(DrawObject::Path));
+        save::document(&objects, &self.fonts, &self.window.view, self.tool)
+    }
+
+    fn forget_copy(&mut self) {
+        self.next_copy = None;
+        if let Some(recovery) = &mut self.recovery {
+            recovery.clear();
+        }
+    }
+
+    /// Asks what to do with changes that were not saved when a program stopped.
+    fn recovery_prompt(&mut self, ctx: &egui::Context) {
+        let Some(copy) = &self.recovering else {
+            return;
+        };
+        let text = match copy.name() {
+            Some(name) => format!("{APP_NAME} stopped before changes to '{name}' were saved"),
+            None => format!("{APP_NAME} stopped before a new drawing was saved"),
+        };
+        let (mut recover, mut discard, mut later) = (false, false, false);
+        let prompt = Modal::new("recovery".into()).show(ctx, |ui| {
+            ui.label(text);
+            ui.horizontal(|ui| {
+                let button = ui.button("Recover");
+                if ui.memory(|memory| memory.focused().is_none()) {
+                    button.request_focus();
+                }
+                recover = button.clicked();
+                discard = ui.button("Discard").clicked();
+                later = ui.button("Ask later").clicked();
+            });
+        });
+        later |= prompt.should_close();
+        if !(recover || discard || later) {
+            return;
+        }
+        release_keys(ctx);
+        let Some(copy) = self.recovering.take() else {
+            return;
+        };
+        if recover {
+            self.recover(copy);
+        } else if discard {
+            copy.delete();
+        }
+        // Otherwise it is let go, and the next program to start asks about it.
+        if !later && let Some(recovery) = &self.recovery {
+            // Each drawing needs a program of its own.
+            match recovery.left_behind() {
+                Some((next, _)) if discard => self.recovering = Some(next),
+                Some((_, others)) => {
+                    let message = format!(
+                        ". Drawings left to recover: {}. Choose New window",
+                        others + 1
+                    );
+                    self.status_message.push_str(&message);
+                }
+                None => {}
+            }
+        }
+        ctx.request_repaint();
+    }
+
+    fn recover(&mut self, copy: recovery::Copy) {
+        let path = copy.path();
+        match import::read_file(&path) {
+            Ok(Contents::Drawing(doc)) => {
+                self.open_drawing(doc, copy.original());
+                // So that it counts as changed.
+                self.saved = Vec::new();
+                if let Some(recovery) = &mut self.recovery {
+                    recovery.adopt(copy);
+                }
+                self.status_message = "Recovered the changes, which are not saved yet".to_owned();
+            }
+            Ok(_) => {
+                self.status_message = format!("{} is not a drawing", path.display());
+            }
+            Err(error) => {
+                self.status_message = format!("Cannot recover {}: {error}", path.display());
             }
         }
     }
@@ -732,6 +890,7 @@ impl PlingDrawApp {
         match save::write_file(path, &document.to_bytes()) {
             Ok(()) => {
                 self.saved = self.objects().to_vec();
+                self.forget_copy();
                 self.loaded_path = Some(path.to_path_buf());
                 self.status_message = format!("Saved {}", path.display());
                 true
@@ -1009,6 +1168,7 @@ impl PlingDrawApp {
             Leaving::Open(path) => self.load_file(&path),
             Leaving::Quit => {
                 self.quitting = true;
+                self.forget_copy();
                 // Which closes the others too.
                 ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
             }
@@ -1188,6 +1348,7 @@ impl PlingDrawApp {
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| self.canvas(ui));
         if self.prompt_is_here() {
+            self.recovery_prompt(ctx);
             self.unsaved_prompt(ctx);
             self.coordinate_prompt(ctx);
             self.text_prompt(ctx);
@@ -1207,6 +1368,7 @@ impl PlingDrawApp {
             }
             self.window.keys_in_menu = memory.focused().is_some();
         });
+        self.keep_copy(ctx);
     }
 
     /// Puts the name of the drawing in the title of the window, with a star if it has changes.
@@ -2832,7 +2994,10 @@ impl PlingDrawApp {
 
     /// Whether a window is open that the user has to answer first.
     fn has_prompt(&self) -> bool {
-        self.unsaved_prompt.is_some() || self.coordinate.is_some() || self.edited_text.is_some()
+        self.recovering.is_some()
+            || self.unsaved_prompt.is_some()
+            || self.coordinate.is_some()
+            || self.edited_text.is_some()
     }
 
     /// Whether a prompt would be in this window, which is the one where it was opened.

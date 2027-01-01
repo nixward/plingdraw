@@ -3,6 +3,7 @@ use plingdraw::desktop_clipboard::X11Clipboard;
 use plingdraw::desktop_scale::{
     SCALE_VARIABLE, is_chosen, read_settings, scale_to_set, watch_settings, zoom_after_change,
 };
+use plingdraw::recovery::{self, Recovery};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -33,6 +34,9 @@ fn main() -> eframe::Result<()> {
             let mut app = PlingDrawApp::new(initial_file.as_deref());
             if let Some(clipboard) = X11Clipboard::new() {
                 app.set_desktop_clipboard(clipboard);
+            }
+            if let Some(directory) = recovery::directory() {
+                app.set_recovery(Recovery::new(directory));
             }
             app.set_open_window(move || open_window(scale.is_some()));
             Ok(Box::new(app))
