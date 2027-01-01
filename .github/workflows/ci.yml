@@ -37,5 +37,10 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       # Tests that need files from RISC OS are ignored: see build.rs.
       - run: cargo test --locked
+      # Different damaged files each time. Debug builds also stop at numbers that are too large.
+      - run: cargo test --locked --test stage5_damaged_files
+        env:
+          PLINGDRAW_FUZZ_SECONDS: 60
+          PLINGDRAW_FUZZ_SEED: ${{ github.run_number }}
       - run: desktop-file-validate packaging/plingdraw.desktop
       - run: appstreamcli validate --no-net packaging/io.github.nixward.plingdraw.metainfo.xml
