@@ -23,7 +23,7 @@ use crate::shape_entry::ShapeTool;
 use crate::shortcuts::{self, Command, label};
 use crate::sprite::DESKTOP_COLOURS;
 use crate::style::{CurrentStyle, ShownStyle, StyleChange, change_selection};
-use crate::style_menu::{MixedColour, StyleChoice, style_menu};
+use crate::style_menu::{MixedColour, StyleChoice, style_menu, style_panel};
 use crate::text_area::font_names;
 use crate::text_entry::TextEntry;
 use crate::to_path::{can_convert, convert_to_path};
@@ -55,6 +55,7 @@ const DEFAULT_NAME: &str = "DrawFile.aff";
 const DROP_WAIT: f64 = 0.5;
 /// Width of the scroll bars, in points.
 const SCROLL_BAR_WIDTH: f32 = 12.0;
+const STYLE_PANEL_WIDTH: f32 = 200.0;
 const OUTSIDE_SHEET: Color32 = Color32::from_gray(160);
 /// Colour of the `skeletoncol` icon in `!Draw`'s `paper` window template.
 const SKELETON: Color32 = Color32::from_gray(0xbb);
@@ -169,6 +170,8 @@ pub struct PlingDrawApp {
     style: CurrentStyle,
     /// The colour being mixed in the Style menu.
     mixed_colour: MixedColour,
+    /// The same for the style panel.
+    mixed_in_panel: MixedColour,
     history: History,
     clipboard: Option<Clipboard>,
     /// How many times something was copied.
@@ -186,6 +189,7 @@ pub struct PlingDrawApp {
     last_press: Option<Press>,
     canvas: Option<(RenderKey, TextureHandle)>,
     toolbox_shown: bool,
+    style_panel_shown: bool,
     /// Loaded when they are first shown.
     icons: Option<Icons>,
     /// Whether the last frame ended with the keys going to a box in a menu.
@@ -221,6 +225,7 @@ impl Default for PlingDrawApp {
             auto_close: false,
             style: CurrentStyle::default(),
             mixed_colour: None,
+            mixed_in_panel: None,
             history: History::default(),
             clipboard: None,
             copies: 0,
@@ -233,6 +238,7 @@ impl Default for PlingDrawApp {
             last_press: None,
             canvas: None,
             toolbox_shown: true,
+            style_panel_shown: true,
             icons: None,
             keys_in_menu: false,
         }
@@ -803,6 +809,11 @@ impl PlingDrawApp {
                         self.toolbox_shown = !self.toolbox_shown;
                         ui.close_menu();
                     }
+                    let shown = &mut self.style_panel_shown;
+                    if ui.selectable_label(*shown, "Style panel").clicked() {
+                        *shown = !*shown;
+                        ui.close_menu();
+                    }
                     if entry(ui, true, &label("Insert file", Command::Insert)) {
                         self.insert(ui.ctx());
                     }
@@ -844,6 +855,9 @@ impl PlingDrawApp {
 
         if self.toolbox_shown {
             self.toolbox(ctx);
+        }
+        if self.style_panel_shown {
+            self.style_panel(ctx);
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -1393,12 +1407,45 @@ impl PlingDrawApp {
     }
 
     fn style_menu(&mut self, ui: &mut Ui) {
-        let shown = if self.tool == Tool::Select {
+        let shown = self.shown_style();
+        let chosen = style_menu(ui, &shown, &self.fonts, &mut self.mixed_colour);
+        self.choose_style(chosen);
+    }
+
+    /// Shows the style of the selection, or that of new objects, beside the drawing.
+    fn style_panel(&mut self, ctx: &egui::Context) {
+        let shown = self.shown_style();
+        let title = match (self.tool, self.select.selection().objects().len()) {
+            (Tool::Select, 0) => "Nothing selected".to_owned(),
+            (Tool::Select, 1) => "1 object selected".to_owned(),
+            (Tool::Select, count) => format!("{count} objects selected"),
+            _ => "New objects".to_owned(),
+        };
+        let panel = egui::SidePanel::right("style_panel")
+            .resizable(false)
+            .exact_width(STYLE_PANEL_WIDTH)
+            .show(ctx, |ui| {
+                ui.add_space(6.0);
+                ui.label(title);
+                ui.separator();
+                let area = ScrollArea::vertical().auto_shrink(false);
+                let (fonts, mixed) = (&self.fonts, &mut self.mixed_in_panel);
+                area.show(ui, |ui| style_panel(ui, &shown, fonts, mixed))
+                    .inner
+            });
+        self.choose_style(panel.inner);
+    }
+
+    fn shown_style(&self) -> ShownStyle {
+        if self.tool == Tool::Select {
             ShownStyle::of_selection(self.objects(), self.select.selection())
         } else {
             ShownStyle::of_new_objects(&self.style)
-        };
-        match style_menu(ui, &shown, &self.fonts, &mut self.mixed_colour) {
+        }
+    }
+
+    fn choose_style(&mut self, chosen: Option<StyleChoice>) {
+        match chosen {
             Some(StyleChoice::Changes(changes)) => self.change_style(&changes),
             Some(StyleChoice::Font(name)) => self.change_font(name.as_deref()),
             None => {}

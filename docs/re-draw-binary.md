@@ -713,6 +713,8 @@ Typed numbers are truncated. Those out of range are ignored, with no error:
 step with the triangle cap it chooses. The step holds only the objects, not the style for new ones. These parts differ from
 `!Draw`:
 
+- A panel beside the drawing shows the same entries, each with the value in use (`style_panel`). It leaves out parts that the
+  menu greys out. It can be hidden.
 - The line patterns have names, not pictures.
 - Colours can be chosen from the desktop palette, or mixed and used with OK, instead of in the ColourPicker.
 - The fonts are those in the RISC OS ROM that have a match installed on Linux.

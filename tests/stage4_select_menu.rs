@@ -67,7 +67,7 @@ impl Driver {
 
     fn frame(&mut self, modifiers: Modifiers, events: Vec<Event>) {
         self.time += 0.05;
-        let size = egui::vec2(700.0, 600.0);
+        let size = egui::vec2(960.0, 600.0);
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, size)),
             time: Some(self.time),

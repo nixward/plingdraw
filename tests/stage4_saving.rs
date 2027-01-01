@@ -199,7 +199,7 @@ impl Driver {
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 Pos2::ZERO,
-                egui::vec2(600.0, 500.0),
+                egui::vec2(860.0, 500.0),
             )),
             time: Some(self.time),
             modifiers,

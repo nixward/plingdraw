@@ -1,4 +1,4 @@
-//! The Style menu in the app. What its entries do is in [`crate::style`].
+//! The Style menu and the style panel in the app. What its entries do is in [`crate::style`].
 
 use crate::drawdefs::{CAP_SIZES, DASH_PATTERNS, FONT_SIZES, LINE_WIDTHS};
 use crate::drawfile::{
@@ -8,10 +8,16 @@ use crate::fonts::{DrawingFonts, available_fonts};
 use crate::sprite::DESKTOP_COLOURS;
 use crate::style::{CAP_UNITS, PathLook, ShownStyle, StyleChange};
 use egui::color_picker::{Alpha, color_picker_color32};
-use egui::{Button, Color32, Key, TextEdit, Ui};
+use egui::{Button, Color32, Grid, Key, TextEdit, Ui, vec2};
 
 /// Width of a box for a number, in points.
 const NUMBER_WIDTH: f32 = 50.0;
+/// Width of the buttons in the panel, in points.
+const VALUE_WIDTH: f32 = 92.0;
+/// Width of the names beside them.
+const NAME_WIDTH: f32 = 76.0;
+/// Can be seen around any colour, in the light theme and the dark one.
+const SWATCH_EDGE: Color32 = Color32::from_gray(128);
 
 /// Something chosen from the menu, which is one step for undo.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,12 +39,7 @@ pub fn style_menu(
     fonts: &DrawingFonts,
     mixed: &mut MixedColour,
 ) -> Option<StyleChoice> {
-    let mut menu = Menu {
-        chosen: None,
-        // Forgotten when its submenu closes, because nothing puts it back.
-        before: mixed.take(),
-        mixed,
-    };
+    let mut menu = Menu::new(Layout::Menu, mixed);
     menu.path_entries(ui, shown.path.as_ref());
     ui.separator();
     menu.text_entries(ui, shown, fonts);
@@ -49,74 +50,215 @@ pub fn style_menu(
     chosen
 }
 
+/// Shows the same entries in a panel, each with what is in use now. Parts that `shown` does
+/// not have are left out. `!Draw` has nothing like it.
+///
+/// `mixed` is kept between frames, and must not be the one for the menu.
+pub fn style_panel(
+    ui: &mut Ui,
+    shown: &ShownStyle,
+    fonts: &DrawingFonts,
+    mixed: &mut MixedColour,
+) -> Option<StyleChoice> {
+    let mut menu = Menu::new(Layout::Panel, mixed);
+    if let Some(path) = &shown.path {
+        ui.strong("Lines and shapes");
+        columns("path style").show(ui, |ui| {
+            menu.path_entries(ui, Some(path));
+        });
+        ui.add_space(8.0);
+    }
+    if shown.font.is_some() || shown.text_colours.is_some() {
+        ui.strong("Text");
+        columns("text style").show(ui, |ui| {
+            menu.text_entries(ui, shown, fonts);
+        });
+    }
+    menu.chosen
+}
+
+fn columns(name: &str) -> Grid {
+    Grid::new(name).num_columns(2).min_col_width(NAME_WIDTH)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    Menu,
+    Panel,
+}
+
+/// What the panel shows beside the name of an entry.
+enum Value {
+    Text(String),
+    Colour(DrawColor),
+}
+
+const JOINS: [(&str, JoinStyle); 3] = [
+    ("Mitred", JoinStyle::Mitred),
+    ("Round", JoinStyle::Round),
+    ("Bevelled", JoinStyle::Bevelled),
+];
+const CAPS: [(&str, CapStyle); 4] = [
+    ("Butt", CapStyle::Butt),
+    ("Round", CapStyle::Round),
+    ("Square", CapStyle::Square),
+    ("Triangle", CapStyle::Triangle),
+];
+const WINDING_RULES: [(&str, WindingRule); 2] = [
+    ("Non-zero", WindingRule::NonZero),
+    ("Even-odd", WindingRule::EvenOdd),
+];
+
+fn name_of<T: PartialEq>(names: &[(&str, T)], now: &T) -> Value {
+    let found = names.iter().find(|(_, value)| value == now);
+    Value::Text(found.map_or("", |(name, _)| name).to_owned())
+}
+
 struct Menu<'a> {
+    layout: Layout,
     chosen: Option<StyleChoice>,
     before: MixedColour,
     mixed: &'a mut MixedColour,
 }
 
-impl Menu<'_> {
-    fn path_entries(&mut self, ui: &mut Ui, path: Option<&PathLook>) {
-        submenu(ui, "Line width", path, |ui, look| {
-            for width in LINE_WIDTHS {
-                let text = match width {
-                    0 => "Thin".to_owned(),
-                    _ => points(width).to_string(),
+impl<'a> Menu<'a> {
+    fn new(layout: Layout, mixed: &'a mut MixedColour) -> Self {
+        Self {
+            layout,
+            chosen: None,
+            // Forgotten when its submenu closes, because nothing puts it back.
+            before: mixed.take(),
+            mixed,
+        }
+    }
+
+    /// The submenu for one part of the style, if there is one.
+    fn submenu<T>(
+        &mut self,
+        ui: &mut Ui,
+        title: &str,
+        part: Option<&T>,
+        value: impl FnOnce(&T) -> Value,
+        show: impl FnOnce(&mut Self, &mut Ui, &T),
+    ) {
+        match (self.layout, part) {
+            (Layout::Menu, Some(part)) => {
+                ui.menu_button(title, |ui| show(self, ui, part));
+            }
+            (Layout::Menu, None) => {
+                ui.add_enabled(false, Button::new(title));
+            }
+            (Layout::Panel, Some(part)) => {
+                ui.label(title);
+                let button = match value(part) {
+                    Value::Text(text) => Button::new(text),
+                    Value::Colour(colour) => match colour.to_rgba8() {
+                        Some([r, g, b, _]) => Button::new("")
+                            .fill(Color32::from_rgb(r, g, b))
+                            .stroke((1.0, SWATCH_EDGE)),
+                        None => Button::new("None"),
+                    },
                 };
+                let button = button.min_size(vec2(VALUE_WIDTH, 0.0)).truncate();
+                // Each has its own menu, or moving over another would open that instead.
+                ui.push_id(title, |ui| {
+                    egui::menu::menu_custom_button(ui, button, |ui| {
+                        show(self, ui, part);
+                        if self.chosen.is_some() {
+                            ui.close_menu();
+                        }
+                    });
+                });
+                ui.end_row();
+            }
+            (Layout::Panel, None) => {}
+        }
+    }
+
+    fn path_entries(&mut self, ui: &mut Ui, path: Option<&PathLook>) {
+        let width = |look: &PathLook| Value::Text(width_name(look.outline_width));
+        self.submenu(ui, "Line width", path, width, |menu, ui, look| {
+            for width in LINE_WIDTHS {
                 let change = StyleChange::LineWidth(width);
-                self.entry(ui, look.outline_width == width, &text, [change]);
+                menu.entry(
+                    ui,
+                    look.outline_width == width,
+                    &width_name(width),
+                    [change],
+                );
             }
             if let Some(typed) = number_box(ui, points(look.outline_width)) {
-                self.choose(StyleChange::typed_line_width(typed));
+                menu.choose(StyleChange::typed_line_width(typed));
             }
         });
         let outline = path.map(|look| look.outline);
         self.colour(ui, "Line colour", outline, StyleChange::LineColour);
         let fill = path.map(|look| look.fill);
         self.colour(ui, "Fill colour", fill, StyleChange::FillColour);
-        submenu(ui, "Line pattern", path, |ui, look| {
-            self.patterns(ui, look.style.dash.as_ref());
+        let pattern = |look: &PathLook| {
+            let preset = preset(look.style.dash.as_ref());
+            Value::Text(preset.map_or("None", |index| DASH_NAMES[index]).to_owned())
+        };
+        self.submenu(ui, "Line pattern", path, pattern, |menu, ui, look| {
+            menu.patterns(ui, look.style.dash.as_ref());
         });
-        submenu(ui, "Join", path, |ui, look| {
-            for (text, join) in [
-                ("Mitred", JoinStyle::Mitred),
-                ("Round", JoinStyle::Round),
-                ("Bevelled", JoinStyle::Bevelled),
-            ] {
+        let join = |look: &PathLook| name_of(&JOINS, &look.style.join);
+        self.submenu(ui, "Join", path, join, |menu, ui, look| {
+            for (text, join) in JOINS {
                 let ticked = look.style.join == join;
-                self.entry(ui, ticked, text, [StyleChange::Join(join)]);
+                menu.entry(ui, ticked, text, [StyleChange::Join(join)]);
             }
         });
-        submenu(ui, "Start cap", path, |ui, look| {
-            self.caps(ui, look, look.style.start_cap, StyleChange::StartCap);
+        let start = |look: &PathLook| name_of(&CAPS, &look.style.start_cap);
+        self.submenu(ui, "Start cap", path, start, |menu, ui, look| {
+            menu.caps(ui, look, look.style.start_cap, StyleChange::StartCap);
         });
-        submenu(ui, "End cap", path, |ui, look| {
-            self.caps(ui, look, look.style.end_cap, StyleChange::EndCap);
+        let end = |look: &PathLook| name_of(&CAPS, &look.style.end_cap);
+        self.submenu(ui, "End cap", path, end, |menu, ui, look| {
+            menu.caps(ui, look, look.style.end_cap, StyleChange::EndCap);
         });
-        submenu(ui, "Winding rule", path, |ui, look| {
-            for (text, rule) in [
-                ("Non-zero", WindingRule::NonZero),
-                ("Even-odd", WindingRule::EvenOdd),
-            ] {
+        let winding = |look: &PathLook| name_of(&WINDING_RULES, &look.style.winding);
+        self.submenu(ui, "Winding rule", path, winding, |menu, ui, look| {
+            for (text, rule) in WINDING_RULES {
                 let ticked = look.style.winding == rule;
-                self.entry(ui, ticked, text, [StyleChange::Winding(rule)]);
+                menu.entry(ui, ticked, text, [StyleChange::Winding(rule)]);
             }
         });
     }
 
     fn text_entries(&mut self, ui: &mut Ui, shown: &ShownStyle, fonts: &DrawingFonts) {
+        type Font = (u8, (i32, i32));
         let font = shown.font.as_ref();
-        submenu(ui, "Font name", font, |ui, &(id, _)| {
-            self.fonts(ui, id, fonts);
+        let name = |&(id, _): &Font| {
+            let name = fonts.name(id).filter(|_| id != 0);
+            Value::Text(name.unwrap_or("System Font").to_owned())
+        };
+        self.submenu(ui, "Font name", font, name, |menu, ui, &(id, _)| {
+            menu.fonts(ui, id, fonts);
         });
-        submenu(ui, "Font size", font, |ui, &(_, (width, _))| {
-            let typed = StyleChange::typed_font_size;
-            self.font_sizes(ui, width, StyleChange::FontSize, typed);
-        });
-        submenu(ui, "Font height", font, |ui, &(_, (_, height))| {
-            let typed = StyleChange::typed_font_height;
-            self.font_sizes(ui, height, StyleChange::FontHeight, typed);
-        });
+        let size = |units: i32| Value::Text(points(units).to_string());
+        let width = |&(_, (width, _)): &Font| size(width);
+        self.submenu(
+            ui,
+            "Font size",
+            font,
+            width,
+            |menu, ui, &(_, (width, _))| {
+                let typed = StyleChange::typed_font_size;
+                menu.font_sizes(ui, width, StyleChange::FontSize, typed);
+            },
+        );
+        let height = |&(_, (_, height)): &Font| size(height);
+        self.submenu(
+            ui,
+            "Font height",
+            font,
+            height,
+            |menu, ui, &(_, (_, height))| {
+                let typed = StyleChange::typed_font_height;
+                menu.font_sizes(ui, height, StyleChange::FontHeight, typed);
+            },
+        );
         let text = shown.text_colours.map(|(text, _)| text);
         self.colour(ui, "Text colour", text, StyleChange::TextColour);
         let background = shown.text_colours.map(|(_, background)| background);
@@ -145,11 +287,7 @@ impl Menu<'_> {
 
     /// As in `!Draw`, a pattern that is not in the menu is ticked as None (`0x18040`).
     fn patterns(&mut self, ui: &mut Ui, dash: Option<&DashPattern>) {
-        let now = dash.and_then(|dash| {
-            DASH_PATTERNS
-                .iter()
-                .position(|preset| dash.offset == 0 && dash.elements == *preset)
-        });
+        let now = preset(dash);
         self.entry(ui, now.is_none(), "None", [StyleChange::LinePattern(None)]);
         for (index, preset) in DASH_PATTERNS.iter().enumerate() {
             let pattern = DashPattern {
@@ -169,12 +307,7 @@ impl Menu<'_> {
         now: CapStyle,
         change: fn(CapStyle) -> StyleChange,
     ) {
-        for (text, cap) in [
-            ("Butt", CapStyle::Butt),
-            ("Round", CapStyle::Round),
-            ("Square", CapStyle::Square),
-            ("Triangle", CapStyle::Triangle),
-        ] {
+        for (text, cap) in CAPS {
             self.entry(ui, now == cap, text, [change(cap)]);
         }
         let triangle = change(CapStyle::Triangle);
@@ -255,8 +388,9 @@ impl Menu<'_> {
         now: Option<DrawColor>,
         change: fn(DrawColor) -> StyleChange,
     ) {
-        submenu(ui, title, now.as_ref(), |ui, now| {
-            self.entry(
+        let value = |now: &DrawColor| Value::Colour(*now);
+        self.submenu(ui, title, now.as_ref(), value, |menu, ui, now| {
+            menu.entry(
                 ui,
                 now.is_transparent(),
                 "None",
@@ -269,13 +403,13 @@ impl Menu<'_> {
                         let tick = if colour == *now { "•" } else { " " };
                         let button = Button::new(tick).fill(Color32::from_rgb(r, g, b));
                         if ui.add(button).clicked() {
-                            self.choose([change(colour)]);
+                            menu.choose([change(colour)]);
                         }
                     }
                 });
             }
             ui.separator();
-            let mut colour = match self.before {
+            let mut colour = match menu.before {
                 Some((mixed, colour)) if mixed == title => colour,
                 _ => {
                     let [r, g, b, _] = now.to_rgba8().unwrap_or([0, 0, 0, 255]);
@@ -283,10 +417,10 @@ impl Menu<'_> {
                 }
             };
             color_picker_color32(ui, &mut colour, Alpha::Opaque);
-            *self.mixed = Some((title, colour));
+            *menu.mixed = Some((title, colour));
             if ui.button("OK").clicked() {
                 let colour = DrawColor::from_rgb(colour.r(), colour.g(), colour.b());
-                self.choose([change(colour)]);
+                menu.choose([change(colour)]);
             }
         });
     }
@@ -302,15 +436,16 @@ const DASH_NAMES: [&str; DASH_PATTERNS.len()] = [
     "Dash and dot",
 ];
 
-/// A submenu about `part` of the style, which is greyed out if there is none.
-fn submenu<T>(ui: &mut Ui, title: &str, part: Option<&T>, show: impl FnOnce(&mut Ui, &T)) {
-    match part {
-        Some(part) => {
-            ui.menu_button(title, |ui| show(ui, part));
-        }
-        None => {
-            ui.add_enabled(false, Button::new(title));
-        }
+/// The place in [`DASH_PATTERNS`] of a pattern, if it is one of them.
+fn preset(dash: Option<&DashPattern>) -> Option<usize> {
+    let dash = dash.filter(|dash| dash.offset == 0)?;
+    DASH_PATTERNS.iter().position(|p| dash.elements == *p)
+}
+
+fn width_name(units: i32) -> String {
+    match units {
+        0 => "Thin".to_owned(),
+        _ => points(units).to_string(),
     }
 }
 

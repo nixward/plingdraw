@@ -256,7 +256,7 @@ impl Driver {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 Pos2::ZERO,
-                egui::vec2(660.0, 500.0),
+                egui::vec2(860.0, 500.0),
             )),
             time: Some(self.time),
             modifiers,
@@ -1639,6 +1639,81 @@ fn stage4_the_style_menu_greys_out_what_is_not_selected() {
     assert!(driver.labels.iter().all(|(text, _)| text != "System Font"));
     driver.choose("Line width");
     assert!(driver.labels.iter().any(|(text, _)| text == "Thin"));
+}
+
+/// Clicks on the button beside a name in the style panel, which has no text if it is a colour.
+fn open_in_panel(driver: &mut Driver, name: &str) {
+    let found = driver.labels.iter().find(|(text, _)| text == name);
+    let (_, rect) = found.unwrap_or_else(|| panic!("no {name:?} in {:?}", driver.labels));
+    let panel = egui::containers::panel::PanelState::load(&driver.ctx, "style_panel".into());
+    let at = pos2(panel.unwrap().rect.right() - 50.0, rect.center().y);
+    driver.click(at, SELECT, NONE);
+    driver.frame(NONE, vec![]);
+    driver.frame(NONE, vec![]);
+}
+
+fn shows(driver: &Driver, text: &str) -> bool {
+    driver.labels.iter().any(|(label, _)| label == text)
+}
+
+#[test]
+fn stage4_the_style_panel_shows_and_changes_the_selection() {
+    let mut driver = with_squares();
+    driver.frame(NONE, vec![]);
+    assert!(shows(&driver, "Nothing selected") && !shows(&driver, "Line width"));
+    let left = middle(&driver, LEFT);
+    driver.click(left, SELECT, NONE);
+    driver.frame(NONE, vec![]);
+    assert!(shows(&driver, "1 object selected") && shows(&driver, "Thin"));
+    // There is no text in the selection.
+    assert!(!shows(&driver, "Font name"));
+
+    let before = driver.app.objects().to_vec();
+    open_in_panel(&mut driver, "Line width");
+    driver.choose("2");
+    assert_eq!(path_object(&driver, 1).outline_width, 1280);
+    // The menu has closed, and the panel shows the new width.
+    assert!(shows(&driver, "2") && !shows(&driver, "0.25"));
+    open_in_panel(&mut driver, "Start cap");
+    driver.choose("Triangle height");
+    driver.choose("×3");
+    let style = &path_object(&driver, 1).style;
+    assert_eq!(
+        (style.start_cap, style.cap_length),
+        (CapStyle::Triangle, 48)
+    );
+    undo(&mut driver);
+    undo(&mut driver);
+    assert_eq!(driver.app.objects(), before);
+    assert_eq!(picked(&driver), [1]);
+}
+
+#[test]
+fn stage4_the_style_panel_mixes_colours() {
+    let mut driver = with_squares();
+    let left = middle(&driver, LEFT);
+    driver.click(left, SELECT, NONE);
+    driver.frame(NONE, vec![]);
+    let before = path_object(&driver, 1).fill;
+    open_in_panel(&mut driver, "Fill colour");
+    let (_, ok) = driver.labels.iter().find(|(text, _)| text == "OK").unwrap();
+    let at = ok.left_top() + egui::vec2(60.0, -60.0);
+    driver.drag(at, at + egui::vec2(20.0, -10.0), SELECT, NONE);
+    assert_eq!(path_object(&driver, 1).fill, before);
+    driver.choose("OK");
+    assert_ne!(path_object(&driver, 1).fill, before);
+}
+
+#[test]
+fn stage4_the_style_panel_is_about_new_objects_with_other_tools() {
+    let mut driver = Driver::new();
+    driver.press_key(Key::F9, Modifiers::CTRL);
+    driver.frame(NONE, vec![]);
+    assert!(shows(&driver, "New objects") && shows(&driver, "Font name"));
+    let narrow = canvas_size(&driver).x;
+    driver.choose("Misc");
+    driver.choose("Style panel");
+    assert!(!shows(&driver, "New objects") && canvas_size(&driver).x > narrow);
 }
 
 #[test]

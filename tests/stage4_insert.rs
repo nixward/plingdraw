@@ -442,7 +442,7 @@ impl Driver {
             path: Some(input(name)),
             ..Default::default()
         });
-        let screen = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 500.0));
+        let screen = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(860.0, 500.0));
         let input = egui::RawInput {
             screen_rect: Some(screen),
             time: Some(self.time),
