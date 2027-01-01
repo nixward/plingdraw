@@ -12,6 +12,9 @@ use plingdraw::selection::Selection;
 
 /// How far `!Draw`'s boxes may be from ours; it measures flattened curves.
 const BOX_TOLERANCE: i32 = 15;
+/// The same for dashes along a curve. Flattening turns their caps, and moves the points of
+/// long triangles further.
+const DASHED_BOX_TOLERANCE: i32 = 64;
 
 fn before() -> Vec<DrawObject> {
     let bytes = include_bytes!("data/draw147_blend_before.aff");
@@ -45,12 +48,12 @@ fn path(object: &DrawObject) -> &PathObject {
     }
 }
 
-fn assert_box_near(ours: DrawBBox, draw: DrawBBox) {
+fn assert_box_near(ours: DrawBBox, draw: DrawBBox, tolerance: i32) {
     let sides = |b: DrawBBox| [b.x0, b.y0, b.x1, b.y1];
     let near = sides(ours)
         .into_iter()
         .zip(sides(draw))
-        .all(|(a, b)| (a - b).abs() <= BOX_TOLERANCE);
+        .all(|(a, b)| (a - b).abs() <= tolerance);
     assert!(near, "{ours:?} is not near {draw:?}");
 }
 
@@ -84,18 +87,15 @@ fn stage3_interpolate_and_grade_match_draw() {
     assert_eq!((ours.len(), draw.len()), (4, 4));
     for (g, (ours, draw)) in ours.iter().zip(&draw).enumerate() {
         assert_eq!(ours.name, draw.name);
-        // Boxes are not compared for the open paths, which have dashes and triangle
-        // caps: `path_bbox` does not allow for either.
-        let measured = path(&draw.children[0]).style.dash.is_none();
-        if measured {
-            assert_box_near(ours.bbox, draw.bbox);
-        }
+        let tolerance = match path(&draw.children[0]).style.dash {
+            Some(_) => DASHED_BOX_TOLERANCE,
+            None => BOX_TOLERANCE,
+        };
+        assert_box_near(ours.bbox, draw.bbox, tolerance);
         assert_eq!((ours.children.len(), draw.children.len()), (7, 7));
         for (step, (ours, draw)) in ours.children.iter().zip(&draw.children).enumerate() {
             let (ours, draw) = (path(ours), path(draw));
-            if measured {
-                assert_box_near(ours.bbox, draw.bbox);
-            }
+            assert_box_near(ours.bbox, draw.bbox, tolerance);
             let same_box = PathObject {
                 bbox: draw.bbox,
                 ..ours.clone()

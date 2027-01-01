@@ -1,9 +1,12 @@
 //! Stage 2 Verification Tests:
 //! - Drawing sprites, with their palettes and masks, stretched to their boxes or transformed
 //! - Drawing what is in tagged objects
+//! - Drawing and measuring triangle caps, compared with the live `!Draw`
 
-use plingdraw::drawfile::{DrawBBox, DrawDocument, DrawError, DrawObject, GroupObject};
+use kurbo::ParamCurveArclen;
+use plingdraw::drawfile::{CapStyle, DrawBBox, DrawDocument, DrawError, DrawObject, GroupObject};
 use plingdraw::render::{ViewTransform, render_document_to_pixmap};
+use plingdraw::style::PathLook;
 use std::path::Path;
 use tiny_skia::Pixmap;
 
@@ -163,6 +166,80 @@ fn tagged(contents: &[u8]) -> DrawObject {
     )
 }
 
+/// Lines 10 points wide with each kind of cap. The file was made by hand with wrong boxes, then
+/// `!Draw` loaded it, measured the paths and saved it.
+fn caps() -> DrawDocument {
+    DrawDocument::parse(include_bytes!("data/draw147_caps.aff")).unwrap()
+}
+
+/// `!Draw` measures curves with less precision, and rounds.
+const BOX_TOLERANCE: i32 = 15;
+
+#[test]
+fn stage2_lines_with_caps_and_dashes_are_measured_like_draw() {
+    let mut count = 0;
+    for object in caps().objects {
+        let DrawObject::Path(path) = object else {
+            continue;
+        };
+        count += 1;
+        // A dot is the only thing that is not measured: a line with no length and round caps.
+        let length: f64 = path.path.segments().map(|s| s.arclen(1.0)).sum();
+        if length == 0.0 && path.style.start_cap == CapStyle::Round {
+            continue;
+        }
+        let ours = PathLook::of(&path).path_object(path.path.clone()).bbox;
+        let sides = |b: DrawBBox| [b.x0, b.y0, b.x1, b.y1];
+        for (ours, draw) in sides(ours).into_iter().zip(sides(path.bbox)) {
+            assert!(
+                (ours - draw).abs() <= BOX_TOLERANCE,
+                "{path:?}: {ours} is not {draw}"
+            );
+        }
+    }
+    assert_eq!(count, 17);
+}
+
+/// Checked against a screenshot of the file in the live program: the same pixels are covered,
+/// apart from those at the edges.
+#[test]
+fn stage2_triangle_caps_are_drawn_like_draw() {
+    const TALL: i32 = 800;
+    let scale = 1.0 / f64::from(PIXEL);
+    let view = ViewTransform {
+        affine: kurbo::Affine::new([scale, 0.0, 0.0, -scale, 0.0, TALL.into()]),
+        scale: scale as f32,
+    };
+    let white = [255; 4];
+    let picture = render_document_to_pixmap(&caps(), 700, TALL as u32, white, view).unwrap();
+    let inked = |x: i32, y: i32| {
+        let pixel = picture.pixel((x / PIXEL) as u32, (TALL - y / PIXEL) as u32);
+        pixel.unwrap().red() < 128
+    };
+    // From 60000 to 200000, 6400 wide, with the sizes of the caps as multiples of that.
+    let triangle = |y: i32, side: i32, length: i32| {
+        // Just inside the corner at the side of the line, and just inside the point.
+        let (corner, point) = (side * 6400 - 1500, length * 6400 - 1800);
+        let start = inked(59_400, y + corner - 600) && inked(60_000 - point, y);
+        let end = inked(200_600, y + corner - 600) && inked(200_000 + point, y);
+        (start, end)
+    };
+    assert_eq!(triangle(30_000, 1, 2), (true, false));
+    assert_eq!(triangle(60_000, 1, 2), (false, true));
+    assert_eq!(triangle(90_000, 1, 2), (true, true));
+    assert_eq!(triangle(120_000, 2, 1), (true, true));
+    assert_eq!(triangle(150_000, 4, 4), (true, true));
+    // Outside the triangle, and where the line goes into it.
+    assert!(!inked(50_000, 90_000 + 4000));
+    assert!(inked(60_000, 90_000) && inked(200_000, 90_000));
+    // Each dash has both caps: this one is from 110000 to 140000.
+    assert!(inked(100_000, 270_000) && inked(150_000, 270_000));
+    assert!(inked(109_400, 270_000 + 10_000) && !inked(125_000, 270_000 + 5000));
+    // A thin line and one with no length have none, and nor does a closed path.
+    assert!(!inked(53_600, 330_000) && !inked(250_000, 330_000 + 5000));
+    assert!(!inked(239_500, 230_000));
+}
+
 /// Tried in the live program.
 #[test]
 fn stage2_the_object_in_a_tagged_object_is_drawn_like_draw() {
@@ -192,8 +269,8 @@ fn stage2_damaged_tagged_objects_are_not_drawn() {
         let object = tagged(&whole[..length]);
         let bytes = document(object.clone()).to_bytes();
         assert_eq!(
-            DrawDocument::parse(&bytes).unwrap().objects,
-            [object.clone()]
+            DrawDocument::parse(&bytes).unwrap().objects[..],
+            [object.clone()][..]
         );
         assert_eq!(draw(object), ["........"; 8], "{length} bytes");
     }

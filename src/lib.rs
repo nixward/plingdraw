@@ -25,6 +25,7 @@ pub mod shape_entry;
 pub mod shapes;
 pub mod shortcuts;
 pub mod sprite;
+mod stroke;
 pub mod style;
 pub mod style_menu;
 pub mod template;

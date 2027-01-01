@@ -9,13 +9,14 @@
 
 use crate::drawdefs::{MAX_COORDINATE, UNITS_PER_INCH};
 use crate::drawfile::{
-    CapStyle, DrawBBox, DrawObject, JoinStyle, PathObject, TextObject, decode_latin1,
-    encode_latin1, pad_to_4, read_i32, write_object,
+    DrawBBox, DrawObject, PathObject, TextObject, decode_latin1, encode_latin1, pad_to_4, read_i32,
+    write_object,
 };
 use crate::path_entry::Coord;
 use crate::selection::{Selection, selectable_bbox};
 use crate::sprite::Sprite;
-use kurbo::{Affine, BezPath, Cap, Join, PathEl, Point, Rect, Shape, Stroke, StrokeOpts, Vec2};
+use crate::stroke;
+use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Vec2};
 
 /// Scale of the fixed-point numbers in a stored matrix.
 const FIXED_ONE: f64 = 65536.0;
@@ -26,8 +27,6 @@ const MIN_FONT_SIZE: i32 = 40;
 /// `!Draw` takes this from rotated path coordinates before truncating them (`0x27608`),
 /// which looks like a mistake: see `docs/quirks.md`.
 const PATH_BIAS: Vec2 = Vec2::new(1.0, 1.0);
-/// Mitre limit for all paths (`0xcf34`).
-const MITRE_LIMIT: f64 = 10.0;
 /// Flattening tolerance for measuring outlines, in Draw units.
 const BOUNDS_TOLERANCE: f64 = 1.0;
 
@@ -957,37 +956,16 @@ pub(crate) fn update_bbox(object: &mut DrawObject, fonts: &dyn FontMetrics) {
     }
 }
 
-/// Bounds of a path, including the width of its outline (`0x1de2c`).
-///
-/// Triangle caps are measured as butt caps, because `kurbo` does not have them.
+/// Bounds of a path, including its line with the dashes and caps (`0x1de2c`).
 pub(crate) fn path_bbox(path: &PathObject) -> DrawBBox {
-    let plain = path.path.bounding_box();
-    if path.outline_width <= 0 {
-        return nearest_box(plain);
-    }
-    let cap = |cap| match cap {
-        CapStyle::Butt | CapStyle::Triangle => Cap::Butt,
-        CapStyle::Round => Cap::Round,
-        CapStyle::Square => Cap::Square,
-    };
-    let join = match path.style.join {
-        JoinStyle::Mitred => Join::Miter,
-        JoinStyle::Round => Join::Round,
-        JoinStyle::Bevelled => Join::Bevel,
-    };
-    let stroke = Stroke::new(path.outline_width.into())
-        .with_start_cap(cap(path.style.start_cap))
-        .with_end_cap(cap(path.style.end_cap))
-        .with_join(join)
-        .with_miter_limit(MITRE_LIMIT);
-    let options = StrokeOpts::default();
-    let outline = kurbo::stroke(path.path.iter(), &stroke, &options, BOUNDS_TOLERANCE);
+    let width = path.outline_width.into();
+    let outline = stroke::outline(&path.path, &path.style, width, BOUNDS_TOLERANCE);
     // The path's own box stands in if there was nothing to stroke.
-    if outline.is_empty() {
-        nearest_box(plain)
+    nearest_box(if outline.is_empty() {
+        path.path.bounding_box()
     } else {
-        nearest_box(outline.bounding_box())
-    }
+        outline.bounding_box()
+    })
 }
 
 /// Bounds of a text object (`0x1dc8c`).

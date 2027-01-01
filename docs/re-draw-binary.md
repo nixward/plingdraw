@@ -574,8 +574,7 @@ Details:
 
 Implemented in `src/blend.rs`. **Verified** against both commands on open and closed paths, with 7
 gradations: `tests/data/draw147_blend_before.aff` and `_after.aff`. Coordinates, colours, widths and
-styles match exactly. Boxes were only compared for the closed paths, because the open ones have dashes and
-triangle caps, which the port does not measure. The limits on the count are from the code only.
+styles match exactly. Boxes are within 15 units, or a tenth of a point for the dashed ones. The limits on the count are from the code only.
 
 The group must hold exactly two paths with the same elements in the same order (`0x22AE4`). A line matches
 a curve, and is then treated as a curve with both control points at its end (`0x22D04`).
@@ -654,8 +653,7 @@ see [fixes.md](fixes.md).
 
 Implemented in `src/style.rs`. **Verified** against a session in the live program that changed two paths,
 plain and transformed text, sprites, a group and a text area together, then drew a rectangle and some text:
-`tests/data/draw147_style_*.aff`. Everything matches exactly except boxes that depend on dashes, triangle caps
-or real fonts, and one line width (see [RPCEmu floating point](#rpcemu-floating-point)).
+`tests/data/draw147_style_*.aff`. Everything matches exactly except boxes, and one line width (see [RPCEmu floating point](#rpcemu-floating-point)).
 
 The handler is part of `0x1BB64`. Every entry becomes a number and a value for `0x182BC`, which changes the
 selection, or the line of text being typed, and then **always** changes the style for new objects as well.
@@ -818,12 +816,27 @@ the smaller of `(7339776 - x0) / width` and `(7339776 - y1) / height`, but at le
 
 ### Bounding boxes (`0x1E478`)
 
-- Paths are stroked, with a mitre limit of 10. The port does this too, but measures triangle caps as
-  butt caps and ignores dashes. `!Draw` measures curves flattened to 25 units, so its boxes are slightly
-  smaller than the port's, by up to 15 units in the reference files.
+- Paths are stroked, with a mitre limit of 10, their dashes and their caps. The port does this too. `!Draw` measures
+  curves flattened to 25 units, so its boxes differ from the port's by up to 15 units in the reference files, and by up to
+  61 where triangle caps are on dashes along a curve, because flattening turns them. Straight lines match exactly.
 - Text is measured by the Font Manager through its matrix. It transforms the upright box of each letter and joins
   the results, so the box of turned text is larger than its ink. See [Drawing text](#drawing-text).
 - Text in a missing font gets a box one font size wide per character.
+
+## Drawing lines and caps
+
+Implemented in `src/stroke.rs`, and drawn by `render_path_object` in `src/render.rs`. **Verified** against the live program:
+`!Draw` measured the lines in `tests/data/draw147_caps.aff`, and a screenshot of them covers the same pixels as the port,
+apart from those at the edges.
+
+- `0xCF08` makes the line style for the Draw module. The start and end caps, in bits 4–5 and 2–3 of the style word, are
+  at the start and end of each subpath.
+- The cap width is for **each side** of the line, so the triangle is twice as wide as that. Both sizes are in sixteenths of
+  the line width.
+- Each dash has both caps. Closed paths and thin lines have none.
+- A line with no length has a dot if its caps are round, and no triangles.
+- **Port:** a cap width of 0 draws nothing. `!Draw` shows a spike one pixel wide.
+- **Port:** a line with more than 100,000 dashes is solid where the port works out its shape, as it would take too long.
 
 ## Drawing text
 

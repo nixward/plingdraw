@@ -87,8 +87,7 @@ fn make(
     }
 }
 
-/// Everything but the boxes, which the port measures without dashes, triangle caps and
-/// real fonts.
+/// Everything but the boxes, as there are no real fonts to measure text with here.
 fn without_boxes(objects: &[DrawObject]) -> Vec<DrawObject> {
     let none = DrawBBox {
         x0: 0,

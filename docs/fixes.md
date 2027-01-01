@@ -180,6 +180,6 @@ Duplicate with a selection and zoom 1:1 without one.
 
 ## Not covered here
 
-Some differences are limits of the port, not decisions: bounding boxes ignore dashes and triangle caps, and
-results can differ by a unit where RPCEmu or `kurbo` rounds differently. They are described with each
+Some differences are limits of the port, not decisions: the round caps of a line with no length are not measured,
+nor drawn if the caps differ, and results can differ by a unit where RPCEmu or `kurbo` rounds differently. They are described with each
 feature in [re-draw-binary.md](re-draw-binary.md).

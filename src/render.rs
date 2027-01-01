@@ -8,6 +8,7 @@ use crate::fonts::{DrawingFonts, system_outlines};
 use crate::grid::{Grid, GridKind, SIN_60};
 use crate::jpeg;
 use crate::sprite::{DESKTOP_COLOURS, Sprite};
+use crate::stroke;
 use crate::text_area;
 use crate::transform::{
     FontMetrics, JPEG, SPRITE, TEXT_AREA, TRANSFORMED_SPRITE, TRANSFORMED_TEXT, TextFlags, affine,
@@ -552,8 +553,22 @@ fn render_path_object(pixmap: &mut PixmapMut<'_>, obj: &PathObject, view: ViewTr
             ((obj.outline_width as f32) * view.scale).max(1.0)
         };
 
+        // `tiny-skia` has the same cap at both ends, and no triangles.
+        let (start, end) = (obj.style.start_cap, obj.style.end_cap);
+        if obj.outline_width > 0 && (start != end || start == CapStyle::Triangle) {
+            let pixel = 1.0 / f64::from(view.scale);
+            let width = f64::from(obj.outline_width).max(pixel);
+            let outline = stroke::outline(&obj.path, &obj.style, width, 0.1 * pixel);
+            if let Some(path) = kurbo_to_skia_path(&outline, view) {
+                let rule = FillRule::Winding;
+                pixmap.fill_path(&path, &paint, rule, Transform::identity(), None);
+            }
+            return;
+        }
+
         let mut stroke = Stroke {
             width: width_px,
+            miter_limit: stroke::MITRE_LIMIT as f32,
             line_cap: match obj.style.start_cap {
                 CapStyle::Round => LineCap::Round,
                 CapStyle::Square => LineCap::Square,
