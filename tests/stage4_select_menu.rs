@@ -3,11 +3,14 @@
 use egui::{Event, Key, Modifiers, OutputCommand, PointerButton, Pos2, pos2};
 use kurbo::Shape;
 use plingdraw::app::PlingDrawApp;
+use plingdraw::desktop_clipboard::{Copied, DRAWFILE, DesktopClipboard};
 use plingdraw::drawfile::{
     DrawBBox, DrawColor, DrawDocument, DrawObject, FontEntry, OptionsObject, PathObject, PathStyle,
     TextObject,
 };
 use plingdraw::history::Tool;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 const NONE: Modifiers = Modifiers::NONE;
 const SHIFT: Modifiers = Modifiers::SHIFT;
@@ -295,6 +298,81 @@ fn stage4_cut_and_paste_go_through_the_desktop_clipboard() {
     driver.clipboard = "shopping list".to_owned();
     driver.key(CTRL, Key::V);
     assert_eq!(driver.corners(), [BOXES[0], BOXES[2]]);
+}
+
+/// A clipboard for several windows.
+#[derive(Clone, Default)]
+struct SharedClipboard(Rc<RefCell<Copied>>);
+
+impl DesktopClipboard for SharedClipboard {
+    fn set(&mut self, copied: Copied) -> bool {
+        *self.0.borrow_mut() = copied;
+        true
+    }
+
+    fn text(&mut self) -> Option<String> {
+        Some(self.0.borrow().text.clone())
+    }
+
+    fn drawing(&mut self) -> Option<Vec<u8>> {
+        let copied = self.0.borrow();
+        let file = copied.files.iter().find(|(kind, _)| *kind == DRAWFILE)?;
+        Some(file.1.clone())
+    }
+}
+
+#[test]
+fn stage4_objects_can_be_copied_to_another_window_or_program() {
+    let clipboard = SharedClipboard::default();
+    let (mut from, mut to) = (Driver::with_squares(), Driver::with_squares());
+    from.app.set_desktop_clipboard(clipboard.clone());
+    to.app.set_desktop_clipboard(clipboard.clone());
+    let count = to.app.objects().len();
+    let paste = |driver: &mut Driver| {
+        driver.clipboard = clipboard.0.borrow().text.clone();
+        driver.key(CTRL, Key::V);
+    };
+
+    pick(&mut from, 1);
+    from.key(CTRL, Key::C);
+    assert!(
+        from.clipboard.is_empty(),
+        "`egui` would replace the objects"
+    );
+    let kinds: Vec<_> = clipboard.0.borrow().files.iter().map(|f| f.0).collect();
+    assert_eq!(kinds, [DRAWFILE, "image/svg+xml", "image/png"]);
+    paste(&mut to);
+    assert_eq!(to.app.objects().len(), count + 1);
+    to.app.undo();
+
+    // A line being typed is completed, and does not get the text that is there as well.
+    to.key(CTRL, Key::F7);
+    to.click(Pos2::new(300.0, 300.0));
+    to.frame(NONE, vec![Event::Text("typed".into())]);
+    paste(&mut to);
+    assert_eq!(to.app.objects().len(), count + 2);
+    let typed = |object: &DrawObject| matches!(object, DrawObject::Text(t) if t.text == "typed");
+    assert!(to.app.objects().iter().any(typed));
+
+    // What the other window copied before is out of date.
+    *clipboard.0.borrow_mut() = Copied {
+        text: "shopping list".into(),
+        files: Vec::new(),
+    };
+    for driver in [&mut from, &mut to] {
+        let count = driver.app.objects().len();
+        paste(driver);
+        driver.frames();
+        assert_eq!(driver.app.objects().len(), count);
+        let message = "There are no objects on the clipboard";
+        assert!(driver.labels.iter().any(|(text, _)| text == message));
+    }
+
+    // Damaged files from other programs are refused.
+    let count = to.app.objects().len();
+    clipboard.0.borrow_mut().files = vec![(DRAWFILE, b"Draw and not much more".to_vec())];
+    paste(&mut to);
+    assert_eq!(to.app.objects().len(), count);
 }
 
 /// The clipboard outlives the drawing. The only objects in one go where they came from.

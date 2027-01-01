@@ -1,4 +1,5 @@
 use plingdraw::app::PlingDrawApp;
+use plingdraw::desktop_clipboard::X11Clipboard;
 use plingdraw::desktop_scale::{
     SCALE_VARIABLE, is_chosen, read_settings, scale_to_set, watch_settings, zoom_after_change,
 };
@@ -27,7 +28,11 @@ fn main() -> eframe::Result<()> {
             if !is_chosen(present.as_deref()) {
                 follow_scale(cc.egui_ctx.clone(), scale);
             }
-            Ok(Box::new(PlingDrawApp::new(initial_file.as_deref())))
+            let mut app = PlingDrawApp::new(initial_file.as_deref());
+            if let Some(clipboard) = X11Clipboard::new() {
+                app.set_desktop_clipboard(clipboard);
+            }
+            Ok(Box::new(app))
         }),
     )
 }

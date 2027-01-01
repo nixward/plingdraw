@@ -660,8 +660,10 @@ programs and the locked grid are from the code only.
   used if the drawing is empty. The port's Paste only takes DrawFiles, and ignores their options.
 
 In the app, pasting does not replace the selection: see [fixes.md](fixes.md#keys-changed-to-those-of-other-programs).
-Objects are only pasted in the window they were copied in. Copy puts a line of text on the desktop's
-clipboard, because `egui` does not report `^V` without text there, and Paste checks that it is still the same.
+`src/desktop_clipboard.rs` shares a copy with the desktop as a DrawFile (`image/x-drawfile`), an SVG and a PNG, so that it
+can be pasted in other windows and programs. There is a line of text too, because `egui` does not report `^V` without it.
+Files over 8 MB are left out, as the X server refuses large ones, and then only the same window can paste the objects.
+Like most programs on X11, the app has to stay open for others to paste, unless there is a clipboard manager.
 The menu, the keys and undo are in `src/app.rs`, with the keys in `src/shortcuts.rs`. Each command is one step for
 undo. Edit is Edit points or Edit text in the app (`^E` or `^F6`).
 

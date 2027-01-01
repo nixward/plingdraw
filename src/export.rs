@@ -18,6 +18,8 @@ use tiny_skia::Pixmap;
 const PNG_DPI: f64 = 300.0;
 /// The most pixels in a PNG, which take 256 MB while it is made.
 const MAX_PIXELS: f64 = 64e6;
+/// The same for one that is copied, which is made each time even if nobody wants it.
+const MAX_COPIED_PIXELS: f64 = 2e6;
 /// Space left round the objects, in Draw units. Thin lines and letters can go a little way out
 /// of their boxes.
 const MARGIN: f64 = DRAW_UNITS_PER_POINT;
@@ -92,6 +94,20 @@ impl Format {
                 draw_objects(&mut eps, objects, fonts);
                 Ok(eps.finish(bounds).into_bytes())
             }
+        }
+    }
+}
+
+impl Format {
+    /// The same for the clipboard, where a picture has fewer pixels.
+    pub(crate) fn copy(
+        self,
+        objects: &[DrawObject],
+        fonts: &DrawingFonts,
+    ) -> Result<Vec<u8>, ExportError> {
+        match self {
+            Self::Png => png(objects, fonts, MAX_COPIED_PIXELS),
+            _ => self.export(objects, fonts),
         }
     }
 }

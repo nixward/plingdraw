@@ -3,6 +3,7 @@
 use crate::arrange::{self, Justify};
 use crate::blend::{Blend, MAX_GRADATIONS, blend, can_blend};
 use crate::clipboard::{self, is_pasted, renumber_fonts};
+use crate::desktop_clipboard::{Copied, DesktopClipboard};
 use crate::draw_tool::DrawTool;
 use crate::drawdefs::ZOOM_MAX;
 use crate::drawfile::{
@@ -58,6 +59,7 @@ const OS_UNITS_PER_POINT: f32 = 2.0;
 const EDGE_SCROLL_INTERVAL: f64 = 0.04;
 /// The name suggested for a new drawing, which is `DrawFile` in `!Draw`.
 const DEFAULT_NAME: &str = "DrawFile.aff";
+const NOTHING_TO_PASTE: &str = "There are no objects on the clipboard";
 /// Seconds to wait for the position of the pointer after files are dropped on the window.
 const DROP_WAIT: f64 = 0.5;
 /// Width of the scroll bars, in points.
@@ -239,6 +241,8 @@ pub struct PlingDrawApp {
     mixed_in_panel: MixedColour,
     history: History,
     clipboard: Option<Clipboard>,
+    /// Shared with other programs. Without it, `egui` shares only text.
+    desktop_clipboard: Option<Box<dyn DesktopClipboard>>,
     /// How many times something was copied.
     copies: u32,
     last_justify: Justify,
@@ -301,6 +305,7 @@ impl Default for PlingDrawApp {
             mixed_in_panel: None,
             history: History::default(),
             clipboard: None,
+            desktop_clipboard: None,
             copies: 0,
             last_justify: Justify::Left,
             gradations: 8,
@@ -595,6 +600,11 @@ impl PlingDrawApp {
         ask: impl Fn(&Path) -> Option<PathBuf> + Send + Sync + 'static,
     ) {
         self.ask_what_to_open = Arc::new(ask);
+    }
+
+    /// Shares copied objects with other programs, and pastes those of other windows.
+    pub fn set_desktop_clipboard(&mut self, clipboard: impl DesktopClipboard + 'static) {
+        self.desktop_clipboard = Some(Box::new(clipboard));
     }
 
     /// Whether anything would be lost without saving, which includes what is being entered.
@@ -1003,6 +1013,13 @@ impl PlingDrawApp {
 
     /// Handles one event if it is a key that does something. Returns whether it was.
     fn key(&mut self, ctx: &egui::Context, event: &Event, in_box: bool) -> bool {
+        if !in_box
+            && let Event::Paste(text) = event
+            && let Some(drawing) = self.copied_drawing(Some(text))
+        {
+            self.paste(&drawing);
+            return true;
+        }
         if !in_box && !self.text.is_empty() && self.type_text(event) {
             self.canvas = None;
             return true;
@@ -1047,13 +1064,9 @@ impl PlingDrawApp {
             // With nothing selected, `egui` may have text of its own to copy.
             Event::Cut if !self.select.selection().is_empty() => Some(Command::Cut),
             Event::Copy if !self.select.selection().is_empty() => Some(Command::Copy),
-            Event::Paste(text) if !in_box => {
-                if self.clipboard.as_ref().is_some_and(|c| c.text == *text) {
-                    Some(Command::Paste)
-                } else {
-                    self.status_message = "Only objects copied in this window can be pasted".into();
-                    return true;
-                }
+            Event::Paste(_) if !in_box => {
+                self.status_message = NOTHING_TO_PASTE.into();
+                return true;
             }
             _ => None,
         };
@@ -1104,7 +1117,10 @@ impl PlingDrawApp {
             Command::Copy => {
                 self.copy(ctx);
             }
-            Command::Paste => self.paste(),
+            Command::Paste => match self.copied_drawing(None) {
+                Some(drawing) => self.paste(&drawing),
+                None => self.status_message = NOTHING_TO_PASTE.into(),
+            },
             Command::Delete if !self.draw.is_empty() => self.draw.delete_point(),
             Command::Delete => self.arrange(|doc, selection, _| arrange::delete(doc, selection)),
             Command::Edit => self.edit(),
@@ -1192,7 +1208,7 @@ impl PlingDrawApp {
     /// Copies the selection. Returns whether there was one.
     ///
     /// `egui` only says that something should be pasted if the desktop's clipboard has text,
-    /// so some goes there. It also shows whether anything else was copied since.
+    /// so some goes there too. It also shows whether anything else was copied since.
     fn copy(&mut self, ctx: &egui::Context) -> bool {
         if self.select.is_dragging() {
             return false;
@@ -1206,23 +1222,44 @@ impl PlingDrawApp {
         let objects = if count == 1 { "object" } else { "objects" };
         let (window, copy) = (std::process::id(), self.copies);
         let text = format!("{count} {objects} from plingdraw ({window}-{copy})");
-        ctx.copy_text(text.clone());
+        let shared = self.desktop_clipboard.as_mut();
+        if !shared.is_some_and(|shared| shared.set(Copied::new(text.clone(), &drawing))) {
+            ctx.copy_text(text.clone());
+        }
         self.status_message = format!("Copied {count} {objects}");
         self.clipboard = Some(Clipboard { drawing, text });
         true
     }
 
+    /// The objects on the clipboard, if that is what was copied last. `text` is the text there,
+    /// if `egui` has already said what it is.
+    fn copied_drawing(&mut self, text: Option<&str>) -> Option<DrawDocument> {
+        let own = self.clipboard.as_ref();
+        let Some(shared) = &mut self.desktop_clipboard else {
+            let own = own.filter(|own| text.is_none_or(|text| own.text == text));
+            return own.map(|own| own.drawing.clone());
+        };
+        // It may be too large to share, but this window still has it.
+        let is_own = |own: &&Clipboard| match text {
+            Some(text) => own.text == text,
+            None => shared.text().is_some_and(|text| own.text == text),
+        };
+        if let Some(own) = own.filter(is_own) {
+            return Some(own.drawing.clone());
+        }
+        let drawing = DrawDocument::parse(&shared.drawing()?).ok()?;
+        let has_objects = drawing.objects.iter().any(|object| is_pasted(&object));
+        has_objects.then_some(drawing)
+    }
+
     /// Pastes at the pointer, or if something is selected, next to it by as much as Duplicate.
     /// `!Draw` replaces the selection instead (`0x2b398`): see `docs/fixes.md`.
-    fn paste(&mut self) {
-        let Some(clipboard) = &self.clipboard else {
-            return;
-        };
+    fn paste(&mut self, drawing: &DrawDocument) {
         if self.select.is_dragging() {
             return;
         }
         let fonts = &mut self.fonts;
-        let objects = clipboard::objects_to_paste(&clipboard.drawing, |name| fonts.number(name));
+        let objects = clipboard::objects_to_paste(drawing, |name| fonts.number(name));
         add_area_fonts(fonts, &objects);
         // `!Draw` abandons what is being entered (`0x2b398`): see `docs/fixes.md`.
         self.complete_entry();
@@ -1253,8 +1290,8 @@ impl PlingDrawApp {
                     self.text.type_char(c);
                 }
             }
-            // Objects are pasted as objects. `!Draw` has no way to paste letters.
-            Event::Paste(text) if self.clipboard.as_ref().is_none_or(|c| c.text != *text) => {
+            // Objects have already been pasted as objects. `!Draw` has no way to paste letters.
+            Event::Paste(text) => {
                 for (index, letters) in text.lines().enumerate() {
                     if index > 0 {
                         let line = self.text.new_line(&self.fonts);
@@ -1420,7 +1457,12 @@ impl PlingDrawApp {
         for (enabled, text, command) in [
             (any, "Cut", Command::Cut),
             (any, "Copy", Command::Copy),
-            (self.clipboard.is_some(), "Paste", Command::Paste),
+            // Asking other programs for each frame would take too long.
+            (
+                self.clipboard.is_some() || self.desktop_clipboard.is_some(),
+                "Paste",
+                Command::Paste,
+            ),
             (any, "Duplicate", Command::Duplicate),
             (any, "Delete", Command::Delete),
         ] {

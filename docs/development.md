@@ -204,6 +204,7 @@ program, and "code" that it was only read from its code.
   a printer driver.
 - JPEGs that are turned or mirrored are drawn. `!Draw` shows an error on RISC OS 5.30, which can only scale them.
 - Text from other programs can be pasted into the line being typed.
+- Copied objects can be pasted in other programs as an SVG or a PNG.
 
 ## Bugs fixed in the port
 
@@ -255,7 +256,7 @@ double-clicking a DrawFile, and a package on a real desktop. The tests use stand
 
 ## Known gaps
 
-- There is one window, and no printing. Objects cannot be copied to another window or program.
+- There is one window, and no printing.
 - It is not known whether `!Draw` 1.46, in the ROM of RISC OS 5.30, differs from 1.47.
 
 ## Sources
