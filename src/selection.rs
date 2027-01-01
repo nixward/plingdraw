@@ -110,17 +110,19 @@ impl Selection {
     /// A click on something already selected changes nothing, so that a drag
     /// starting there can act on the whole selection.
     ///
-    /// Like the other clicks, this returns whether `!Draw` starts an undo step. Here it
-    /// does so even if nothing was selected before or after.
+    /// Like the other clicks, this returns whether the selection changed, which is an undo
+    /// step. `!Draw` starts one even if nothing was selected before or after: see
+    /// `docs/fixes.md`.
     pub fn click(&mut self, doc: &[DrawObject], at: Coord, scale: HitScale) -> bool {
         if self.hit(doc, at, scale).is_some() {
             return false;
         }
+        let was_empty = self.is_empty();
         self.clear();
         if let Some(object) = topmost_at(doc, at, scale) {
             self.add(object);
         }
-        true
+        !(was_empty && self.is_empty())
     }
 
     /// ADJUST click: adds an object, or removes one already selected (`0x20d44`).

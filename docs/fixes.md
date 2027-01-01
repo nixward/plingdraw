@@ -229,6 +229,16 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
 - **Port:** it is a step only if something changed. `PointTool::finish` in `src/point_tool.rs`.
 - **Test:** `stage4_a_session_is_one_undo_step_if_it_changes_anything`.
 
+### Clicking on nothing
+
+- **`!Draw`:** a click on nothing with Select is an undo step even if nothing was selected (`0x20A3C`), so the next undo
+  seems to do nothing, and what was undone before can no longer be redone.
+- **Known from:** the code only.
+- **Port:** clicks and boxes are steps only if they change the selection. `Selection::click` in `src/selection.rs`,
+  `SelectTool::release` in `src/select_tool.rs`.
+- **Tests:** `stage4_clicks_on_nothing_are_not_undo_steps`,
+  `stage4_a_box_after_a_click_on_nothing_is_a_step_of_its_own`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

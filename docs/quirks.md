@@ -71,7 +71,6 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Dragging to the edge of the window scrolls it, except when moving objects | `0x88F0` | `SelectTool::scrolls_at_edge` in `src/select_tool.rs` | Code | `stage4_a_move_does_not_scroll_at_the_edge_like_draw` |
 | A drag that starts near the edge scrolls at once, even if the pointer moves away from the edge | `0x886C` | `View::scroll_at_edge` in `src/view.rs` | Code | None |
 | Undo: each click that changes the selection is a step, so undoing a drag of an unselected object takes two: the move, then the selection | `0x20A3C` | `SelectTool::press` in `src/select_tool.rs` | Live for a click with Adjust, otherwise code | `stage4_undo_and_redo_go_through_clicks_and_moves_like_draw` |
-| Undo: clicking on nothing with Select is a step, even if nothing was selected | `0x20A3C` | `Selection::click` in `src/selection.rs` | Code | `stage4_clicks_on_nothing_are_undo_steps_like_draw` |
 | Text areas: a missing font is replaced by the first font that is there, not the system font | `0x24670` | `src/text_area.rs` | Live | `stage3_text_areas_are_split_into_the_same_lines_as_draw` |
 | Text areas: if the last colour in a paragraph is transparent, the whole paragraph is hidden, even text before it | `0x257F4` | `src/text_area.rs` | Code | None |
 | Text areas: a word split at a soft hyphen can stick out by the hyphen, which is not checked to fit | `0x25448` | `src/text_area.rs` | Code | `stage3_words_are_split_at_soft_hyphens` |

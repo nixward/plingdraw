@@ -36,6 +36,8 @@ enum Drag {
 pub struct SelectTool {
     selection: Selection,
     drag: Option<Drag>,
+    /// Whether the last press of SELECT was a step, which a box dragged from there belongs to.
+    press_was_step: bool,
 }
 
 impl SelectTool {
@@ -70,9 +72,8 @@ impl SelectTool {
     #[must_use]
     pub fn press(&mut self, objects: &[DrawObject], at: Coord, scale: HitScale) -> Option<Step> {
         let before = self.selection.clone();
-        self.selection
-            .click(objects, at, scale)
-            .then_some(Step::Select(before))
+        self.press_was_step = self.selection.click(objects, at, scale);
+        self.press_was_step.then_some(Step::Select(before))
     }
 
     /// ADJUST is pressed.
@@ -98,6 +99,7 @@ impl SelectTool {
         scale: HitScale,
     ) -> Option<Step> {
         let before = self.selection.clone();
+        self.press_was_step = false;
         self.selection
             .double_click(objects, at, scale)
             .then_some(Step::Select(before))
@@ -164,7 +166,8 @@ impl SelectTool {
         self.drag = None;
     }
 
-    /// Ends the drag (`0x1ef04`). A drag that ends where it started is still a step.
+    /// Ends the drag (`0x1ef04`). A drag that ends where it started is still a step, but a box
+    /// that selects nothing more is not: see `docs/fixes.md`.
     pub fn release(
         &mut self,
         objects: &mut [DrawObject],
@@ -189,11 +192,21 @@ impl SelectTool {
             Some(Drag::Box(from, to, rule)) => {
                 let before = selection.clone();
                 selection.add_in_box(objects, from, to, rule);
-                Step::SelectMore(before)
+                if *selection == before {
+                    return Ok(None);
+                }
+                if self.press_was_step {
+                    Step::SelectMore(before)
+                } else {
+                    Step::Select(before)
+                }
             }
             Some(Drag::AdjustBox(from, to)) => {
                 let before = selection.clone();
                 selection.add_in_box(objects, from, to, BoxRule::Touching);
+                if *selection == before {
+                    return Ok(None);
+                }
                 Step::Select(before)
             }
             None => return Ok(None),

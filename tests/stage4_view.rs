@@ -1162,13 +1162,43 @@ fn stage4_a_box_is_undone_together_with_the_click_that_started_it() {
 
 /// `0x20a3c` starts a step before it looks for an object.
 #[test]
-fn stage4_clicks_on_nothing_are_undo_steps_like_draw() {
+fn stage4_clicks_on_nothing_are_not_undo_steps() {
     let mut driver = with_squares();
+    let (none, select) = (Modifiers::NONE, PointerButton::Primary);
     let nothing = middle(&driver, LEFT) + egui::vec2(0.0, 100.0);
-    driver.click(nothing, PointerButton::Secondary, Modifiers::NONE);
+    driver.click(nothing, PointerButton::Secondary, none);
+    driver.click(nothing, select, none);
+    driver.drag(nothing, nothing + egui::vec2(5.0, 20.0), select, none);
     assert!(!driver.app.can_undo());
-    driver.click(nothing, PointerButton::Primary, Modifiers::NONE);
-    assert!(driver.app.can_undo());
+
+    // Nor do they lose what can be redone.
+    let from = middle(&driver, LEFT);
+    driver.drag(from, from + egui::vec2(50.0, -30.0), select, none);
+    let moved = driver.app.objects().to_vec();
+    undo(&mut driver);
+    undo(&mut driver);
+    assert!(picked(&driver).is_empty());
+    driver.click(nothing, select, none);
+    redo(&mut driver);
+    redo(&mut driver);
+    assert_eq!(driver.app.objects(), moved);
+}
+
+/// The press before the box was not a step, so the box must not become part of an earlier one.
+#[test]
+fn stage4_a_box_after_a_click_on_nothing_is_a_step_of_its_own() {
+    let mut driver = with_squares();
+    let (none, select) = (Modifiers::NONE, PointerButton::Primary);
+    let nothing = middle(&driver, LEFT) + egui::vec2(0.0, 100.0);
+    driver.click(middle(&driver, LEFT), select, none);
+    driver.click(nothing, select, none);
+    assert!(picked(&driver).is_empty());
+    driver.drag(nothing, middle(&driver, LEFT), select, none);
+    assert_eq!(picked(&driver), [1]);
+    undo(&mut driver);
+    assert!(picked(&driver).is_empty());
+    undo(&mut driver);
+    assert_eq!(picked(&driver), [1]);
 }
 
 #[test]
