@@ -38,8 +38,8 @@ pub enum Command {
     Copy,
     Paste,
     Delete,
-    /// Edits the points of the selected path.
-    EditPoints,
+    /// Edits the points of the selected path, or the selected text.
+    Edit,
     Front,
     Back,
     Group,
@@ -122,8 +122,8 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     (NONE, Key::Backspace, Command::Delete),
     (CTRL, Key::K, Command::Delete),
     (SHIFT, Key::F8, Command::Delete),
-    (CTRL, Key::E, Command::EditPoints),
-    (CTRL, Key::F6, Command::EditPoints),
+    (CTRL, Key::E, Command::Edit),
+    (CTRL, Key::F6, Command::Edit),
     (CTRL, Key::F, Command::Front),
     (CTRL, Key::F4, Command::Front),
     (CTRL, Key::B, Command::Back),

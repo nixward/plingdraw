@@ -28,7 +28,9 @@ use crate::sprite::DESKTOP_COLOURS;
 use crate::style::{CurrentStyle, ShownStyle, StyleChange, change_selection};
 use crate::style_menu::{MixedColour, StyleChoice, palette, style_menu, style_panel};
 use crate::text_area::font_names;
-use crate::text_entry::TextEntry;
+use crate::text_entry::{
+    MAX_EDITED_LEN, TextEntry, edit_text, editable_text, is_storable, text_of,
+};
 use crate::to_path::{can_convert, convert_to_path};
 use crate::toolbox::{self, Choice, Icons, toolbox};
 use crate::transform::{TEXT_AREA, union};
@@ -60,6 +62,7 @@ const DROP_WAIT: f64 = 0.5;
 /// Width of the scroll bars, in points.
 const SCROLL_BAR_WIDTH: f32 = 12.0;
 const STYLE_PANEL_WIDTH: f32 = 200.0;
+const TEXT_WINDOW_WIDTH: f32 = 400.0;
 const OUTSIDE_SHEET: Color32 = Color32::from_gray(160);
 /// The boxes and paths that follow the pointer. `!Draw` has only a line, in `0xbb` grey, which is
 /// hard to see on white: see `docs/fixes.md`.
@@ -216,6 +219,8 @@ pub struct PlingDrawApp {
     points: Option<PointTool>,
     /// The window for the position of a point, if it is open.
     coordinate: Option<CoordinateEntry>,
+    /// What is typed in the window for the selected text, if it is open.
+    edited_text: Option<String>,
     /// Whether the keys and menu entries for lines and curves choose the closed tools.
     auto_close: bool,
     /// The style given to new objects.
@@ -281,6 +286,7 @@ impl Default for PlingDrawApp {
             draw: DrawTool::default(),
             points: None,
             coordinate: None,
+            edited_text: None,
             auto_close: false,
             style: CurrentStyle::default(),
             mixed_colour: None,
@@ -376,6 +382,7 @@ impl PlingDrawApp {
         self.draw = DrawTool::default();
         self.points = None;
         self.coordinate = None;
+        self.edited_text = None;
         self.style = CurrentStyle::default();
         self.history = History::default();
         self.drag = None;
@@ -535,8 +542,8 @@ impl PlingDrawApp {
             });
             (input.time, files, moved, input.pointer.latest_pos())
         });
-        // The prompt is about the drawing as it is.
-        if self.unsaved_prompt.is_some() {
+        // The prompt is about the drawing as it is, and the window about the selection.
+        if self.unsaved_prompt.is_some() || self.edited_text.is_some() {
             self.dropped = None;
             return;
         }
@@ -681,7 +688,8 @@ impl PlingDrawApp {
     /// Opens or inserts the file if the user has chosen one.
     fn finish_open(&mut self, ctx: &egui::Context) {
         // The user may still be deciding what to do with this drawing for another reason.
-        if self.unsaved_prompt.is_some() || self.save_as.is_some() {
+        let has_window = self.unsaved_prompt.is_some() || self.edited_text.is_some();
+        if has_window || self.save_as.is_some() {
             return;
         }
         let Some((loading, answer)) = &self.open else {
@@ -835,12 +843,7 @@ impl PlingDrawApp {
             self.unsaved_prompt = None;
         }
         if self.unsaved_prompt.is_none() {
-            // The keys go to the drawing again.
-            ctx.memory_mut(|memory| {
-                if let Some(id) = memory.focused() {
-                    memory.surrender_focus(id);
-                }
-            });
+            release_keys(ctx);
         }
     }
 
@@ -898,6 +901,7 @@ impl PlingDrawApp {
             .show(ctx, |ui| self.canvas(ui));
         self.unsaved_prompt(ctx);
         self.coordinate_prompt(ctx);
+        self.text_prompt(ctx);
         self.finish_open(ctx);
 
         ctx.memory_mut(|memory| {
@@ -1069,7 +1073,7 @@ impl PlingDrawApp {
             Command::Paste => self.paste(),
             Command::Delete if !self.draw.is_empty() => self.draw.delete_point(),
             Command::Delete => self.arrange(|doc, selection, _| arrange::delete(doc, selection)),
-            Command::EditPoints => self.edit_points(),
+            Command::Edit => self.edit(),
             Command::Front => {
                 self.arrange(|doc, selection, _| arrange::bring_to_front(doc, selection));
             }
@@ -1497,7 +1501,7 @@ impl PlingDrawApp {
             return;
         }
         let mut chosen = None;
-        self.edit_points_item(ui, &mut chosen);
+        self.edit_item(ui, &mut chosen);
         ui.separator();
         self.arrange_items(ui, &mut chosen);
         ui.separator();
@@ -1779,7 +1783,7 @@ impl PlingDrawApp {
                 return;
             }
             let mut chosen = None;
-            self.edit_points_item(ui, &mut chosen);
+            self.edit_item(ui, &mut chosen);
             ui.separator();
             self.clipboard_items(ui, &mut chosen);
             ui.separator();
@@ -2265,7 +2269,18 @@ impl PlingDrawApp {
         self.points = PointTool::enter(self.objects(), at, scale);
     }
 
-    /// Edits the selected path, if it is the only object selected.
+    /// Edits the selected path or text, if it is the only object selected (`0x115bc`, `0x12514`).
+    fn edit(&mut self) {
+        if self.select.is_dragging() || self.points.is_some() {
+            return;
+        }
+        match editable_text(self.objects(), self.select.selection()) {
+            Some(index) => self.edited_text = text_of(&self.objects()[index]),
+            None => self.edit_points(),
+        }
+    }
+
+    /// Edits the points of the selected path.
     fn edit_points(&mut self) {
         if self.select.is_dragging() || self.points.is_some() {
             return;
@@ -2334,9 +2349,12 @@ impl PlingDrawApp {
         }
     }
 
-    fn edit_points_item(&self, ui: &mut Ui, chosen: &mut Option<Command>) {
-        let can_edit = selected_path(self.objects(), self.select.selection()).is_some();
-        item(ui, can_edit, "Edit points", Command::EditPoints, chosen);
+    fn edit_item(&self, ui: &mut Ui, chosen: &mut Option<Command>) {
+        let (objects, selection) = (self.objects(), self.select.selection());
+        let is_text = editable_text(objects, selection).is_some();
+        let can_edit = is_text || selected_path(objects, selection).is_some();
+        let text = if is_text { "Edit text" } else { "Edit points" };
+        item(ui, can_edit, text, Command::Edit, chosen);
     }
 
     /// `!Draw`'s path edit menu (`0x18b24`).
@@ -2392,7 +2410,7 @@ impl PlingDrawApp {
 
     /// Whether a window is open that the user has to answer first.
     fn has_prompt(&self) -> bool {
-        self.unsaved_prompt.is_some() || self.coordinate.is_some()
+        self.unsaved_prompt.is_some() || self.coordinate.is_some() || self.edited_text.is_some()
     }
 
     /// `!Draw`'s `NumPoint` window, for the position of the point that was picked.
@@ -2445,12 +2463,47 @@ impl PlingDrawApp {
             }
         }
         if self.coordinate.is_none() {
-            // The keys go to the drawing again.
-            ctx.memory_mut(|memory| {
-                if let Some(id) = memory.focused() {
-                    memory.surrender_focus(id);
-                }
+            release_keys(ctx);
+            ctx.request_repaint();
+        }
+    }
+
+    /// `!Draw`'s window for changing text. As there, nothing typed deletes the object.
+    fn text_prompt(&mut self, ctx: &egui::Context) {
+        let Some(text) = &mut self.edited_text else {
+            return;
+        };
+        let (mut accept, mut close) = (false, false);
+        let prompt = Modal::new("text".into()).show(ctx, |ui| {
+            ui.label("Text");
+            let line = egui::TextEdit::singleline(text)
+                .char_limit(MAX_EDITED_LEN)
+                .desired_width(TEXT_WINDOW_WIDTH);
+            let mut line = line.show(ui);
+            if ui.memory(|memory| memory.focused().is_none()) {
+                line.response.request_focus();
+                let end = egui::text::CCursor::new(text.chars().count());
+                let end = egui::text::CCursorRange::one(end);
+                line.state.cursor.set_char_range(Some(end));
+                line.state.store(ui.ctx(), line.response.id);
+            }
+            // A DrawFile cannot hold others, so the user should see that they are left out.
+            text.retain(is_storable);
+            ui.horizontal(|ui| {
+                accept = ui.button("OK").clicked();
+                close = ui.button("Cancel").clicked();
             });
+            accept |= ui.input(|input| input.key_pressed(Key::Enter)) && !close;
+        });
+        if prompt.should_close() || close {
+            self.edited_text = None;
+        } else if accept && let Some(text) = self.edited_text.take() {
+            self.arrange(|doc, selection, fonts| {
+                edit_text(doc, selection, &text, fonts);
+            });
+        }
+        if self.edited_text.is_none() {
+            release_keys(ctx);
             ctx.request_repaint();
         }
     }
@@ -2582,6 +2635,15 @@ impl eframe::App for PlingDrawApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.show(ctx);
     }
+}
+
+/// Gives the keys back to the drawing when a window closes.
+fn release_keys(ctx: &egui::Context) {
+    ctx.memory_mut(|memory| {
+        if let Some(id) = memory.focused() {
+            memory.surrender_focus(id);
+        }
+    });
 }
 
 fn empty_document() -> DrawDocument {

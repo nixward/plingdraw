@@ -323,6 +323,8 @@ selected. OK is handled at `0x22620`.
 - An empty string deletes the object.
 - The dialog holds 254 characters.
 
+In the app, characters that a DrawFile cannot hold are left out as they are typed. `PlingDrawApp::text_prompt` in `src/app.rs`.
+
 ## Messages and menus
 
 Implemented in `src/messages.rs`. `!Draw` uses `MessageTrans` only to load the file (`0x2EE90`) and looks up
@@ -647,7 +649,7 @@ In the app, pasting does not replace the selection: see [fixes.md](fixes.md#keys
 Objects are only pasted in the window they were copied in. Copy puts a line of text on the desktop's
 clipboard, because `egui` does not report `^V` without text there, and Paste checks that it is still the same.
 The menu, the keys and undo are in `src/app.rs`, with the keys in `src/shortcuts.rs`. Each command is one step for
-undo. Edit is Edit points in the app (`^E` or `^F6`), and only works for paths. The text dialog is not connected yet.
+undo. Edit is Edit points or Edit text in the app (`^E` or `^F6`).
 
 ### Convert to path
 

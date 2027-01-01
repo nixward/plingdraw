@@ -665,3 +665,99 @@ fn stage4_escape_closes_a_menu_of_the_menu_bar() {
     driver.frames();
     assert!(driver.labels.iter().all(|(text, _)| text != "Duplicate"));
 }
+
+fn line(text: &str, x: i32) -> DrawObject {
+    DrawObject::Text(TextObject {
+        bbox: DrawBBox {
+            x0: x,
+            y0: 299_000,
+            x1: x + 4096 * text.len() as i32,
+            y1: 307_192,
+        },
+        fill: DrawColor::BLACK,
+        background_hint: DrawColor::WHITE,
+        font_id: 0,
+        font_size_x: 4096,
+        font_size_y: 8192,
+        baseline_x: x,
+        baseline_y: 300_000,
+        text: text.to_owned(),
+    })
+}
+
+fn lines(driver: &Driver) -> Vec<String> {
+    let texts = driver.app.objects().iter().filter_map(|o| match o {
+        DrawObject::Text(text) => Some(text.text.clone()),
+        _ => None,
+    });
+    texts.collect()
+}
+
+#[test]
+fn stage4_selected_text_is_edited_in_a_window() {
+    let mut driver = Driver::open(vec![line("Hello", 100_000), line("other", 200_000)]);
+    let window_is_open = |driver: &Driver| driver.labels.iter().any(|(text, _)| text == "OK");
+    let rect = driver.app.canvas_rect();
+    let at = driver.app.view().transform(0.5);
+    let at = at.map_point((110_000.0, 302_000.0).into());
+    let at = rect.min + egui::vec2(at.x as f32, at.y as f32);
+    driver.click(at);
+    assert_eq!(driver.picked(), [0]);
+
+    // The keys go to the window, after the text that is there. A DrawFile has no Greek letters.
+    driver.key(CTRL, Key::E);
+    driver.frames();
+    assert!(window_is_open(&driver));
+    driver.frame(NONE, vec![Event::Text(" caf\u{e9}\u{3b1}".into())]);
+    driver.key(NONE, Key::Enter);
+    driver.frames();
+    assert!(!window_is_open(&driver));
+    assert_eq!(lines(&driver), ["Hello caf\u{e9}", "other"]);
+    let DrawObject::Text(text) = &driver.app.objects()[0] else {
+        panic!("not text")
+    };
+    assert_eq!(text.bbox.x1 - text.bbox.x0, 4096 * 10);
+
+    // It is one step, and the keys go to the drawing again.
+    driver.key(CTRL, Key::Z);
+    assert_eq!(lines(&driver), ["Hello", "other"]);
+    assert_eq!(driver.picked(), [0]);
+
+    // Escape and Cancel leave it as it was.
+    for cancel in [true, false] {
+        driver.choose("Object");
+        driver.choose("Edit text");
+        driver.frames();
+        driver.frame(NONE, vec![Event::Text("!".into())]);
+        if cancel {
+            driver.choose("Cancel");
+        } else {
+            driver.key(NONE, Key::Escape);
+        }
+        driver.frames();
+        assert!(!window_is_open(&driver));
+        assert_eq!(lines(&driver), ["Hello", "other"]);
+    }
+
+    // Without any text there is nothing to keep.
+    driver.key(CTRL, Key::E);
+    driver.frames();
+    for _ in 0..5 {
+        driver.key(NONE, Key::Backspace);
+    }
+    driver.choose("OK");
+    assert_eq!(lines(&driver), ["other"]);
+    driver.key(CTRL, Key::Z);
+    assert_eq!(lines(&driver), ["Hello", "other"]);
+}
+
+#[test]
+fn stage4_only_one_text_can_be_edited() {
+    let mut driver = Driver::open(vec![line("one", 100_000), line("two", 200_000), square(2)]);
+    driver.key(CTRL, Key::E);
+    driver.key(CTRL, Key::A);
+    driver.key(CTRL, Key::E);
+    driver.frames();
+    assert!(driver.labels.iter().all(|(text, _)| text != "OK"));
+    assert!(driver.app.point_tool().is_none());
+}

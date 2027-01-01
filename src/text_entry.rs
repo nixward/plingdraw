@@ -2,10 +2,12 @@
 //!
 //! A click puts down a caret, and each line typed there becomes a text object.
 
-use crate::drawfile::{DrawBBox, DrawColor, DrawObject, TextObject};
+use crate::drawfile::{DrawBBox, DrawColor, DrawObject, TextObject, decode_latin1};
 use crate::path_entry::Coord;
 use crate::selection::Selection;
-use crate::transform::{FontMetrics, replace_text, text_bbox};
+use crate::transform::{
+    FontMetrics, TRANSFORMED_TEXT, field, replace_text, text_bbox, text_string,
+};
 
 /// Longest string the edit dialog takes: its buffer holds 255 with the terminator.
 pub const MAX_EDITED_LEN: usize = 254;
@@ -196,7 +198,7 @@ impl TextEntry {
 }
 
 /// Printable characters that fit in a byte.
-fn is_storable(c: char) -> bool {
+pub(crate) fn is_storable(c: char) -> bool {
     matches!(c, ' '..='\u{ff}') && c != '\u{7f}'
 }
 
@@ -207,15 +209,20 @@ pub fn editable_text(doc: &[DrawObject], selection: &Selection) -> Option<usize>
     let &[index] = selection.objects() else {
         return None;
     };
-    let editable = matches!(
-        doc.get(index)?,
-        DrawObject::Text(_)
-            | DrawObject::Raw {
-                object_type: 12,
-                ..
-            }
-    );
-    editable.then_some(index)
+    text_of(doc.get(index)?).map(|_| index)
+}
+
+/// The string that the text edit dialog starts with. `None` if the object is not text.
+pub(crate) fn text_of(object: &DrawObject) -> Option<String> {
+    match object {
+        DrawObject::Text(text) => Some(text.text.clone()),
+        DrawObject::Raw {
+            object_type: TRANSFORMED_TEXT,
+            payload,
+            ..
+        } if payload.len() >= field::TEXT_STRING => Some(decode_latin1(text_string(payload))),
+        _ => None,
+    }
 }
 
 /// OK in the text edit dialog: changes the selected text (`0x22620`).

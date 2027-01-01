@@ -407,7 +407,7 @@ look for them. The commands do the same as in `!Draw`. The menus are in `src/app
 | Zoom, Grid, Toolbox; Paper limits and Zoom lock in Misc | View |
 | Enter, and Select itself | Tools |
 | The rest of Select | Object, with Front and Back named Bring to front and Send to back |
-| Edit in Select | Edit points at the top of Object, whose entries become those of the path edit menu |
+| Edit in Select | Edit points or Edit text at the top of Object, whose entries become those of the path edit menu |
 | Style | Style, and the panel beside the drawing |
 
 The middle button, which is Menu in RISC OS, opens a short menu at the pointer with the clipboard and the order of

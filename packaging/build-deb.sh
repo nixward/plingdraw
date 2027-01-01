@@ -66,8 +66,7 @@ Description: vector drawing editor for RISC OS DrawFiles
  Lines, curves, rectangles, ellipses and text can be added. Objects can be
  selected, moved, scaled, rotated and styled, and the points of paths edited.
  .
- This is an early version. It cannot print, and text cannot be edited once it
- has been added.
+ This is an early version. It cannot print.
 CONTROL
 
 dpkg-deb --root-owner-group --build "$root" "$deb"

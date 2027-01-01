@@ -254,7 +254,6 @@ double-clicking a DrawFile, and a package on a real desktop. The tests use stand
 
 ## Known gaps
 
-- The window for editing existing text is ported but not connected to the app.
 - Tagged objects do not change when they are rotated, stretched or given another style, as in `!Draw`.
 - There is one window, and no printing. Objects cannot be copied to another window or program.
 - Save has only whole drawings. `!Draw` can also save the selection, sprites, text areas, PostScript and JPEGs.
