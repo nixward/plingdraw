@@ -233,6 +233,8 @@ struct Driver {
     labels: Vec<(String, egui::Rect)>,
     /// The shape of the pointer in the last frame.
     cursor: egui::CursorIcon,
+    /// Everything drawn in the last frame.
+    shapes: Vec<egui::Shape>,
 }
 
 impl Driver {
@@ -246,6 +248,7 @@ impl Driver {
             red_lines: 0,
             labels: Vec::new(),
             cursor: egui::CursorIcon::Default,
+            shapes: Vec::new(),
         };
         for _ in 0..2 {
             driver.frame(Modifiers::NONE, vec![]);
@@ -274,6 +277,7 @@ impl Driver {
                 self.picture = Some(image);
             }
         }
+        self.shapes = output.shapes.iter().map(|s| s.shape.clone()).collect();
         let red = egui::Color32::from_rgb(0xdd, 0, 0);
         let is_red = |shape: &egui::Shape| matches!(shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == red);
         let shapes = output.shapes.iter();
@@ -1677,6 +1681,36 @@ fn stage4_the_pointer_shows_what_a_drag_would_do() {
     assert_eq!(over(&mut driver, inside), CursorIcon::Crosshair);
     // Not over the toolbox.
     assert_ne!(over(&mut driver, pos2(20.0, 400.0)), CursorIcon::Crosshair);
+}
+
+/// The contrast between two greys, as WCAG defines it.
+fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
+    let [a, b] = [a, b].map(|c| egui::Rgba::from(c).r() + 0.05);
+    a.max(b) / a.min(b)
+}
+
+#[test]
+fn stage4_the_outline_of_a_drag_can_be_seen_on_white_and_on_black() {
+    use egui::{Color32, Shape, epaint::ColorMode};
+    let mut driver = with_squares();
+    let from = middle(&driver, LEFT);
+    driver.click(from, SELECT, NONE);
+    driver.button(from, SELECT, true, NONE);
+    let to = from + egui::vec2(30.0, 30.0);
+    driver.frame(NONE, vec![Event::PointerMoved(to)]);
+    driver.frame(NONE, vec![Event::PointerMoved(to)]);
+    let lines = driver.shapes.iter().filter_map(|shape| match shape {
+        Shape::Path(path) if path.closed && path.points.len() == 4 => match path.stroke.color {
+            ColorMode::Solid(colour) if path.stroke.width > 0.0 => Some(colour),
+            _ => None,
+        },
+        _ => None,
+    });
+    let lines: Vec<_> = lines.collect();
+    for background in [Color32::WHITE, Color32::BLACK] {
+        let best = lines.iter().map(|&line| contrast(line, background));
+        assert!(best.fold(0.0, f32::max) >= 3.0, "{background:?} {lines:?}");
+    }
 }
 
 #[test]

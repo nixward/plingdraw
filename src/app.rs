@@ -57,8 +57,11 @@ const DROP_WAIT: f64 = 0.5;
 const SCROLL_BAR_WIDTH: f32 = 12.0;
 const STYLE_PANEL_WIDTH: f32 = 200.0;
 const OUTSIDE_SHEET: Color32 = Color32::from_gray(160);
-/// Colour of the `skeletoncol` icon in `!Draw`'s `paper` window template.
-const SKELETON: Color32 = Color32::from_gray(0xbb);
+/// The boxes and paths that follow the pointer. `!Draw` has only a line, in `0xbb` grey, which is
+/// hard to see on white: see `docs/fixes.md`.
+const SKELETON: Color32 = Color32::from_gray(0x60);
+/// Drawn under the line and on both sides of it, so that it can also be seen on dark objects.
+const SKELETON_EDGE: Color32 = Color32::WHITE;
 
 /// Colour of the `bboxcol` icon in the same template.
 const SELECTION: Color32 = Color32::from_rgb(0xdd, 0, 0);
@@ -1592,12 +1595,14 @@ impl PlingDrawApp {
         if let (Some(Drag::Box(_, from)), Some(to)) = (self.drag, response.interact_pointer_pos()) {
             let from = self.on_screen(rect.min, f64::from(from.0), f64::from(from.1));
             let to = rect.clamp(to);
-            painter.rect_stroke(
-                egui::Rect::from_two_pos(from, to),
-                0.0,
-                (1.0, SKELETON),
-                egui::StrokeKind::Middle,
-            );
+            let area = egui::Rect::from_two_pos(from, to);
+            let corners = [
+                area.left_top(),
+                area.right_top(),
+                area.right_bottom(),
+                area.left_bottom(),
+            ];
+            skeleton(&painter, &[corners.to_vec()], true);
         }
     }
 
@@ -1711,10 +1716,10 @@ impl PlingDrawApp {
         }
         for corners in self.select.outlines(self.objects()) {
             let corners = corners.map(|corner| self.on_screen(origin, corner.x, corner.y));
-            painter.add(Shape::closed_line(corners.to_vec(), (1.0, SKELETON)));
+            skeleton(painter, &[corners.to_vec()], true);
         }
         if let Some(path) = self.draw.preview() {
-            self.skeleton(painter, origin, path);
+            self.path_skeleton(painter, origin, path);
         }
         if let Some(caret) = self.text.caret(&self.fonts) {
             let (x, y) = caret.bottom;
@@ -1730,10 +1735,11 @@ impl PlingDrawApp {
     }
 
     /// Draws the path being entered as a thin line.
-    fn skeleton(&self, painter: &Painter, origin: Pos2, mut path: BezPath) {
+    fn path_skeleton(&self, painter: &Painter, origin: Pos2, mut path: BezPath) {
         let pixels = self.view.transform(1.0 / f64::from(OS_UNITS_PER_POINT));
         let to_screen = Affine::translate((origin.x.into(), origin.y.into())) * pixels.affine;
         path.apply_affine(to_screen);
+        let mut lines = Vec::new();
         for segment in path.segments() {
             let mut points = Vec::new();
             kurbo::flatten(segment.path_elements(FLATNESS), FLATNESS, |element| {
@@ -1741,8 +1747,9 @@ impl PlingDrawApp {
                     points.push(pos2(p.x as f32, p.y as f32));
                 }
             });
-            painter.add(Shape::line(points, (1.0, SKELETON)));
+            lines.push(points);
         }
+        skeleton(painter, &lines, false);
     }
 
     fn mouse(&mut self, ui: &Ui, rect: egui::Rect, response: &egui::Response) {
@@ -2152,6 +2159,19 @@ fn ticked_item(ui: &mut Ui, ticked: bool, text: &str, command: Command) -> bool 
 fn has_group(objects: &[DrawObject], selection: &Selection) -> bool {
     let mut selected = selection.objects().iter().filter_map(|&i| objects.get(i));
     selected.any(|object| matches!(object, DrawObject::Group(_)))
+}
+
+fn skeleton(painter: &Painter, lines: &[Vec<Pos2>], closed: bool) {
+    // All the edges come first, so that they do not cover the ends of other lines.
+    for stroke in [(3.0, SKELETON_EDGE), (1.0, SKELETON)] {
+        painter.extend(lines.iter().cloned().map(|points| {
+            if closed {
+                Shape::closed_line(points, stroke)
+            } else {
+                Shape::line(points, stroke)
+            }
+        }));
+    }
 }
 
 fn zoom_title(factor: ZoomFactor) -> String {
