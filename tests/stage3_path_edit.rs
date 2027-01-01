@@ -231,11 +231,11 @@ fn stage3_adjust_click_away_from_paths_leaves_path_edit() {
 }
 
 #[test]
-fn stage3_double_click_alternates_between_the_top_two_paths() {
+fn stage3_double_click_goes_through_all_the_paths() {
     let mut doc = vec![square(0.0, 0.0), square(0.0, 0.0), square(0.0, 0.0)];
     let at = (25_000, 25_000);
     let mut edit = PathEdit::open(&doc, 0, false).unwrap();
-    for expected in [2, 1, 2, 1] {
+    for expected in [2, 1, 0, 2, 1] {
         edit.adjust_double_click(&mut doc, at, SCALE);
         assert_eq!(edit.object(), expected);
     }

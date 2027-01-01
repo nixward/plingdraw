@@ -197,6 +197,15 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
   `src/path_edit.rs`.
 - **Test:** `stage3_path_edit_session_matches_draw`.
 
+### Double-clicking a stack of paths in path edit
+
+- **`!Draw`:** edits the topmost of the other paths, so it alternates between the top two and never reaches a third
+  (`0x10CB0`).
+- **Known from:** the code only.
+- **Port:** goes down through the paths, then back to the topmost, as a double-click with the Select tool does.
+  `PathEdit::adjust_double_click` in `src/path_edit.rs`.
+- **Test:** `stage3_double_click_goes_through_all_the_paths`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

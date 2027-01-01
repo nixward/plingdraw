@@ -132,15 +132,17 @@ impl PathEdit {
 
     /// ADJUST double-click: edits another path at the same place (`0x10f9c`).
     ///
-    /// This is always the topmost of the others, so where three paths overlap it goes
-    /// back and forth between the top two.
+    /// It goes down through the paths there, then back to the topmost. `!Draw` only goes
+    /// back and forth between the top two: see `docs/fixes.md`.
     pub fn adjust_double_click(&mut self, doc: &mut [DrawObject], at: Coord, scale: HitScale) {
         if self.from_select || !self.pick(doc, at, scale) {
             return;
         }
-        let other = (0..doc.len()).rev().find(|&index| {
-            index != self.object && path_in(doc, index).is_some_and(|p| contains(p.bbox, at))
-        });
+        let below = (0..self.object).rev();
+        let above = (self.object + 1..doc.len()).rev();
+        let other = below
+            .chain(above)
+            .find(|&index| path_in(doc, index).is_some_and(|p| contains(p.bbox, at)));
         if let Some(object) = other {
             self.update_bbox(doc);
             self.switch_to(doc, object, at, scale);
