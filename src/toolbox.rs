@@ -67,12 +67,12 @@ fn picture(sprite: &Sprite) -> ColorImage {
     ColorImage::from_rgba_unmultiplied([sprite.width, sprite.height], &sprite.to_rgba8())
 }
 
-/// Shows the buttons, with that of `tool` pressed.
-pub fn toolbox(ui: &mut Ui, icons: &Icons, tool: Tool, can_move: bool) -> Option<Choice> {
+/// Shows the buttons, with that of `tool` pressed, if there is one.
+pub fn toolbox(ui: &mut Ui, icons: &Icons, tool: Option<Tool>, can_move: bool) -> Option<Choice> {
     let mut chosen = None;
     ui.spacing_mut().item_spacing.y = 2.0;
     for ((_, name, chooses), [up, down]) in BUTTONS.iter().zip(&icons.0) {
-        let in_use = *chooses == Some(tool);
+        let in_use = tool.is_some() && *chooses == tool;
         let enabled = chooses.is_some() || can_move;
         let (rect, response) = ui.allocate_exact_size(up.size_vec2(), Sense::click());
         let response = response.on_hover_text(match chooses {

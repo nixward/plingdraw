@@ -20,6 +20,7 @@ pub mod paper;
 pub mod path_edit;
 pub mod path_entry;
 pub mod path_menu;
+pub mod point_tool;
 pub mod render;
 pub mod save;
 pub mod select_tool;

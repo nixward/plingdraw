@@ -154,6 +154,26 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 - **Port:** reads the file first, and changes nothing if it cannot be used. `PlingDrawApp::insert_files` in `src/app.rs`.
 - **Test:** `stage4_files_that_cannot_be_inserted_change_nothing`.
 
+### Undoing a change of tool after path edit
+
+- **`!Draw`:** if a tool is chosen while the points of a path are edited, the edited path is recorded in the step of the
+  tool, and the path from before in the step before that. The first undo should take the path out of the drawing, and
+  only the second puts the old one back.
+- **Cause:** `0x8668` starts a step (`0x296BC`) before it finishes editing (`0x10E6C`), which records the path.
+- **Known from:** the code only.
+- **Port:** all the editing is one step, and the change of tool another. `PlingDrawApp::set_tool` in `src/app.rs`.
+- **Test:** `stage4_changing_tool_while_editing_keeps_the_path_when_undone`.
+
+### Boxes of paths that were edited but not changed
+
+- **`!Draw`:** recalculates the box of a path when editing finishes, even if nothing was changed (`0x10D84`).
+- **Known from:** the code only.
+- **Port:** keeps the old box if the path is the same. The port's boxes differ by a few units from those in files that
+  `!Draw` saved, so looking at the points would otherwise count as a change and ask to be saved. Saving during editing
+  also brings the boxes up to date. `PointTool::update_boxes` in `src/point_tool.rs`.
+- **Tests:** `stage4_editing_without_a_change_does_not_modify_the_drawing`,
+  `stage4_saving_while_editing_updates_the_box_and_goes_on`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to
@@ -172,13 +192,15 @@ Duplicate with a selection and zoom 1:1 without one.
 
 - **Undo while typing:** in `!Draw` it does nothing while there is a text caret. `^Z` and the menu remove the last
   letter, then the caret. In a path `^Z` removes the last point, and it abandons a shape. `F8` still does nothing. `PlingDrawApp::undo_typing_or_step` in `src/app.rs`.
+- **Undo while editing points:** in `!Draw` it does nothing. `^Z` and the menu reverse the last change to the points, back to
+  where editing started, and `^Y` does it again. `F8` still does nothing. `PointTool::undo` in `src/point_tool.rs`.
 - **Pasting while typing:** text from another program goes into the line, and each line break starts a new one.
 - **Pasting with a selection:** in `!Draw` the pasted objects replace the selection, at its bottom left (`0x2B398`), so
   pasting straight after Copy seems to do nothing. The app keeps the selected objects, and puts the new ones beside
   them, moved by as much as Duplicate does. Pasting again goes one step further. `PlingDrawApp::paste` in `src/app.rs`.
   `paste` in `src/clipboard.rs` still does what `!Draw` does, and is tested against files it saved. Dropping a file
   on the window still replaces the selection.
-- **Tests:** `stage4_pasting_keeps_the_original_and_moves_each_copy`, `stage4_ctrl_z_and_ctrl_y_undo_and_redo`, `stage4_ctrl_z_removes_letters_while_typing`,
+- **Tests:** `stage4_ctrl_z_reverses_each_change_to_the_points`, `stage4_pasting_keeps_the_original_and_moves_each_copy`, `stage4_ctrl_z_and_ctrl_y_undo_and_redo`, `stage4_ctrl_z_removes_letters_while_typing`,
   `stage4_ctrl_s_saves_to_the_same_file_and_only_asks_if_there_is_none`,
   `stage4_ctrl_n_q_and_w_ask_before_changes_are_lost`, `stage4_zoom_keys_zoom_the_drawing_and_not_the_menus`,
   `stage4_text_from_other_programs_is_pasted_into_the_line_being_typed`.
@@ -196,14 +218,17 @@ look for them. The commands do the same as in `!Draw`. The menus are in `src/app
 | Zoom, Grid, Toolbox; Paper limits and Zoom lock in Misc | View |
 | Enter, and Select itself | Tools |
 | The rest of Select | Object, with Front and Back named Bring to front and Send to back |
+| Edit in Select | Edit points at the top of Object, whose entries become those of the path edit menu |
 | Style | Style, and the panel beside the drawing |
 
 The middle button, which is Menu in RISC OS, opens a short menu at the pointer with the clipboard and the order of
-objects. If nothing is selected, it first selects the object there. The right button is still Adjust.
+objects. If nothing is selected, it first selects the object there. While points are edited it has the path edit menu, and
+first picks the point there if none is. The right button is still Adjust.
 `PlingDrawApp::show_context_menu` in `src/app.rs`.
 
 - **Tests:** `stage4_every_menu_opens_and_has_its_commands`,
-  `stage4_the_middle_button_opens_a_menu_about_the_object_there`.
+  `stage4_the_middle_button_opens_a_menu_about_the_object_there`,
+  `stage4_the_menu_at_the_pointer_is_about_the_point_there`.
 
 ## Hints added to the window
 
@@ -211,6 +236,7 @@ objects. If nothing is selected, it first selects the object there. The right bu
   They are where they were, and the same size to click on. `PlingDrawApp::overlay` in `src/app.rs`.
 - The outlines of a drag, and the path or shape being entered, are dark grey (`0x60`) with a white edge. In `!Draw` they
   are light grey (`0xBB`), with a contrast of only 1.9:1 on white. `skeleton` in `src/app.rs`.
+- The marks on the points of a path being edited have a dark edge. `PlingDrawApp::points_overlay` in `src/app.rs`.
 - The pointer changes with the tool, and over handles and selected objects. `PlingDrawApp::cursor` in `src/app.rs`.
 - The status bar says what to do next with the tool in use. `!Draw` leaves this to the Help application.
 - **Tests:** `stage4_the_outline_of_a_drag_can_be_seen_on_white_and_on_black`,

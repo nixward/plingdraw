@@ -177,7 +177,7 @@ impl PathEdit {
         })
     }
 
-    /// Finishes editing: a SELECT click anywhere, or changing tool (`0x10df4`).
+    /// Finishes editing: a SELECT click anywhere (`0x10df4`).
     ///
     /// Returns the selection to go back to, which is empty unless editing started
     /// from select mode.
@@ -198,7 +198,7 @@ impl PathEdit {
     ///
     /// The bounding box is only recalculated when editing finishes, so until then this
     /// uses the box from before any drags.
-    fn pick(&mut self, doc: &[DrawObject], at: Coord, scale: HitScale) -> bool {
+    pub(crate) fn pick(&mut self, doc: &[DrawObject], at: Coord, scale: HitScale) -> bool {
         let point = self.point_at(doc, at, scale);
         self.picked = point.or(self.picked);
         point.is_some()

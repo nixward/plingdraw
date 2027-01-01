@@ -14,7 +14,10 @@ use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUni
 use crate::history::{History, Step, Tool};
 use crate::import::{self, Contents, ImportError};
 use crate::paper::{LimitCorner, PaperSize, Printer};
+use crate::path_edit::PointKind;
 use crate::path_entry::{Coord, PathTool};
+use crate::path_menu::{MenuEntry, entered_units};
+use crate::point_tool::{PointTool, selected_path};
 use crate::render::{render_grid, render_objects, render_paper_limits};
 use crate::save;
 use crate::select_tool::{Pointer, SelectTool};
@@ -64,7 +67,12 @@ const SKELETON: Color32 = Color32::from_gray(0x60);
 /// Drawn under the line and on both sides of it, so that it can also be seen on dark objects.
 const SKELETON_EDGE: Color32 = Color32::WHITE;
 
-/// Colour of the `bboxcol` icon in the same template.
+/// Colours of the ends and the control points of a path being edited, from the `endpointcol` and
+/// `beziercol` icons in `!Draw`'s `paper` template.
+const END_POINT: Color32 = Color32::from_rgb(0, 0xbb, 0xff);
+const CONTROL_POINT: Color32 = Color32::from_rgb(0xff, 0xbb, 0);
+
+/// Colour of the `bboxcol` and `highlightco` icons in the same template.
 const SELECTION: Color32 = Color32::from_rgb(0xdd, 0, 0);
 
 /// The Wimp's caret is red, which is desktop colour 11.
@@ -80,6 +88,8 @@ const FLATNESS: f64 = 0.2;
 enum Drag {
     /// Whatever the Select tool started.
     Select,
+    /// A point of the path being edited.
+    Point,
     /// The box from here to the pointer.
     Box(BoxDrag, Coord),
 }
@@ -134,6 +144,38 @@ struct Clipboard {
     text: String,
 }
 
+/// What is typed in the window for the position of a point.
+struct CoordinateEntry {
+    x: String,
+    y: String,
+    unit: GridUnit,
+    error: &'static str,
+}
+
+impl CoordinateEntry {
+    /// `!Draw` shows six decimals.
+    fn new((x, y): Coord, unit: GridUnit) -> Self {
+        let text = |units: i32| format!("{:.6}", f64::from(units) / f64::from(unit.draw_units()));
+        Self {
+            x: text(x),
+            y: text(y),
+            unit,
+            error: "",
+        }
+    }
+
+    fn typed(&self) -> Result<Coord, &'static str> {
+        let units = |text: &str| {
+            let value = text
+                .trim()
+                .parse()
+                .map_err(|_| "Type a number in each box")?;
+            entered_units(value, self.unit).ok_or("That is too large")
+        };
+        Ok((units(&self.x)?, units(&self.y)?))
+    }
+}
+
 /// Everything that the picture on the canvas depends on, except for the document.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct RenderKey {
@@ -170,6 +212,10 @@ pub struct PlingDrawApp {
     select: SelectTool,
     text: TextEntry,
     draw: DrawTool,
+    /// The path whose points are being edited. The tool in use is the one to go back to.
+    points: Option<PointTool>,
+    /// The window for the position of a point, if it is open.
+    coordinate: Option<CoordinateEntry>,
     /// Whether the keys and menu entries for lines and curves choose the closed tools.
     auto_close: bool,
     /// The style given to new objects.
@@ -231,6 +277,8 @@ impl Default for PlingDrawApp {
             select: SelectTool::default(),
             text: TextEntry::default(),
             draw: DrawTool::default(),
+            points: None,
+            coordinate: None,
             auto_close: false,
             style: CurrentStyle::default(),
             mixed_colour: None,
@@ -285,6 +333,11 @@ impl PlingDrawApp {
         &self.draw
     }
 
+    /// The path whose points are being edited.
+    pub fn point_tool(&self) -> Option<&PointTool> {
+        self.points.as_ref()
+    }
+
     pub fn select_tool(&self) -> &SelectTool {
         &self.select
     }
@@ -318,6 +371,8 @@ impl PlingDrawApp {
         self.select = SelectTool::default();
         self.text = TextEntry::default();
         self.draw = DrawTool::default();
+        self.points = None;
+        self.coordinate = None;
         self.style = CurrentStyle::default();
         self.history = History::default();
         self.drag = None;
@@ -392,6 +447,7 @@ impl PlingDrawApp {
 
     fn add_contents(&mut self, files: Vec<(&Path, Contents)>, at: Coord, replace: bool) {
         self.cancel();
+        self.finish_points(true);
         self.last_press = None;
         let was_empty = !self.has_objects();
         let scale = HitScale::new(self.view.zoom().factor().value());
@@ -541,6 +597,7 @@ impl PlingDrawApp {
     pub fn save_file(&mut self, path: &Path) -> bool {
         // The line being typed is not one of the objects yet.
         self.complete_entry();
+        self.update_boxes();
         let document = save::document(self.objects(), &self.fonts, &self.view, self.tool);
         match save::write_file(path, &document.to_bytes()) {
             Ok(()) => {
@@ -674,6 +731,7 @@ impl PlingDrawApp {
     pub fn export_file(&mut self, path: &Path, format: Format) -> bool {
         // As when saving, the line being typed is part of the drawing.
         self.complete_entry();
+        self.update_boxes();
         let exported = format.export(self.objects(), &self.fonts);
         let written = exported
             .map_err(|error| error.to_string())
@@ -794,8 +852,8 @@ impl PlingDrawApp {
             self.ask_to_leave(ctx, Leaving::Quit);
         }
         self.update_title(ctx);
-        // The prompt gets all the keys.
-        let tab = self.unsaved_prompt.is_none() && self.keys(ctx);
+        // A prompt gets all the keys.
+        let tab = !self.has_prompt() && self.keys(ctx);
 
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
@@ -834,6 +892,7 @@ impl PlingDrawApp {
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| self.canvas(ui));
         self.unsaved_prompt(ctx);
+        self.coordinate_prompt(ctx);
         self.finish_open(ctx);
 
         ctx.memory_mut(|memory| {
@@ -865,7 +924,9 @@ impl PlingDrawApp {
             .frame(egui::Frame::side_top_panel(&ctx.style()).inner_margin(toolbox::MARGIN))
             .show(ctx, |ui| {
                 let icons = self.icons.get_or_insert_with(|| Icons::load(ctx));
-                toolbox(ui, icons, self.tool, can_move)
+                // `!Draw` shows none as pressed while points are edited (`0x1cd70`).
+                let tool = self.points.is_none().then_some(self.tool);
+                toolbox(ui, icons, tool, can_move)
             });
         match panel.inner {
             Some(Choice::Tool(tool)) => self.set_tool(tool),
@@ -888,7 +949,7 @@ impl PlingDrawApp {
                 Event::Key { key: Key::Tab, pressed: true, modifiers, .. } if !modifiers.ctrl
             );
             // The prompt may have been opened by the key before.
-            if self.unsaved_prompt.is_some() || !self.key(ctx, &event, in_box) {
+            if self.has_prompt() || !self.key(ctx, &event, in_box) {
                 unused.push(event);
             } else {
                 tab |= is_tab;
@@ -902,6 +963,13 @@ impl PlingDrawApp {
     fn key(&mut self, ctx: &egui::Context, event: &Event, in_box: bool) -> bool {
         if !in_box && !self.text.is_empty() && self.type_text(event) {
             self.canvas = None;
+            return true;
+        }
+        if !in_box
+            && self.points.is_some()
+            && let Some(entry) = point_entry(event)
+        {
+            self.choose_point_entry(entry);
             return true;
         }
         let command = match event {
@@ -923,7 +991,9 @@ impl PlingDrawApp {
                         }
                         Key::Escape => {
                             // Otherwise it closes a menu.
-                            let used = self.is_entering() || self.select.is_dragging();
+                            let used = self.is_entering()
+                                || self.select.is_dragging()
+                                || matches!(self.drag, Some(Drag::Point));
                             self.cancel();
                             return used;
                         }
@@ -965,7 +1035,7 @@ impl PlingDrawApp {
             Command::Quit => self.ask_to_leave(ctx, Leaving::Quit),
             Command::Undo => self.undo_typing_or_step(),
             Command::UndoStep => self.undo(),
-            Command::Redo => self.redo(),
+            Command::Redo => self.redo_point_or_step(),
             Command::Tool(tool) => self.set_tool(tool),
             Command::Path { curved } => self.set_tool(Tool::Path(PathTool {
                 curved,
@@ -994,6 +1064,7 @@ impl PlingDrawApp {
             Command::Paste => self.paste(),
             Command::Delete if !self.draw.is_empty() => self.draw.delete_point(),
             Command::Delete => self.arrange(|doc, selection, _| arrange::delete(doc, selection)),
+            Command::EditPoints => self.edit_points(),
             Command::Front => {
                 self.arrange(|doc, selection, _| arrange::bring_to_front(doc, selection));
             }
@@ -1020,7 +1091,8 @@ impl PlingDrawApp {
         &mut self,
         change: impl FnOnce(&mut Vec<DrawObject>, &mut Selection, &DrawingFonts),
     ) {
-        if self.select.is_dragging() {
+        // Nothing is selected while points are edited.
+        if self.select.is_dragging() || self.points.is_some() {
             return;
         }
         let Some(document) = &mut self.document else {
@@ -1117,6 +1189,7 @@ impl PlingDrawApp {
         let objects = clipboard::objects_to_paste(&clipboard.drawing, |name| fonts.number(name));
         add_area_fonts(fonts, &objects);
         self.cancel();
+        self.finish_points(true);
         let window = egui::Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
         let pointer = pointer_in(&self.view, window, self.pointer.to_pos2()).snapped;
         self.document.get_or_insert_with(empty_document);
@@ -1174,6 +1247,7 @@ impl PlingDrawApp {
 
     /// Drops the drag or whatever is being entered (`0x8518`). The tool stays.
     fn cancel(&mut self) {
+        self.end_point_drag();
         self.select.cancel();
         self.drag = None;
         self.draw.cancel();
@@ -1186,6 +1260,8 @@ impl PlingDrawApp {
     /// Changes the tool (`0x8668`). What is being entered is completed in the same step, except
     /// that a path goes on with another path tool, and leaving the Select tool clears the selection.
     fn set_tool(&mut self, tool: Tool) {
+        // A step by itself, unlike in `!Draw`: see `docs/fixes.md`.
+        self.finish_points(false);
         if self.tool == tool {
             return;
         }
@@ -1267,9 +1343,12 @@ impl PlingDrawApp {
 
     fn edit_menu(&mut self, ui: &mut Ui) {
         let mut chosen = None;
-        let can_undo = self.can_undo() || self.is_entering();
+        let (can_undo, can_redo) = match &self.points {
+            Some(points) => (points.can_undo(), points.can_redo()),
+            None => (self.can_undo() || self.is_entering(), self.can_redo()),
+        };
         item(ui, can_undo, "Undo", Command::Undo, &mut chosen);
-        item(ui, self.can_redo(), "Redo", Command::Redo, &mut chosen);
+        item(ui, can_redo, "Redo", Command::Redo, &mut chosen);
         ui.separator();
         self.clipboard_items(ui, &mut chosen);
         ui.separator();
@@ -1325,8 +1404,9 @@ impl PlingDrawApp {
 
     /// `!Draw`'s Enter menu, and Select.
     fn tools_menu(&mut self, ui: &mut Ui) {
-        let path = |curved: bool| matches!(self.tool, Tool::Path(p) if p.curved == curved);
-        let is = |tool: Tool| self.tool == tool;
+        let in_use = self.points.is_none().then_some(self.tool);
+        let path = |curved: bool| matches!(in_use, Some(Tool::Path(p)) if p.curved == curved);
+        let is = |tool: Tool| in_use == Some(tool);
         let ellipse = Tool::Shape(ShapeTool::Ellipse);
         let rectangle = Tool::Shape(ShapeTool::Rectangle);
         let mut chosen = None;
@@ -1400,7 +1480,13 @@ impl PlingDrawApp {
     /// The part of `!Draw`'s Select menu that is about how objects are arranged. `0x18fa4`
     /// decides what can be chosen.
     fn object_menu(&mut self, ui: &mut Ui) {
+        if self.points.is_some() {
+            self.point_items(ui);
+            return;
+        }
         let mut chosen = None;
+        self.edit_points_item(ui, &mut chosen);
+        ui.separator();
         self.arrange_items(ui, &mut chosen);
         ui.separator();
         let (objects, selection) = (self.objects(), self.select.selection());
@@ -1463,6 +1549,7 @@ impl PlingDrawApp {
     fn style_panel(&mut self, ctx: &egui::Context) {
         let shown = self.shown_style();
         let title = match (self.tool, self.select.selection().objects().len()) {
+            _ if self.points.is_some() => "Editing points".to_owned(),
             (Tool::Select, 0) => "Nothing selected".to_owned(),
             (Tool::Select, 1) => "1 object selected".to_owned(),
             (Tool::Select, count) => format!("{count} objects selected"),
@@ -1525,8 +1612,8 @@ impl PlingDrawApp {
         self.canvas = None;
     }
 
-    /// Like `!Draw`, nothing can be undone or redone during a drag or while there is a caret
-    /// (`0x29f38`).
+    /// Like `!Draw`, nothing can be undone or redone during a drag, while there is a caret, or
+    /// while points are edited (`0x29f38`).
     pub fn can_undo(&self) -> bool {
         self.is_idle() && self.history.can_undo()
     }
@@ -1536,7 +1623,7 @@ impl PlingDrawApp {
     }
 
     fn is_idle(&self) -> bool {
-        !self.select.is_dragging() && !self.is_entering()
+        !self.select.is_dragging() && !self.is_entering() && self.points.is_none()
     }
 
     /// Reverses the last change to the objects or the selection.
@@ -1548,8 +1635,13 @@ impl PlingDrawApp {
 
     /// Undo for those who expect it to work while typing, which it does not in `!Draw`: see
     /// `docs/fixes.md`. It removes the last letter, or the caret if there are none. In a path it
-    /// removes the last point.
+    /// removes the last point. While points are edited it reverses the last change to them.
     fn undo_typing_or_step(&mut self) {
+        if let (Some(points), Some(document)) = (&mut self.points, &mut self.document) {
+            points.undo(&mut document.objects);
+            self.canvas = None;
+            return;
+        }
         if !self.draw.is_empty() {
             self.draw.delete_point();
             return;
@@ -1564,6 +1656,16 @@ impl PlingDrawApp {
             self.text.delete_char();
             self.canvas = None;
         }
+    }
+
+    /// The counterpart of [`Self::undo_typing_or_step`].
+    fn redo_point_or_step(&mut self) {
+        if let (Some(points), Some(document)) = (&mut self.points, &mut self.document) {
+            points.redo(&mut document.objects);
+            self.canvas = None;
+            return;
+        }
+        self.redo();
     }
 
     pub fn redo(&mut self) {
@@ -1660,7 +1762,13 @@ impl PlingDrawApp {
         }
         let mut menu = std::mem::take(&mut self.context_menu);
         menu.show(response, |ui| {
+            if self.points.is_some() {
+                self.point_items(ui);
+                return;
+            }
             let mut chosen = None;
+            self.edit_points_item(ui, &mut chosen);
+            ui.separator();
             self.clipboard_items(ui, &mut chosen);
             ui.separator();
             self.arrange_items(ui, &mut chosen);
@@ -1669,8 +1777,14 @@ impl PlingDrawApp {
         self.context_menu = menu;
     }
 
-    /// Selects the object here, so that the menu is about it, unless something is selected.
+    /// Selects the object here, or picks the point, so that the menu is about it, unless
+    /// something is selected.
     fn select_for_menu(&mut self, at: Coord) {
+        if let (Some(points), Some(document)) = (&mut self.points, &self.document) {
+            let scale = HitScale::new(self.view.zoom().factor().value());
+            points.pick_for_menu(&document.objects, at, scale);
+            return;
+        }
         if self.tool != Tool::Select || !self.select.selection().is_empty() {
             return;
         }
@@ -1685,6 +1799,15 @@ impl PlingDrawApp {
 
     /// The shape of the pointer, which says what the mouse does here.
     fn cursor(&self, at: Coord) -> CursorIcon {
+        if let Some(points) = &self.points {
+            let scale = HitScale::new(self.view.zoom().factor().value());
+            return match self.drag {
+                Some(Drag::Box(..)) => CursorIcon::Crosshair,
+                Some(_) => CursorIcon::Grabbing,
+                None if points.is_on_point(self.objects(), at, scale) => CursorIcon::Grab,
+                None => CursorIcon::Default,
+            };
+        }
         match (self.tool, self.drag) {
             (_, Some(Drag::Box(..))) | (Tool::Path(_) | Tool::Shape(_), _) => CursorIcon::Crosshair,
             (Tool::Text, _) => CursorIcon::Text,
@@ -1703,6 +1826,9 @@ impl PlingDrawApp {
 
     /// What to do next with the tool in use, for the status bar.
     fn hint(&self) -> &'static str {
+        if self.points.is_some() {
+            return "Drag points with the right button. Click with the left to finish";
+        }
         match self.tool {
             Tool::Select if self.select.selection().is_empty() => {
                 "Click an object, or drag a box around several"
@@ -1798,6 +1924,7 @@ impl PlingDrawApp {
         if let Some(path) = self.draw.preview() {
             self.path_skeleton(painter, origin, path);
         }
+        self.points_overlay(painter, origin);
         if let Some(caret) = self.text.caret(&self.fonts) {
             let (x, y) = caret.bottom;
             let bottom = self.on_screen(origin, x.into(), y.into());
@@ -1811,8 +1938,66 @@ impl PlingDrawApp {
         }
     }
 
+    /// Draws the path whose points are being edited, with a mark for each point (`0xf1d0`).
+    /// The segment that was picked and the mark at its end are red.
+    fn points_overlay(&self, painter: &Painter, origin: Pos2) {
+        let Some(points) = &self.points else {
+            return;
+        };
+        let Some(path) = points.path(self.objects()) else {
+            return;
+        };
+        self.path_skeleton(painter, origin, path.clone());
+
+        let at = |p: kurbo::Point| self.on_screen(origin, p.x, p.y);
+        let elements = path.elements();
+        let picked = points.picked().map(|picked| picked.element);
+        let mut handles = Vec::new();
+        let mut marks = Vec::new();
+        let mut from = None;
+        for (index, &element) in elements.iter().enumerate() {
+            if let (PathEl::CurveTo(c1, c2, to), Some(from)) = (element, from) {
+                handles.push(vec![at(from), at(c1)]);
+                handles.push(vec![at(c2), at(to)]);
+                marks.push((PointKind::Control1, at(c1), false));
+                marks.push((PointKind::Control2, at(c2), false));
+            }
+            if let Some(to) = element.end_point() {
+                marks.push((PointKind::End, at(to), picked == Some(index)));
+            }
+            if picked == Some(index)
+                && let (PathEl::LineTo(_) | PathEl::CurveTo(..), Some(from)) = (element, from)
+            {
+                let segment = BezPath::from_vec(vec![PathEl::MoveTo(from), element]);
+                for line in self.screen_lines(origin, segment) {
+                    painter.add(Shape::line(line, (2.0, SELECTION)));
+                }
+            }
+            from = element.end_point();
+        }
+        skeleton(painter, &handles, false);
+        // The start of a closed path is under its end, so the picked mark comes last.
+        marks.sort_by_key(|&(_, _, picked)| picked);
+        let size = Vec2::splat(HANDLE_SIZE as f32 / OS_UNITS_PER_POINT);
+        for (kind, at, picked) in marks {
+            let colour = match kind {
+                _ if picked => SELECTION,
+                PointKind::End => END_POINT,
+                PointKind::Control1 | PointKind::Control2 => CONTROL_POINT,
+            };
+            let mark = egui::Rect::from_center_size(at, size);
+            let kind = egui::StrokeKind::Inside;
+            painter.rect(mark, 0.0, colour, (1.0, SKELETON), kind);
+        }
+    }
+
     /// Draws the path being entered as a thin line.
-    fn path_skeleton(&self, painter: &Painter, origin: Pos2, mut path: BezPath) {
+    fn path_skeleton(&self, painter: &Painter, origin: Pos2, path: BezPath) {
+        skeleton(painter, &self.screen_lines(origin, path), false);
+    }
+
+    /// Straight lines on the screen for each segment of a path.
+    fn screen_lines(&self, origin: Pos2, mut path: BezPath) -> Vec<Vec<Pos2>> {
         let pixels = self.view.transform(1.0 / f64::from(OS_UNITS_PER_POINT));
         let to_screen = Affine::translate((origin.x.into(), origin.y.into())) * pixels.affine;
         path.apply_affine(to_screen);
@@ -1826,7 +2011,7 @@ impl PlingDrawApp {
             });
             lines.push(points);
         }
-        skeleton(painter, &lines, false);
+        lines
     }
 
     fn mouse(&mut self, ui: &Ui, rect: egui::Rect, response: &egui::Response) {
@@ -1849,7 +2034,16 @@ impl PlingDrawApp {
         {
             self.last_press = None;
             let start = pointer(origin);
-            self.drag = if response.drag_started_by(adjust) && modifiers.shift {
+            // Setting the limits finishes editing (`0x921c`).
+            if modifiers.ctrl {
+                self.finish_points(true);
+            }
+            self.drag = if let (Some(points), Some(document)) = (&mut self.points, &self.document) {
+                let objects = &document.objects;
+                let started = response.drag_started_by(adjust)
+                    && points.start_drag(objects, start.at, scale, modifiers.shift);
+                started.then_some(Drag::Point)
+            } else if response.drag_started_by(adjust) && modifiers.shift {
                 Some(Drag::Box(BoxDrag::Zoom, start.at))
             } else if response.drag_started_by(select) && modifiers.ctrl {
                 Some(Drag::Box(BoxDrag::OuterLimits, start.snapped))
@@ -1873,7 +2067,7 @@ impl PlingDrawApp {
         // Drags that scroll keep the pointer inside the window (`0x126e8`).
         let scrolls = match self.drag {
             Some(Drag::Select) => self.select.scrolls_at_edge(),
-            Some(Drag::Box(..)) => true,
+            Some(Drag::Box(..) | Drag::Point) => true,
             None => false,
         };
         let drag_position = response
@@ -1893,9 +2087,16 @@ impl PlingDrawApp {
         {
             self.select.drag_to(pointer(to));
         }
+        if matches!(self.drag, Some(Drag::Point))
+            && let Some(to) = drag_position
+            && let (Some(points), Some(document)) = (&self.points, &mut self.document)
+        {
+            points.drag_to(&mut document.objects, pointer(to).snapped);
+        }
         if response.drag_stopped() {
             match (self.drag.take(), drag_position) {
                 (Some(Drag::Select), _) => self.release(),
+                (Some(Drag::Point), _) => self.end_point_drag(),
                 (Some(Drag::Box(kind, from)), Some(to)) => {
                     self.release_box(kind, from, pointer(to));
                 }
@@ -1958,14 +2159,18 @@ impl PlingDrawApp {
         }
 
         let pointer = to_drawing(press.at);
+        if self.points.is_some() {
+            self.press_points(press.button, double, modifiers, pointer.at, scale);
+            return;
+        }
         match self.tool {
             Tool::Select => {}
             Tool::Text => {
-                self.press_text(press.button, double, modifiers, pointer.snapped);
+                self.press_text(press.button, double, modifiers, pointer, scale);
                 return;
             }
             Tool::Path(_) | Tool::Shape(_) => {
-                self.press_draw(press.button, double, modifiers, pointer.snapped);
+                self.press_draw(press.button, double, modifiers, pointer, scale);
                 return;
             }
         }
@@ -1988,11 +2193,23 @@ impl PlingDrawApp {
     }
 
     /// Handles a button pressed with the Text tool (`0x12d70`, `0x12e04`, `0x13698`).
-    fn press_text(&mut self, button: PointerButton, double: bool, modifiers: Modifiers, at: Coord) {
+    fn press_text(
+        &mut self,
+        button: PointerButton,
+        double: bool,
+        modifiers: Modifiers,
+        pointer: Pointer,
+        scale: HitScale,
+    ) {
+        let at = pointer.snapped;
         let line = match (button, double) {
             (PointerButton::Primary, false) if !modifiers.ctrl => self.text.click(at, &self.fonts),
             (PointerButton::Primary, true) => self.text.finish(&self.fonts),
             (PointerButton::Secondary, false) if !modifiers.ctrl && !modifiers.shift => {
+                if self.text.is_empty() {
+                    self.enter_points(pointer.at, scale);
+                    return;
+                }
                 self.text.finish(&self.fonts)
             }
             _ => None,
@@ -2002,19 +2219,227 @@ impl PlingDrawApp {
 
     /// Handles a button pressed with a path or shape tool (`0x128cc`, `0x12f7c`, `0x13698`).
     ///
-    /// In `!Draw` ADJUST also starts to edit the path, which the app cannot do yet.
-    fn press_draw(&mut self, button: PointerButton, double: bool, modifiers: Modifiers, at: Coord) {
+    /// ADJUST edits the path that it completes, or the one at the pointer if nothing is started.
+    fn press_draw(
+        &mut self,
+        button: PointerButton,
+        double: bool,
+        modifiers: Modifiers,
+        pointer: Pointer,
+        scale: HitScale,
+    ) {
+        let at = pointer.snapped;
         let path = match (button, double) {
             (PointerButton::Primary, false) if !modifiers.ctrl => {
                 self.draw.click(at, &self.style.path)
             }
             (PointerButton::Primary, true) => self.draw.finish(),
             (PointerButton::Secondary, false) if !modifiers.ctrl && !modifiers.shift => {
-                self.draw.finish()
+                if self.draw.is_empty() {
+                    self.enter_points(pointer.at, scale);
+                } else if let Some(path) = self.draw.finish() {
+                    self.add_path(Some(path));
+                    self.points = PointTool::open_last(self.objects());
+                }
+                return;
             }
             _ => None,
         };
         self.add_path(path);
+    }
+
+    /// Edits the path at the pointer, if the topmost object there is one (`0x13698`).
+    fn enter_points(&mut self, at: Coord, scale: HitScale) {
+        self.points = PointTool::enter(self.objects(), at, scale);
+    }
+
+    /// Edits the selected path, if it is the only object selected.
+    fn edit_points(&mut self) {
+        if self.select.is_dragging() || self.points.is_some() {
+            return;
+        }
+        if let Some(document) = &self.document {
+            let selection = self.select.selection_mut();
+            self.points = PointTool::open_selected(&document.objects, selection);
+            self.last_press = None;
+        }
+    }
+
+    /// Handles a button pressed while points are edited (`0x10e98`, `0x10ef8`, `0x10f9c`).
+    fn press_points(
+        &mut self,
+        button: PointerButton,
+        double: bool,
+        modifiers: Modifiers,
+        at: Coord,
+        scale: HitScale,
+    ) {
+        let (Some(points), Some(document)) = (&mut self.points, &mut self.document) else {
+            return;
+        };
+        let goes_on = match button {
+            PointerButton::Primary => modifiers.ctrl,
+            // Shift with a double-click zooms out.
+            PointerButton::Secondary
+                if !double && !modifiers.ctrl || double && !modifiers.shift =>
+            {
+                points.press_adjust(&mut document.objects, at, scale, double)
+            }
+            _ => true,
+        };
+        if !goes_on {
+            self.finish_points(true);
+        }
+    }
+
+    fn end_point_drag(&mut self) {
+        if let (Some(points), Some(document)) = (&mut self.points, &self.document)
+            && points.is_dragging()
+        {
+            points.end_drag(&document.objects);
+            self.drag = None;
+            self.canvas = None;
+        }
+    }
+
+    /// Goes back to the tool that was in use. `reselect` is whether the path can be selected.
+    fn finish_points(&mut self, reselect: bool) {
+        self.end_point_drag();
+        self.coordinate = None;
+        if let (Some(points), Some(document)) = (self.points.take(), &mut self.document) {
+            let selection = self.select.selection_mut();
+            let step = points.finish(&mut document.objects, selection, reselect);
+            self.history.push(step);
+            self.canvas = None;
+        }
+    }
+
+    /// The boxes of edited paths are out of date until editing finishes, but files need them.
+    fn update_boxes(&mut self) {
+        if let (Some(points), Some(document)) = (&self.points, &mut self.document) {
+            points.update_boxes(&mut document.objects);
+        }
+    }
+
+    fn edit_points_item(&self, ui: &mut Ui, chosen: &mut Option<Command>) {
+        let can_edit = selected_path(self.objects(), self.select.selection()).is_some();
+        item(ui, can_edit, "Edit points", Command::EditPoints, chosen);
+    }
+
+    /// `!Draw`'s path edit menu (`0x18b24`).
+    fn point_items(&mut self, ui: &mut Ui) {
+        let Some(points) = &self.points else {
+            return;
+        };
+        let mut chosen = None;
+        for (text, entry) in [
+            ("Change to curve", MenuEntry::ChangeToCurve),
+            ("Change to line", MenuEntry::ChangeToLine),
+            ("Change to move", MenuEntry::ChangeToMove),
+            ("Add point", MenuEntry::AddPoint),
+            ("Delete segment", MenuEntry::DeleteSegment),
+            ("Flatten join", MenuEntry::FlattenJoin),
+            ("Open path", MenuEntry::OpenPath),
+            ("Close path", MenuEntry::ClosePath),
+            ("Enter coordinate", MenuEntry::EnterCoordinate),
+            ("Snap to grid", MenuEntry::SnapToGrid),
+        ] {
+            let enabled = points.can_choose(self.objects(), entry, self.can_snap());
+            let button = with_key(ui, false, text, shortcuts::point_key_name(entry));
+            if ui.add_enabled(enabled, button).clicked() {
+                chosen = Some(entry);
+            }
+        }
+        if let Some(entry) = chosen {
+            self.choose_point_entry(entry);
+            ui.close_menu();
+        }
+    }
+
+    fn choose_point_entry(&mut self, entry: MenuEntry) {
+        let (grid, locked) = (self.view.resolved_grid(), self.view.grid().locked);
+        let grid_in_use = self.can_snap();
+        let (Some(points), Some(document)) = (&mut self.points, &mut self.document) else {
+            return;
+        };
+        let objects = &mut document.objects;
+        if !points.can_choose(objects, entry, grid_in_use) {
+            return;
+        }
+        if entry == MenuEntry::EnterCoordinate {
+            let at = points.coordinate(objects);
+            self.coordinate = at.map(|at| CoordinateEntry::new(at, GridUnit::Inch));
+            return;
+        }
+        self.canvas = None;
+        if !points.choose(objects, entry, &grid, locked) {
+            self.finish_points(false);
+        }
+    }
+
+    /// Whether a window is open that the user has to answer first.
+    fn has_prompt(&self) -> bool {
+        self.unsaved_prompt.is_some() || self.coordinate.is_some()
+    }
+
+    /// `!Draw`'s `NumPoint` window, for the position of the point that was picked.
+    fn coordinate_prompt(&mut self, ctx: &egui::Context) {
+        let Some(entry) = &mut self.coordinate else {
+            return;
+        };
+        let (mut accept, mut close) = (false, false);
+        let prompt = Modal::new("coordinate".into()).show(ctx, |ui| {
+            for (name, text) in [("X", &mut entry.x), ("Y", &mut entry.y)] {
+                ui.horizontal(|ui| {
+                    ui.label(name);
+                    let response = ui.text_edit_singleline(text);
+                    if name == "X" && ui.memory(|memory| memory.focused().is_none()) {
+                        response.request_focus();
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                for (name, unit) in [("Inches", GridUnit::Inch), ("cm", GridUnit::Centimetre)] {
+                    if ui.radio(entry.unit == unit, name).clicked() && entry.unit != unit {
+                        match entry.typed() {
+                            Ok(at) => *entry = CoordinateEntry::new(at, unit),
+                            Err(_) => entry.unit = unit,
+                        }
+                    }
+                }
+            });
+            if !entry.error.is_empty() {
+                ui.colored_label(ui.visuals().error_fg_color, entry.error);
+            }
+            ui.horizontal(|ui| {
+                accept = ui.button("OK").clicked();
+                close = ui.button("Cancel").clicked();
+            });
+            accept |= ui.input(|input| input.key_pressed(Key::Enter));
+        });
+        if prompt.should_close() || close {
+            self.coordinate = None;
+        } else if accept {
+            match entry.typed() {
+                Ok(to) => {
+                    self.coordinate = None;
+                    if let (Some(points), Some(document)) = (&mut self.points, &mut self.document) {
+                        points.move_to(&mut document.objects, to);
+                        self.canvas = None;
+                    }
+                }
+                Err(error) => entry.error = error,
+            }
+        }
+        if self.coordinate.is_none() {
+            // The keys go to the drawing again.
+            ctx.memory_mut(|memory| {
+                if let Some(id) = memory.focused() {
+                    memory.surrender_focus(id);
+                }
+            });
+            ctx.request_repaint();
+        }
     }
 
     /// Ends a drag of the Select tool.
@@ -2213,6 +2638,20 @@ fn pointer_in(view: &View, rect: egui::Rect, position: Pos2) -> Pointer {
     Pointer {
         at,
         snapped: view.snap(at),
+    }
+}
+
+/// What an event does to the point that is picked.
+fn point_entry(event: &Event) -> Option<MenuEntry> {
+    match event {
+        Event::Key {
+            key,
+            pressed: true,
+            modifiers,
+            ..
+        } => shortcuts::point_entry(*modifiers, *key),
+        Event::Copy => shortcuts::point_entry(Modifiers::CTRL, Key::C),
+        _ => None,
     }
 }
 

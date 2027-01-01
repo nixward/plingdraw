@@ -235,7 +235,7 @@ Implemented by `View::scroll_at_edge` in `src/view.rs`, and `scroll_at_edge` in 
 none of it has been tried in the live program.
 
 - **Which drags (`0x88E0`):** all those in select mode except a move (state 13), zoom boxes and both paper limits (24 to
-  26), and everything in path edit. A mouse button other than Menu must be down. Path edit is not in the app yet.
+  26), and everything in path edit. A mouse button other than Menu must be down.
 - **When:** `0x886C` takes one step for each null event (`0x9840`), and also when the pointer enters or leaves a window
   (`0x9950`, `0x98F0`). `0x126E8` asks for null events only during a drag. There is no delay before the first step.
 - **Step:** the zone at each edge is a twentieth of the window (`0x8938`). The window scrolls by twice the distance of
@@ -377,8 +377,8 @@ and `+0x90` its first segment. `+0x20` bit 0 is curved and bit 1 is closed.
 | Double-click, Return | `0x12F7C` | End the subpath and complete the object |
 
 In the app, `src/draw_tool.rs` connects these tools and the shapes to the mouse and keys. Changing from a path tool to
-another kind of tool completes the path, as for shapes (`0x8774`, from the code only). ADJUST completes the path, but
-does not go on to edit it yet. The app starts with the Select tool and Auto-close off, not with closed lines.
+another kind of tool completes the path, as for shapes (`0x8774`, from the code only). ADJUST completes the path and
+goes on to edit it: see [Path edit](#path-edit). The app starts with the Select tool and Auto-close off, not with closed lines.
 
 Ending an open subpath removes the last segment. Ending a closed one (`0x12EB4`) moves its end to
 the start, adds a close and smooths both its nodes without fitting it again.
@@ -429,7 +429,8 @@ capacity, then object offsets in ascending order.
 
 ## Path edit
 
-Implemented in `src/path_edit.rs`. **Verified** against a session in the live
+Implemented in `src/path_edit.rs`, and connected to the mouse, keys and menus in `src/point_tool.rs` and `src/app.rs`.
+**Verified** against a session in the live
 program with ten drags on two paths: `tests/data/draw147_path_edit.aff` is the result, and every point
 matches exactly. The size of the pointer box, zoom, the 256 unit limit and what hides a path are from
 the code only.
@@ -471,6 +472,16 @@ View field `+0x18` is 16. The state is a 64 byte block at `+0x1C0`:
 | SELECT click | `0x10E98` | Leave, wherever it is. The path is selected again if editing began in select mode |
 
 - Double-clicking alternates between the top two of a stack of paths and never reaches a third.
+- Shift makes no difference to ADJUST clicks. Dragging with Ctrl sets the paper limits, and leaves path edit first
+  (`0x921C`).
+- No button of the toolbox is pressed (`0x1CD70`). Choosing a tool, even the one in use before, leaves without
+  selecting the path (`0x10E6C`).
+- Escape only drops a drag (`0x8518`), and Return does nothing.
+- All of it, from entering to leaving, is one step for undo. `0x10EA4` starts the step, `0x10AF0` records the path before
+  and `0x10D84` after. Nothing can be undone meanwhile (`0x29F38`).
+- The path is drawn in thin lines, with a square 16 OS units wide on each point (`0xF1D0`, `0xEB98`): light blue on
+  ends, orange on control points, which are joined to their ends by lines. The picked segment and its end are red. All
+  this is from the code only.
 - Bounding boxes are only recalculated on leaving or changing path (`0x10D84`), so picking uses the old
   box until then.
 
@@ -505,8 +516,12 @@ centimetres, and snapping to an isometric grid are from the code only.
 | Flatten join | `0x11A6C` | Lines up the control points where the segment meets the next |
 | Open path | `0x11E84` | Removes the close, and moves the end by the displacement at `0x17160` |
 | Close path | `0x11F2C` | Moves the end to the start and adds a close; no new segment |
-| Enter coordinate | `0x121E0` | Moves the point as a drag without Shift does |
+| Enter coordinate (`F5`) | `0x121E0` | Moves the point as a drag without Shift does |
 | Snap to grid | `0x123EC` | Snaps every end point in the path; control points keep their offsets |
+
+The keys (`0x1C554`) are `^F8` and `^F9` for curve and line, `F7` or `^C` for Add point, `^K`, `⇧F8`, Delete or Backspace
+for Delete segment, `F5`, and `^S` or `⇧F5` for Snap to grid. They are in `POINT_SHORTCUTS` in `src/shortcuts.rs`, without
+`^S`, which is Save in the port.
 
 `0x18968` decides which entries are available, for the menu and for the keys:
 
@@ -632,7 +647,7 @@ In the app, pasting does not replace the selection: see [fixes.md](fixes.md#keys
 Objects are only pasted in the window they were copied in. Copy puts a line of text on the desktop's
 clipboard, because `egui` does not report `^V` without text there, and Paste checks that it is still the same.
 The menu, the keys and undo are in `src/app.rs`, with the keys in `src/shortcuts.rs`. Each command is one step for
-undo. Edit is not in the menu yet.
+undo. Edit is Edit points in the app (`^E` or `^F6`), and only works for paths. The text dialog is not connected yet.
 
 ### Convert to path
 
@@ -1078,7 +1093,7 @@ These are choices of the port:
 
 ## Undo and redo
 
-Implemented in `src/history.rs`, for the Select, Text, path and shape tools and the Style menu so far. Tried in the live program: undoing a rotation,
+Implemented in `src/history.rs`, for the Select, Text, path and shape tools, path edit and the Style menu. Tried in the live program: undoing a rotation,
 a move, a change of tool and a click that added to the selection, and that undoing, making a change and undoing that
 needs no extra `F8`. The rest is from the code only.
 

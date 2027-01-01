@@ -3,6 +3,7 @@
 //! Some differ from `!Draw` on purpose, to be those of other programs: see `docs/fixes.md`.
 
 use crate::history::Tool;
+use crate::path_menu::MenuEntry;
 use crate::view::ViewCommand;
 use egui::{Key, Modifiers};
 
@@ -37,6 +38,8 @@ pub enum Command {
     Copy,
     Paste,
     Delete,
+    /// Edits the points of the selected path.
+    EditPoints,
     Front,
     Back,
     Group,
@@ -119,6 +122,8 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     (NONE, Key::Backspace, Command::Delete),
     (CTRL, Key::K, Command::Delete),
     (SHIFT, Key::F8, Command::Delete),
+    (CTRL, Key::E, Command::EditPoints),
+    (CTRL, Key::F6, Command::EditPoints),
     (CTRL, Key::F, Command::Front),
     (CTRL, Key::F4, Command::Front),
     (CTRL, Key::B, Command::Back),
@@ -132,13 +137,37 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     (CTRL, Key::F5, Command::Justify),
 ];
 
+/// The keys that do something else while the points of a path are edited (`0x1c554`).
+const POINT_SHORTCUTS: &[(Modifiers, Key, MenuEntry)] = &[
+    (CTRL, Key::F8, MenuEntry::ChangeToCurve),
+    (CTRL, Key::F9, MenuEntry::ChangeToLine),
+    (NONE, Key::F7, MenuEntry::AddPoint),
+    // `egui` reports this as an event of its own.
+    (CTRL, Key::C, MenuEntry::AddPoint),
+    (NONE, Key::Delete, MenuEntry::DeleteSegment),
+    (NONE, Key::Backspace, MenuEntry::DeleteSegment),
+    (CTRL, Key::K, MenuEntry::DeleteSegment),
+    (SHIFT, Key::F8, MenuEntry::DeleteSegment),
+    (NONE, Key::F5, MenuEntry::EnterCoordinate),
+    (SHIFT, Key::F5, MenuEntry::SnapToGrid),
+];
+
 /// The command for a key, with exactly these modifiers.
 pub fn command(modifiers: Modifiers, key: Key) -> Option<Command> {
+    find(SHORTCUTS, modifiers, key)
+}
+
+/// What a key does to the point that is picked, while the points of a path are edited.
+pub fn point_entry(modifiers: Modifiers, key: Key) -> Option<MenuEntry> {
+    find(POINT_SHORTCUTS, modifiers, key)
+}
+
+fn find<T: Copy>(table: &[(Modifiers, Key, T)], modifiers: Modifiers, key: Key) -> Option<T> {
     let held = |m: Modifiers| (m.ctrl, m.shift, m.alt);
-    SHORTCUTS
+    table
         .iter()
         .find(|(m, k, _)| *k == key && held(*m) == held(modifiers))
-        .map(|&(_, _, command)| command)
+        .map(|&(_, _, found)| found)
 }
 
 /// A name with the key for its command, if there is one.
@@ -151,7 +180,16 @@ pub fn label(text: &str, command: Command) -> String {
 
 /// The first key for a command, as it is shown in menus.
 pub fn key_name(command: Command) -> Option<String> {
-    let (modifiers, key, _) = SHORTCUTS.iter().find(|(_, _, c)| *c == command)?;
+    first_key(SHORTCUTS, command)
+}
+
+/// The same for the menu about a point.
+pub fn point_key_name(entry: MenuEntry) -> Option<String> {
+    first_key(POINT_SHORTCUTS, entry)
+}
+
+fn first_key<T: PartialEq>(table: &[(Modifiers, Key, T)], wanted: T) -> Option<String> {
+    let (modifiers, key, _) = table.iter().find(|(_, _, found)| *found == wanted)?;
     let ctrl = if modifiers.ctrl { "Ctrl+" } else { "" };
     let shift = if modifiers.shift { "Shift+" } else { "" };
     Some(format!("{ctrl}{shift}{}", key.name()))
