@@ -58,19 +58,29 @@ impl PathPoint {
     }
 }
 
-/// Finds the point of a path under the pointer (`0x10884`).
+/// Finds the point of a path nearest to the pointer, if it is close enough (`0x10884`).
 ///
-/// The last match wins. The closing segment of a closed path is therefore picked
-/// instead of the move it returns to, and a curve's second control point is picked
-/// before its first, and its first before its end.
+/// Of points in the same place, the last one wins. The closing segment of a closed path is
+/// therefore picked instead of the move it returns to, and a curve's second control point is
+/// picked before its first, and its first before its end. `!Draw` does this for all points
+/// within reach, even if another is nearer: see `docs/fixes.md`.
 pub fn point_at(path: &BezPath, at: Coord, scale: HitScale) -> Option<PathPoint> {
     let area = pointer_box(at, scale);
-    (0..path.elements().len()).rev().find_map(|element| {
-        [PointKind::Control2, PointKind::Control1, PointKind::End]
-            .map(|kind| PathPoint::new(element, kind))
-            .into_iter()
-            .find(|p| p.get(path).is_some_and(|p| contains(area, truncate(p))))
-    })
+    let pointer = point(at);
+    let mut nearest: Option<(PathPoint, f64)> = None;
+    for element in (0..path.elements().len()).rev() {
+        for kind in [PointKind::Control2, PointKind::Control1, PointKind::End] {
+            let candidate = PathPoint::new(element, kind);
+            let Some(position) = candidate.get(path) else {
+                continue;
+            };
+            let distance = position.distance_squared(pointer);
+            if contains(area, truncate(position)) && nearest.is_none_or(|(_, d)| distance < d) {
+                nearest = Some((candidate, distance));
+            }
+        }
+    }
+    nearest.map(|(point, _)| point)
 }
 
 /// A path being edited, and the point last picked in it.

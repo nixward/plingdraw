@@ -206,6 +206,14 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
   `PathEdit::adjust_double_click` in `src/path_edit.rs`.
 - **Test:** `stage3_double_click_goes_through_all_the_paths`.
 
+### Picking one of several points that are close together
+
+- **`!Draw`:** picks the last point of the path within 16 OS units of the pointer, not the nearest (`0x10884`), so a
+  short line has to be zoomed in on before its start can be picked.
+- **Known from:** the code only.
+- **Port:** picks the nearest. Of points in the same place, it is still the last. `point_at` in `src/path_edit.rs`.
+- **Test:** `stage3_the_nearest_point_is_picked_then_the_last`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

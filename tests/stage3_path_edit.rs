@@ -174,7 +174,7 @@ fn stage3_only_points_can_be_picked() {
 }
 
 #[test]
-fn stage3_the_last_of_several_points_is_picked() {
+fn stage3_the_nearest_point_is_picked_then_the_last() {
     let near = Point::new(100.0, 100.0);
     let far = Point::new(90_000.0, 0.0);
     let mut path = BezPath::new();
@@ -188,7 +188,6 @@ fn stage3_the_last_of_several_points_is_picked() {
         picked(2, PointKind::Control1)
     );
     path.curve_to(near, near, near);
-    // Being closer to the pointer makes no difference.
     assert_eq!(
         point_at(&path, (100, 100), SCALE),
         picked(3, PointKind::Control2)
@@ -198,6 +197,13 @@ fn stage3_the_last_of_several_points_is_picked() {
         point_at(&path, (0, 0), SCALE),
         picked(3, PointKind::Control2)
     );
+
+    // Both ends are within reach of both places.
+    let mut line = BezPath::new();
+    line.move_to((0.0, 0.0));
+    line.line_to((1000.0, 0.0));
+    assert_eq!(point_at(&line, (300, 0), SCALE), picked(0, PointKind::End));
+    assert_eq!(point_at(&line, (700, 0), SCALE), picked(1, PointKind::End));
 }
 
 #[test]
