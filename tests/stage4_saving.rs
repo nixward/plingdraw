@@ -664,3 +664,21 @@ fn stage4_the_title_of_the_window_has_the_name_and_whether_there_are_changes() {
     driver.frames();
     assert_eq!(title(&driver).last().unwrap(), "My drawing.aff - plingdraw");
 }
+
+#[test]
+fn stage4_return_saves_and_escape_cancels_in_the_prompt() {
+    let folder = Folder::new("prompt-keys");
+    let file = folder.0.join("kept.aff");
+    let mut driver = Driver::new(Some(file.clone()));
+    driver.type_line("kept");
+    assert!(!driver.close());
+    driver.key(Key::Escape, NONE);
+    driver.frames();
+    assert!(!driver.shows("Discard"));
+    // The line is still there, and typing goes on.
+    driver.frame(NONE, vec![Event::Text("!".into())], false);
+    assert!(!driver.close());
+    driver.key(Key::Enter, NONE);
+    driver.wait_for(|driver| driver.commands.contains(&ViewportCommand::Close));
+    assert_eq!(texts(&file), ["kept!"]);
+}

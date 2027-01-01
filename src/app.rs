@@ -743,7 +743,14 @@ impl PlingDrawApp {
         let prompt = Modal::new("unsaved".into()).show(ctx, |ui| {
             ui.label(text);
             ui.horizontal(|ui| {
-                if ui.button("Save").clicked() {
+                let visuals = ui.visuals().selection;
+                let text = egui::RichText::new("Save").color(visuals.stroke.color);
+                let save = ui.add(egui::Button::new(text).fill(visuals.bg_fill));
+                // So that Return saves, which loses nothing.
+                if ui.memory(|memory| memory.focused().is_none()) {
+                    save.request_focus();
+                }
+                if save.clicked() {
                     self.unsaved_prompt = None;
                     self.after_saving = Some(leaving.clone());
                     self.save_as(ui.ctx());
@@ -759,6 +766,14 @@ impl PlingDrawApp {
         });
         if prompt.should_close() {
             self.unsaved_prompt = None;
+        }
+        if self.unsaved_prompt.is_none() {
+            // The keys go to the drawing again.
+            ctx.memory_mut(|memory| {
+                if let Some(id) = memory.focused() {
+                    memory.surrender_focus(id);
+                }
+            });
         }
     }
 
