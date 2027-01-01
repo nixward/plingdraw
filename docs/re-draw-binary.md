@@ -285,8 +285,8 @@ returns to the start, so its direction depends on which way it was drawn.
 
 Implemented in `src/text_entry.rs`. **Verified** against a session in the live program with system font and
 outline font lines: `tests/data/draw147_text_entry_1.aff` is part-way through and `_2.aff` is the end.
-Every object matches exactly. The Font Manager's measurements were taken from the files, as the port has
-no real `FontMetrics` yet. Editing transformed text is from the code only.
+Every object matches exactly. The test takes the Font Manager's measurements from the files, so that it
+does not depend on Linux fonts. Editing transformed text is from the code only.
 
 View field `+0x18` is 5. Field `+0x1C` is 5 with no caret, 6 with a caret and no text, and 7 with text.
 
@@ -638,8 +638,8 @@ exactly except the boxes of curved letters, for the reason given under [Bounding
 - The converted objects stay selected, and all boxes in the selection are recalculated.
 - System font text, text areas and tagged objects do not change.
 
-The port gets the outlines from `FontMetrics::outlines`, which has no implementation with real fonts yet.
-Until there is one, every font counts as missing. Text in a missing font is not changed, unlike in `!Draw`:
+The port gets the outlines from `DrawingFonts` (see [Drawing text](#drawing-text)), so the points are those of a
+Linux font. Text in a missing font is not changed, unlike in `!Draw`:
 see [fixes.md](fixes.md).
 
 ## Style menu
@@ -802,9 +802,43 @@ the smaller of `(7339776 - x0) / width` and `(7339776 - y1) / height`, but at le
 - Paths are stroked, with a mitre limit of 10. The port does this too, but measures triangle caps as
   butt caps and ignores dashes. `!Draw` measures curves flattened to 25 units, so its boxes are slightly
   smaller than the port's, by up to 15 units in the reference files.
-- Text is measured by the Font Manager through its matrix. The port takes this from a `FontMetrics`
-  implementation, which does not exist yet. Without one it uses `!Draw`'s own fallback for missing
-  fonts, one font size per character.
+- Text is measured by the Font Manager through its matrix. It transforms the upright box of each letter and joins
+  the results, so the box of turned text is larger than its ink. See [Drawing text](#drawing-text).
+- Text in a missing font gets a box one font size wide per character.
+
+## Drawing text
+
+Implemented in `src/fonts.rs` and `render_text` in `src/render.rs`. The boxes are **verified** against the files in
+`tests/data`. How text is drawn is from the code only.
+
+- `0xD1CC` draws text and `0xD840` transformed text, with `Font_Paint`. New text is not kerned. Text with no colour
+  is not drawn.
+- The system font, and upright text in a missing font, goes through `0xD0EC`: characters of 8 by 8 pixels scaled to
+  the font size, with the top 7/8 of the height above the baseline.
+- Transformed text in a missing font is an error. `0xDEFC` fills the box of any object that gives an error with
+  colour 1, and writes the error there in characters of 16 by 32 OS units. Font 0 draws nothing.
+- **Not ported:** the flags of transformed text at `+0x30` for kerning (1), right to left (2) and underlining (4),
+  which `!Draw` has no menu entries for, and the limit of 1 point on the screen, below which upright text is in the
+  system font and transformed text is not drawn.
+- **Not drawn yet:** text areas.
+
+The port uses fonts installed on Linux. Each was chosen by comparing boxes with those `!Draw` saved:
+
+| RISC OS | Linux | If that is missing | Largest error in a box, in ems |
+|---|---|---|---:|
+| Trinity | Nimbus Roman | Liberation Serif | 0.008 |
+| Homerton | Nimbus Sans | Liberation Sans | 0.013 |
+| Corpus | Nimbus Mono PS | Liberation Mono | 0.047 |
+| NewHall | C059 | | not measured |
+| Selwyn | D050000L | | 0.12, for one wide character |
+| Sidney | Standard Symbols PS | | not measured |
+| System font | DejaVu Sans Mono, stretched to fit | Liberation Mono, Nimbus Mono PS | |
+
+- Any other font counts as missing. The Nimbus fonts, C059, D050000L and Standard Symbols PS are in
+  `fonts-urw-base35`, which Ghostscript installs.
+- Line spacing uses the boxes in the headers of the RISC OS `Outlines` files, with each edge rounded to an OS unit.
+  This gives the spacing in the reference session exactly.
+- `Map,aff` was saved by an older `!Draw` that rounded boxes outwards to 256 units.
 
 ## Undo and redo
 

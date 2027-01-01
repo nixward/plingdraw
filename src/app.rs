@@ -2,6 +2,7 @@
 
 use crate::drawdefs::ZOOM_MAX;
 use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject};
+use crate::fonts::DrawingFonts;
 use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUnit};
 use crate::history::{History, Step};
 use crate::paper::{LimitCorner, PaperSize, Printer};
@@ -10,7 +11,6 @@ use crate::render::{render_grid, render_objects, render_paper_limits};
 use crate::select_tool::{Pointer, SelectTool};
 use crate::selection::{HANDLE_SIZE, HitScale, Selection, can_rotate, selectable_bbox};
 use crate::sprite::DESKTOP_COLOURS;
-use crate::transform::NoFonts;
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
 use egui::scroll_area::ScrollBarVisibility;
@@ -71,6 +71,7 @@ struct RenderKey {
 
 pub struct PlingDrawApp {
     document: Option<DrawDocument>,
+    fonts: DrawingFonts,
     loaded_path: Option<PathBuf>,
     status_message: String,
     view: View,
@@ -90,6 +91,7 @@ impl Default for PlingDrawApp {
         let (new_drawing, printer) = (NewDrawing::default(), Printer::default());
         Self {
             document: None,
+            fonts: DrawingFonts::default(),
             loaded_path: None,
             status_message: "Ready — open a RISC OS DrawFile (,aff / .aff)".to_owned(),
             view: View::new(&new_drawing, &printer),
@@ -129,6 +131,7 @@ impl PlingDrawApp {
     /// Starts an empty drawing with the last zoom and paper settings.
     pub fn new_drawing(&mut self) {
         self.document = None;
+        self.fonts = DrawingFonts::default();
         self.loaded_path = None;
         self.view = View::new(&self.new_drawing, &self.printer);
         self.select = SelectTool::default();
@@ -144,6 +147,7 @@ impl PlingDrawApp {
                 Ok(doc) => {
                     let count = doc.objects.len();
                     self.view = View::open(&doc, &mut self.new_drawing, &self.printer);
+                    self.fonts = DrawingFonts::new(&doc.objects);
                     self.document = Some(doc);
                     self.loaded_path = Some(path.to_path_buf());
                     self.select = SelectTool::default();
@@ -521,8 +525,7 @@ impl PlingDrawApp {
             .document
             .as_mut()
             .map_or(&mut [][..], |doc| &mut doc.objects);
-        // Text is not drawn yet, so there are no fonts to measure it with.
-        match self.select.release(objects, &NoFonts) {
+        match self.select.release(objects, &self.fonts) {
             Ok(Some(step)) => {
                 if matches!(step, Step::Move(..) | Step::Change(_)) {
                     self.canvas = None;
@@ -604,7 +607,12 @@ impl PlingDrawApp {
             );
         }
         if let Some(document) = &self.document {
-            render_objects(&mut pixmap.as_mut(), &document.objects, transform);
+            render_objects(
+                &mut pixmap.as_mut(),
+                &document.objects,
+                &self.fonts,
+                transform,
+            );
         }
         let grid = key.view.grid();
         if grid.shown {

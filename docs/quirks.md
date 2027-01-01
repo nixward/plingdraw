@@ -25,6 +25,7 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Interpolate and Grade: negative values come out up to one unit too high | `0x22BEC` | `mix` in `src/blend.rs` | Code | `stage3_blend_rounds_negative_values_like_draw` |
 | Snapping to a rectangular grid pulls negative coordinates towards zero, even those already on the grid | `0x17210` | `snap_rectangular` in `src/grid.rs` | Code | `stage3_rectangular_snap_rounds_to_nearest_and_truncates_below_zero` |
 | A centimetre is 18144 units, not 18141.7 | `0x120D4` | `src/drawdefs.rs` | Code | `stage3_constants_match_the_draw_image` |
+| Rotated or sheared text: the box goes round the turned box of each letter, so it is larger than the ink | The Font Manager, from `0x1E148` | `text_box` in `src/fonts.rs` | Live | `stage3_boxes_of_rotated_and_sheared_text_match_draw` |
 | Transformed text in a missing font: the box allows for descenders twice | `0x1DFD0` | `transformed_text_bbox` in `src/transform.rs` | Code | None |
 
 ## Behaviour that may surprise the user
@@ -44,6 +45,7 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Paste: text in a tagged object keeps its font number, so it can change font in another drawing | `0x14008` | `for_each_font` in `src/clipboard.rs` | Code | None |
 | Style menu: changing selected objects also changes the style of objects drawn later | `0x183AC` | `CurrentStyle::change` in `src/style.rs` | Live | `stage3_new_objects_get_the_last_style_chosen_like_draw` |
 | Style menu: typed numbers that are out of range are ignored, with no error | `0x184C8` | `in_range` in `src/style.rs` | Live | `stage3_typed_styles_out_of_range_are_ignored_like_draw` |
+| Text in a missing font is drawn in the system font, but once it is rotated or mirrored it is replaced by a grey box with an error | `0xD1CC`, `0xD840`, `0xDEFC` | `render_text`, `render_transformed_text` in `src/render.rs` | Code | `stage3_missing_fonts_are_drawn_like_draw` |
 | Style menu: System Font has no effect on rotated text, although other selected text changes | `0x22014` | `change_transformed_text` in `src/style.rs` | Live | `stage3_style_changes_match_draw` |
 | A scale that is too large: the maximum in the message is worked out from the top of the selection, although the bottom is what moves | `0x28610` | `check_size` in `src/transform.rs` | Code | `stage3_a_stretch_that_is_too_large_changes_nothing` |
 | Typed grid settings: the limits for X use the height of a pixel and of the screen, not the width | `0x1AFF0` | `GridAxis::typed` in `src/grid.rs` | Code | `stage3_typed_grid_spacing_is_limited_by_the_screen` |

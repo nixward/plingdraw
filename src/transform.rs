@@ -64,8 +64,9 @@ const JPEG: u32 = 16;
 pub trait FontMetrics {
     /// Box around the inked text after `transform`, in Draw units.
     ///
-    /// Text starts at the origin before it is transformed. Measure the transformed
-    /// outlines, as `!Draw` does; a transformed upright box is too big.
+    /// Text starts at the origin before it is transformed. The Font Manager transforms the
+    /// upright box of each character, so the box of rotated text is bigger than its ink:
+    /// see `docs/quirks.md`.
     ///
     /// `None` means the font is missing. `!Draw` then assumes each character is as
     /// wide as the font size.

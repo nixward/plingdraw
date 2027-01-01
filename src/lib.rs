@@ -6,6 +6,7 @@ pub mod blend;
 pub mod clipboard;
 pub mod drawdefs;
 pub mod drawfile;
+pub mod fonts;
 pub mod grid;
 pub mod history;
 pub mod messages;

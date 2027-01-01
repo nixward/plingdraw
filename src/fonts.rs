@@ -1,0 +1,361 @@
+//! Real fonts for a drawing: finds a font installed on Linux for each RISC OS font, and gives
+//! the outlines of its letters.
+//!
+//! The Font Manager puts each character after the one before, as `!Draw` never asks for
+//! kerning in new text (`0xd1cc`). Ordinary text shaping would add kerning and ligatures, so
+//! the outlines and widths come straight from the font.
+
+use crate::drawfile::DrawObject;
+use crate::transform::FontMetrics;
+use cosmic_text::fontdb::{Database, Family, Query, Style, Weight};
+use cosmic_text::ttf_parser::{Face, GlyphId, OutlineBuilder};
+use kurbo::{Affine, BezPath, Point, Rect, Shape};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, LazyLock, Mutex};
+
+/// Draw units in an OS unit, which the Font Manager measures whole fonts in.
+const OS_UNIT: f64 = 256.0;
+
+/// Fonts that stand in for the system font.
+const SYSTEM_FONTS: &[&str] = &["DejaVu Sans Mono", "Liberation Mono", "Nimbus Mono PS"];
+
+/// What the characters in a font mean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Encoding {
+    /// RISC OS Latin-1.
+    Latin1,
+    /// Zapf Dingbats or Symbol, where the codes are the font's own.
+    Symbol,
+}
+
+/// A RISC OS font family.
+struct RiscOsFamily {
+    name: &'static str,
+    /// Fonts with the same widths, the best match first.
+    linux: &'static [&'static str],
+    encoding: Encoding,
+    /// Bottom and top of the box around every character, for an em of 1: medium, medium
+    /// italic, bold and bold italic. From the headers of the `Outlines` files.
+    extent: [(f64, f64); 4],
+}
+
+const FAMILIES: [RiscOsFamily; 6] = [
+    RiscOsFamily {
+        name: "Trinity",
+        linux: &["Nimbus Roman", "Liberation Serif"],
+        encoding: Encoding::Latin1,
+        extent: [
+            (-0.272, 0.914),
+            (-0.278, 0.968),
+            (-0.412, 0.938),
+            (-0.372, 0.940),
+        ],
+    },
+    RiscOsFamily {
+        name: "Homerton",
+        linux: &["Nimbus Sans", "Liberation Sans"],
+        encoding: Encoding::Latin1,
+        // The oblique fonts are the upright ones, slanted.
+        extent: [
+            (-0.310, 0.944),
+            (-0.310, 0.944),
+            (-0.326, 0.954),
+            (-0.326, 0.954),
+        ],
+    },
+    RiscOsFamily {
+        name: "Corpus",
+        linux: &["Nimbus Mono PS", "Liberation Mono"],
+        encoding: Encoding::Latin1,
+        extent: [
+            (-140.0 / 393.0, 308.0 / 393.0),
+            (-140.0 / 393.0, 308.0 / 393.0),
+            (-131.0 / 393.0, 324.0 / 393.0),
+            (-131.0 / 393.0, 324.0 / 393.0),
+        ],
+    },
+    RiscOsFamily {
+        name: "NewHall",
+        linux: &["C059"],
+        encoding: Encoding::Latin1,
+        extent: [
+            (-0.216, 0.978),
+            (-0.228, 0.968),
+            (-0.222, 1.010),
+            (-0.220, 0.992),
+        ],
+    },
+    RiscOsFamily {
+        name: "Selwyn",
+        linux: &["D050000L"],
+        encoding: Encoding::Symbol,
+        extent: [(-0.144, 0.820); 4],
+    },
+    RiscOsFamily {
+        name: "Sidney",
+        linux: &["Standard Symbols PS"],
+        encoding: Encoding::Symbol,
+        extent: [(-0.294, 1.010); 4],
+    },
+];
+
+/// An installed font.
+struct FontFile {
+    data: Vec<u8>,
+    index: u32,
+}
+
+impl FontFile {
+    fn face(&self) -> Option<Face<'_>> {
+        Face::parse(&self.data, self.index).ok()
+    }
+}
+
+/// Finding the installed fonts is slow, so it happens once.
+static INSTALLED: LazyLock<Database> = LazyLock::new(|| {
+    let mut fonts = Database::new();
+    fonts.load_system_fonts();
+    fonts
+});
+
+type FontKey = (&'static str, bool, bool);
+
+/// Loads the first of `families` that is installed. Each font is only read once.
+fn installed(families: &[&'static str], bold: bool, italic: bool) -> Option<Arc<FontFile>> {
+    static LOADED: LazyLock<Mutex<HashMap<FontKey, Option<Arc<FontFile>>>>> =
+        LazyLock::new(Mutex::default);
+    let mut loaded = LOADED.lock().ok()?;
+    families.iter().find_map(|&family| {
+        loaded
+            .entry((family, bold, italic))
+            .or_insert_with(|| {
+                let id = INSTALLED.query(&Query {
+                    families: &[Family::Name(family)],
+                    weight: if bold { Weight::BOLD } else { Weight::NORMAL },
+                    style: if italic { Style::Italic } else { Style::Normal },
+                    ..Query::default()
+                })?;
+                let file = INSTALLED.with_face_data(id, |data, index| FontFile {
+                    data: data.to_vec(),
+                    index,
+                })?;
+                file.face().is_some().then(|| Arc::new(file))
+            })
+            .clone()
+    })
+}
+
+/// A font that a drawing uses and that there is a match for.
+struct Font {
+    file: Arc<FontFile>,
+    encoding: Encoding,
+    extent: (f64, f64),
+}
+
+impl Font {
+    /// Finds a font by its RISC OS name, such as `Trinity.Medium.Italic`.
+    fn find(name: &str) -> Option<Self> {
+        // A name can have an encoding or a matrix after it: `\FTrinity.Medium\ELatin1`.
+        let name = name.strip_prefix("\\F").unwrap_or(name);
+        let name = name.split('\\').next().unwrap_or(name);
+        let mut parts = name.split('.');
+        let family = parts.next()?;
+        let family = FAMILIES
+            .iter()
+            .find(|known| known.name.eq_ignore_ascii_case(family))?;
+        let (mut bold, mut italic) = (false, false);
+        for part in parts {
+            bold |= part.eq_ignore_ascii_case("Bold");
+            italic |= part.eq_ignore_ascii_case("Italic") || part.eq_ignore_ascii_case("Oblique");
+        }
+        Some(Self {
+            file: installed(family.linux, bold, italic)?,
+            encoding: family.encoding,
+            extent: family.extent[usize::from(bold) * 2 + usize::from(italic)],
+        })
+    }
+}
+
+/// The fonts in a drawing's font table.
+#[derive(Default)]
+pub struct DrawingFonts {
+    fonts: BTreeMap<u8, (String, Option<Font>)>,
+}
+
+impl DrawingFonts {
+    pub fn new(objects: &[DrawObject]) -> Self {
+        let tables = objects.iter().filter_map(|object| match object {
+            DrawObject::FontTable(entries) => Some(entries),
+            _ => None,
+        });
+        let fonts = tables
+            .flatten()
+            .map(|entry| (entry.id, (entry.name.clone(), Font::find(&entry.name))));
+        Self {
+            fonts: fonts.collect(),
+        }
+    }
+
+    /// The RISC OS name of a font, if it is in the font table.
+    pub fn name(&self, font_id: u8) -> Option<&str> {
+        self.fonts.get(&font_id).map(|(name, _)| name.as_str())
+    }
+
+    fn font(&self, font_id: u8) -> Option<&Font> {
+        self.fonts.get(&font_id)?.1.as_ref()
+    }
+}
+
+impl FontMetrics for DrawingFonts {
+    fn text_box(
+        &self,
+        font_id: u8,
+        size: (i32, i32),
+        transform: Affine,
+        text: &str,
+    ) -> Option<Rect> {
+        let letters = self.outlines(font_id, size, Affine::IDENTITY, text)?;
+        // Each letter's box is transformed, not its outline: see `docs/quirks.md`.
+        let ink = letters
+            .iter()
+            .filter(|letter| !letter.is_empty())
+            .map(|letter| transform.transform_rect_bbox(letter.bounding_box()))
+            .reduce(|a, b| a.union(b));
+        // Text with no ink, such as spaces, has an empty box at its start.
+        let start = transform * Point::ORIGIN;
+        Some(ink.unwrap_or(Rect::from_points(start, start)))
+    }
+
+    fn line_height(&self, font_id: u8, size: (i32, i32)) -> Option<i32> {
+        let (bottom, top) = self.font(font_id)?.extent;
+        let os_units = |edge: f64| (edge * f64::from(size.1) / OS_UNIT).round();
+        Some(((os_units(top) - os_units(bottom)) * OS_UNIT) as i32)
+    }
+
+    fn outlines(
+        &self,
+        font_id: u8,
+        size: (i32, i32),
+        transform: Affine,
+        text: &str,
+    ) -> Option<Vec<BezPath>> {
+        let font = self.font(font_id)?;
+        let face = font.file.face()?;
+        let em = f64::from(face.units_per_em());
+        let scale = Affine::scale_non_uniform(f64::from(size.0) / em, f64::from(size.1) / em);
+        let mut x = 0.0;
+        let letters = text.chars().map(|c| {
+            // As in RISC OS, a character that is not in the font takes no space.
+            let Some(glyph) = glyph(&face, font.encoding, c) else {
+                return BezPath::new();
+            };
+            let mut letter = outline(&face, glyph);
+            letter.apply_affine(transform * scale * Affine::translate((x, 0.0)));
+            x += f64::from(face.glyph_hor_advance(glyph).unwrap_or(0));
+            letter
+        });
+        Some(letters.collect())
+    }
+}
+
+/// Outlines of text in the system font, which `!Draw` also uses for upright text in a missing
+/// font (`0xd0ec`). `baseline` is the left end.
+///
+/// The real one is a bitmap in the ROM. Each character fills a cell of the font size, with
+/// an eighth of it below the baseline, so the letters of a Linux font are stretched to fit.
+pub fn system_outlines(size: (i32, i32), baseline: Point, text: &str) -> Vec<BezPath> {
+    let Some(file) = installed(SYSTEM_FONTS, true, false) else {
+        return Vec::new();
+    };
+    let Some(face) = file.face() else {
+        return Vec::new();
+    };
+    let edges = |c| {
+        face.glyph_index(c)
+            .map(|glyph| outline(&face, glyph).bounding_box())
+    };
+    let (Some(tall), Some(deep)) = (edges('d'), edges('p')) else {
+        return Vec::new();
+    };
+    let advance = face
+        .glyph_index('d')
+        .and_then(|glyph| face.glyph_hor_advance(glyph))
+        .unwrap_or(1);
+    let (width, height) = (f64::from(size.0), f64::from(size.1));
+    let scale_x = width / f64::from(advance);
+    let above = Affine::scale_non_uniform(scale_x, height * 7.0 / 8.0 / tall.y1);
+    let below = Affine::scale_non_uniform(scale_x, height / 8.0 / -deep.y0);
+    let letters = (0..).zip(text.chars()).map(|(column, c)| {
+        let Some(glyph) = glyph(&face, Encoding::Latin1, c) else {
+            return BezPath::new();
+        };
+        let cell = baseline.to_vec2() + kurbo::Vec2::new(f64::from(column) * width, 0.0);
+        map_points(&outline(&face, glyph), |p| {
+            (if p.y < 0.0 { below } else { above }) * p + cell
+        })
+    });
+    letters.collect()
+}
+
+fn map_points(path: &BezPath, map: impl Fn(Point) -> Point) -> BezPath {
+    use kurbo::PathEl::{ClosePath, CurveTo, LineTo, MoveTo, QuadTo};
+    path.iter()
+        .map(|element| match element {
+            MoveTo(p) => MoveTo(map(p)),
+            LineTo(p) => LineTo(map(p)),
+            QuadTo(c, p) => QuadTo(map(c), map(p)),
+            CurveTo(c1, c2, p) => CurveTo(map(c1), map(c2), map(p)),
+            ClosePath => ClosePath,
+        })
+        .collect()
+}
+
+fn glyph(face: &Face<'_>, encoding: Encoding, c: char) -> Option<GlyphId> {
+    match encoding {
+        Encoding::Latin1 => face.glyph_index(riscos_latin1(c)),
+        // Symbol fonts can have their codes in a private area.
+        Encoding::Symbol => face
+            .glyph_index(c)
+            .or_else(|| face.glyph_index(char::from_u32(0xf000 + u32::from(c))?)),
+    }
+}
+
+/// RISC OS has more characters where Latin-1 has control codes. Strings in a drawing keep the
+/// codes, so that they are saved unchanged.
+fn riscos_latin1(c: char) -> char {
+    /// From 0x80. The ones with no Unicode equivalent are left as they are.
+    const EXTRA: [char; 32] = [
+        '€', 'Ŵ', 'ŵ', '\u{83}', '\u{84}', 'Ŷ', 'ŷ', '\u{87}', '⇦', '⇨', '⇩', '⇧', '…', '™', '‰',
+        '•', '‘', '’', '‹', '›', '“', '”', '„', '–', '—', '−', 'Œ', 'œ', '†', '‡', 'ﬁ', 'ﬂ',
+    ];
+    match c {
+        '\u{80}'..='\u{9f}' => EXTRA[c as usize - 0x80],
+        _ => c,
+    }
+}
+
+/// The outline of a character, in the font's own units.
+fn outline(face: &Face<'_>, glyph: GlyphId) -> BezPath {
+    struct Builder(BezPath);
+    impl OutlineBuilder for Builder {
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.0.move_to((x, y));
+        }
+        fn line_to(&mut self, x: f32, y: f32) {
+            self.0.line_to((x, y));
+        }
+        fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+            self.0.quad_to((x1, y1), (x, y));
+        }
+        fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+            self.0.curve_to((x1, y1), (x2, y2), (x, y));
+        }
+        fn close(&mut self) {
+            self.0.close_path();
+        }
+    }
+    let mut builder = Builder(BezPath::new());
+    // A space has no outline.
+    let _ = face.outline_glyph(glyph, &mut builder);
+    builder.0
+}

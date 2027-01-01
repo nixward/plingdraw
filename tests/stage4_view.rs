@@ -11,7 +11,8 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2};
 use plingdraw::app::PlingDrawApp;
 use plingdraw::drawfile::{
-    DrawBBox, DrawColor, DrawDocument, DrawObject, OptionsObject, PathObject, PathStyle,
+    DrawBBox, DrawColor, DrawDocument, DrawObject, FontEntry, OptionsObject, PathObject, PathStyle,
+    TextObject,
 };
 use plingdraw::grid::{Grid, GridAxes, GridAxis, GridKind, GridUnit, ResolvedAxis};
 use plingdraw::history::{History, Step};
@@ -933,6 +934,51 @@ fn stage4_handles_stretch_and_rotate() {
     );
     let turned = box_of(&driver, 1);
     assert!(turned.y1 > stretched.y1 && turned.y0 < stretched.y0);
+}
+
+/// The box of rotated text comes from real fonts, not from one font size per character.
+#[test]
+fn stage4_rotated_text_is_measured_with_its_font() {
+    let text = TextObject {
+        bbox: LEFT,
+        fill: DrawColor::BLACK,
+        background_hint: DrawColor::WHITE,
+        font_id: 1,
+        font_size_x: 12_800,
+        font_size_y: 12_800,
+        baseline_x: LEFT.x0,
+        baseline_y: LEFT.y0,
+        text: "illicit".into(),
+    };
+    let table = DrawObject::FontTable(vec![FontEntry {
+        id: 1,
+        name: "Homerton.Medium".into(),
+    }]);
+    let mut driver = with_objects([table, DrawObject::Text(text)]);
+    let index = driver.app.objects().len() - 1;
+    let select = PointerButton::Primary;
+    driver.click(middle(&driver, LEFT), select, Modifiers::NONE);
+    assert_eq!(picked(&driver), [index]);
+
+    // Straight up from the middle of the box: a quarter turn, or close to it.
+    let handle = on_screen(&driver, LEFT.x1, LEFT.y1) + egui::vec2(4.0, -4.0);
+    let centre = middle(&driver, LEFT);
+    let arm = handle - centre;
+    let to = centre + egui::vec2(arm.y, -arm.x);
+    driver.drag(handle, to, select, Modifiers::NONE);
+    let DrawObject::Raw {
+        object_type: 12,
+        bbox: Some(turned),
+        ..
+    } = &driver.app.objects()[index]
+    else {
+        panic!("expected transformed text");
+    };
+    let (across, along) = (turned.x1 - turned.x0, turned.y1 - turned.y0);
+    // The letters are 1.888 em wide with the space around them, which is 24166 units. The
+    // estimate for a missing font would be 7 em.
+    assert!((22_500..24_166).contains(&along), "{turned:?}");
+    assert!((8000..13_000).contains(&across), "{turned:?}");
 }
 
 /// `0x17210` leaves the pointer alone during a rotation, even if the grid is locked.

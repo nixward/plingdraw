@@ -1,17 +1,26 @@
 //! 2D vector rasterizer for `DrawDocument` backed by `kurbo` + `tiny-skia`.
 
 use crate::drawfile::{
-    CapStyle, DrawBBox, DrawDocument, DrawObject, JoinStyle, PathObject, WindingRule,
+    CapStyle, DrawBBox, DrawColor, DrawDocument, DrawObject, JoinStyle, PathObject, TextObject,
+    WindingRule, decode_latin1, read_u32,
 };
+use crate::fonts::{DrawingFonts, system_outlines};
 use crate::grid::{Grid, GridKind, SIN_60};
-use kurbo::{Affine, PathEl, Point, Rect};
+use crate::sprite::DESKTOP_COLOURS;
+use crate::transform::{
+    FontMetrics, TRANSFORMED_TEXT, affine, field, point, read_coord, text_matrix, text_string,
+};
+use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use tiny_skia::{
-    FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapMut, Stroke, StrokeDash,
+    FillRule, LineCap, LineJoin, Mask, Paint, PathBuilder, Pixmap, PixmapMut, Stroke, StrokeDash,
     Transform,
 };
 
 /// Colour of the `papermargin` icon in `!Draw`'s `paper` window template.
 const PAPER_MARGIN: [u8; 3] = [0xdd, 0xdd, 0xdd];
+
+/// Size of the characters in an error shown in a drawing, in Draw units (`0xdefc`).
+const ERROR_TEXT_SIZE: (i32, i32) = (4096, 8192);
 
 /// Viewport transform mapping RISC OS Draw units (Y-up) into pixel space (Y-down).
 #[derive(Debug, Clone, Copy)]
@@ -76,7 +85,8 @@ pub fn render_document_to_pixmap(
         background[2],
         background[3],
     ));
-    render_objects(&mut pixmap.as_mut(), &doc.objects, view);
+    let fonts = DrawingFonts::new(&doc.objects);
+    render_objects(&mut pixmap.as_mut(), &doc.objects, &fonts, view);
     Some(pixmap)
 }
 
@@ -275,13 +285,126 @@ impl Marks {
     }
 }
 
-pub fn render_objects(pixmap: &mut PixmapMut<'_>, objects: &[DrawObject], view: ViewTransform) {
+pub fn render_objects(
+    pixmap: &mut PixmapMut<'_>,
+    objects: &[DrawObject],
+    fonts: &DrawingFonts,
+    view: ViewTransform,
+) {
     for obj in objects {
         match obj {
             DrawObject::Path(path_obj) => render_path_object(pixmap, path_obj, view),
-            DrawObject::Group(group) => render_objects(pixmap, &group.children, view),
-            // Text (cosmic-text) & Sprite (,ff9) rendering expand in Stage 2
+            DrawObject::Group(group) => render_objects(pixmap, &group.children, fonts, view),
+            DrawObject::Text(text) => render_text(pixmap, text, fonts, view),
+            DrawObject::Raw {
+                object_type: TRANSFORMED_TEXT,
+                bbox: Some(bbox),
+                payload,
+            } if payload.len() >= field::TEXT_STRING => {
+                render_transformed_text(pixmap, payload, *bbox, fonts, view);
+            }
             _ => {}
+        }
+    }
+}
+
+/// Draws a line of text, in the system font if its own is missing (`0xd1cc`).
+fn render_text(
+    pixmap: &mut PixmapMut<'_>,
+    text: &TextObject,
+    fonts: &DrawingFonts,
+    view: ViewTransform,
+) {
+    let size = (text.font_size_x, text.font_size_y);
+    let baseline = point((text.baseline_x, text.baseline_y));
+    let at = Affine::translate(baseline.to_vec2());
+    let letters = match text.font_id {
+        0 => None,
+        id => fonts.outlines(id, size, at, &text.text),
+    }
+    .unwrap_or_else(|| system_outlines(size, baseline, &text.text));
+    fill_letters(pixmap, &letters, text.fill, None, view);
+}
+
+/// Draws transformed text (`0xd840`). If its font is missing, `!Draw` shows the Font Manager's
+/// error instead.
+fn render_transformed_text(
+    pixmap: &mut PixmapMut<'_>,
+    payload: &[u8],
+    bbox: DrawBBox,
+    fonts: &DrawingFonts,
+    view: ViewTransform,
+) {
+    let font_id = payload[field::TEXT_FONT];
+    let fill = DrawColor(read_u32(payload, field::TEXT_FILL));
+    if font_id == 0 || fill.is_transparent() {
+        return;
+    }
+    let size = read_coord(payload, field::TEXT_SIZE);
+    let text = decode_latin1(text_string(payload));
+    match fonts.outlines(font_id, size, affine(text_matrix(payload)), &text) {
+        Some(letters) => fill_letters(pixmap, &letters, fill, None, view),
+        None => {
+            let name = fonts.name(font_id).unwrap_or_default();
+            render_error(pixmap, &format!("{name} font not found"), bbox, view);
+        }
+    }
+}
+
+/// Fills an object's box with an error that stopped it being drawn (`0xdefc`).
+fn render_error(pixmap: &mut PixmapMut<'_>, error: &str, bbox: DrawBBox, view: ViewTransform) {
+    let Some(area) = kurbo_to_skia_path(&bbox.to_kurbo_rect().to_path(0.1), view) else {
+        return;
+    };
+    let mut paint = Paint::default();
+    let [r, g, b] = DESKTOP_COLOURS[1];
+    paint.set_color_rgba8(r, g, b, 255);
+    pixmap.fill_path(
+        &area,
+        &paint,
+        FillRule::Winding,
+        Transform::identity(),
+        None,
+    );
+
+    let Some(mut clip) = Mask::new(pixmap.width(), pixmap.height()) else {
+        return;
+    };
+    clip.fill_path(&area, FillRule::Winding, false, Transform::identity());
+    let (width, height) = ERROR_TEXT_SIZE;
+    let columns = ((bbox.x1 - bbox.x0) / width).max(1) as usize;
+    let characters: Vec<char> = error.chars().collect();
+    let mut baseline = Point::new(bbox.x0.into(), f64::from(bbox.y1 - height * 7 / 8));
+    for line in characters.chunks(columns) {
+        let line: String = line.iter().collect();
+        let letters = system_outlines(ERROR_TEXT_SIZE, baseline, &line);
+        fill_letters(pixmap, &letters, DrawColor::BLACK, Some(&clip), view);
+        baseline.y -= f64::from(height);
+    }
+}
+
+/// Fills each letter by itself, so that letters which overlap do not leave holes.
+fn fill_letters(
+    pixmap: &mut PixmapMut<'_>,
+    letters: &[BezPath],
+    fill: DrawColor,
+    clip: Option<&Mask>,
+    view: ViewTransform,
+) {
+    let Some([r, g, b, a]) = fill.to_rgba8() else {
+        return;
+    };
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(r, g, b, a);
+    for letter in letters {
+        if let Some(path) = kurbo_to_skia_path(letter, view) {
+            pixmap.fill_path(
+                &path,
+                &paint,
+                FillRule::Winding,
+                Transform::identity(),
+                clip,
+            );
         }
     }
 }
