@@ -220,7 +220,7 @@ fn stage3_splitting_at_a_curve_leaves_the_other_segments_in_place() {
 }
 
 #[test]
-fn stage3_path_menu_greys_out_the_same_entries() {
+fn stage3_path_menu_greys_out_entries_that_would_do_nothing() {
     let mut doc = load(BEFORE);
     for (case, &(element, _, expected)) in CASES.iter().enumerate() {
         let edit = pick(&mut doc, FIRST + case, element, End);
@@ -229,6 +229,13 @@ fn stage3_path_menu_greys_out_the_same_entries() {
             .filter(|(entry, _)| edit.is_available(&doc, *entry, false))
             .map(|(_, letter)| letter)
             .collect();
+        // `!Draw` lets a move be deleted and flattened, which does nothing.
+        let is_move = matches!(elements(&doc[FIRST + case])[element], PathEl::MoveTo(_));
+        let expected = if is_move {
+            expected.replace("DF", "")
+        } else {
+            expected.to_owned()
+        };
         assert_eq!(available, expected, "case {case}");
         assert!(!edit.is_available(&doc, SnapToGrid, false));
         assert!(edit.is_available(&doc, SnapToGrid, true));

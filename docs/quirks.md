@@ -39,7 +39,6 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Path edit: everything from entering to leaving is one undo step, even if nothing was changed, and `F8` does nothing meanwhile (`^Z` does: see [fixes.md](fixes.md#keys-changed-to-those-of-other-programs)) | `0x10EA4`, `0x29F38` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_a_session_is_one_undo_step_like_draw` |
 | Path edit: choosing a tool, even Select, does not select the path again, although a click with Select does | `0x10E6C` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_changing_tool_while_editing_keeps_the_path_when_undone` |
 | Path edit: if a control point is picked, it is the end of its segment that is red | `0xF1D0` | `PlingDrawApp::points_overlay` in `src/app.rs` | Code | None |
-| Path edit menu: Delete segment and Flatten join can be chosen on a move, but do nothing | `0x18968` | `src/path_menu.rs` | Live that they can be chosen, code that they do nothing | `stage3_path_menu_greys_out_the_same_entries` |
 | Tagged objects can be selected, but not moved | `0x202B8` | `translate` in `src/transform.rs` | Code | `stage3_tagged_objects_do_not_move` |
 | Text entry: Return starts another line, although the `HelpT2` message says it finishes | `0x1CC04` | `new_line` in `src/text_entry.rs` | Live | `stage3_text_session_matches_draw` |
 | Rectangle and ellipse: there is no minimum size, so a double-click leaves a shape with all its points in one place | `0x12F7C` | `src/shape_entry.rs` | Live | `stage3_shape_session_matches_draw` |

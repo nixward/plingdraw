@@ -214,6 +214,13 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
 - **Port:** picks the nearest. Of points in the same place, it is still the last. `point_at` in `src/path_edit.rs`.
 - **Test:** `stage3_the_nearest_point_is_picked_then_the_last`.
 
+### Delete segment and Flatten join on a move
+
+- **`!Draw`:** both can be chosen when the picked point is the start of a subpath, but do nothing (`0x18968`).
+- **Known from:** the live program that they can be chosen, the code that they do nothing.
+- **Port:** greys them out. `PathEdit::is_available` in `src/path_menu.rs`.
+- **Test:** `stage3_path_menu_greys_out_entries_that_would_do_nothing`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

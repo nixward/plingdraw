@@ -63,7 +63,11 @@ impl PathEdit {
                 let next = elements.get(index + 1).copied();
                 is_segment(element) && continues && next.is_some_and(is_segment)
             }
-            (MenuEntry::AddPoint, element) => is_segment(element),
+            // `!Draw` allows the last two on a move, where they do nothing (`0x18968`): see
+            // `docs/fixes.md`.
+            (MenuEntry::AddPoint | MenuEntry::DeleteSegment | MenuEntry::FlattenJoin, element) => {
+                is_segment(element)
+            }
             (MenuEntry::OpenPath, _) => is_closed(elements, index),
             (MenuEntry::ClosePath, _) => !is_closed(elements, index),
             _ => true,
@@ -148,9 +152,6 @@ impl PathEdit {
     #[must_use]
     pub fn delete_segment(&mut self, doc: &mut Vec<DrawObject>) -> bool {
         self.edit(doc, MenuEntry::DeleteSegment, |elements, index| {
-            if !is_segment(elements[index]) {
-                return Some(index);
-            }
             let next = elements.get(index + 1).copied();
             let closes = next == Some(PathEl::ClosePath);
             let last = closes || !next.is_some_and(is_segment);
@@ -188,7 +189,7 @@ impl PathEdit {
                 _ => index + 1,
             };
             let segment = elements[index];
-            let Some(&following) = elements.get(next).filter(|_| is_segment(segment)) else {
+            let Some(&following) = elements.get(next) else {
                 return Some(index);
             };
             let node = end(segment)?;
