@@ -5,7 +5,7 @@
 
 use crate::drawfile::{
     CapStyle, DashPattern, DrawBBox, DrawColor, DrawObject, JoinStyle, PathObject, PathStyle,
-    WindingRule,
+    TAGGED, WindingRule, edit_tagged_contents, tagged_contents,
 };
 use crate::selection::Selection;
 use crate::text_entry::TextStyle;
@@ -208,7 +208,7 @@ fn change_text(text: &mut TextStyle, change: &StyleChange) {
 ///
 /// Each object takes only what applies to it. Text areas only take the colours, as their
 /// text sets its own fonts. Transformed text cannot use the system font, so it keeps the
-/// font it has. Tagged objects do not change.
+/// font it has. `!Draw` does not change what is in tagged objects: see `docs/fixes.md`.
 ///
 /// Call [`CurrentStyle::change`] as well.
 pub fn change_selection(
@@ -269,6 +269,11 @@ fn change_object(object: &mut DrawObject, change: &StyleChange) {
                 }
             }
         }
+        DrawObject::Raw {
+            object_type: TAGGED,
+            payload,
+            ..
+        } => edit_tagged_contents(payload, |object| change_object(object, change)),
         DrawObject::Raw { .. } | DrawObject::FontTable(_) | DrawObject::Options(_) => {}
     }
 }
@@ -348,6 +353,15 @@ impl ShownStyle {
             } => {
                 if let Some(at) = text_area_colours(payload) {
                     self.text_colours = Some(colours(payload, at));
+                }
+            }
+            DrawObject::Raw {
+                object_type: TAGGED,
+                payload,
+                ..
+            } => {
+                if let Some(object) = tagged_contents(payload) {
+                    self.look_at(&object);
                 }
             }
             DrawObject::Raw { .. } | DrawObject::FontTable(_) | DrawObject::Options(_) => {}

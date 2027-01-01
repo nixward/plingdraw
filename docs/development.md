@@ -151,7 +151,7 @@ program, and "code" that it was only read from its code.
 
 - Inserting a file or pasting objects completes the text, path or shape being entered, instead of abandoning it.
 - Clicking on nothing, or looking at the points of a path, is no longer an undo step that stops redo.
-- Tagged objects move with the selection, and text in them keeps its font when it is pasted or inserted.
+- Tagged objects move, rotate, stretch and change style with the selection, and text in them keeps its font when it is pasted or inserted.
 - Shift-dragging the first control point of an open path does not change its far end.
 
 **Editing paths and shapes**
@@ -254,7 +254,6 @@ double-clicking a DrawFile, and a package on a real desktop. The tests use stand
 
 ## Known gaps
 
-- Tagged objects do not change when they are rotated, stretched or given another style, as in `!Draw`.
 - There is one window, and no printing. Objects cannot be copied to another window or program.
 - Save has only whole drawings. `!Draw` can also save the selection, sprites, text areas, PostScript and JPEGs.
 - Double-clicking a text area with several columns does not select a column.

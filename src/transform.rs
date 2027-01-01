@@ -10,7 +10,7 @@
 use crate::drawdefs::{MAX_COORDINATE, UNITS_PER_INCH};
 use crate::drawfile::{
     DrawBBox, DrawObject, PathObject, TAGGED, TextObject, decode_latin1, edit_tagged_contents,
-    encode_latin1, pad_to_4, read_i32, write_object,
+    encode_latin1, pad_to_4, read_i32, tagged_contents, write_object,
 };
 use crate::path_entry::Coord;
 use crate::selection::{Selection, selectable_bbox};
@@ -502,6 +502,11 @@ fn check_line_widths(
         match object {
             DrawObject::Path(path) => path.outline_width,
             DrawObject::Group(group) => group.children.iter().map(widest).max().unwrap_or(0),
+            DrawObject::Raw {
+                object_type: TAGGED,
+                payload,
+                ..
+            } => tagged_contents(payload).as_ref().map_or(0, widest),
             _ => 0,
         }
     }
@@ -528,6 +533,11 @@ fn scale_line_widths(object: &mut DrawObject, by: f64) {
                 scale_line_widths(child, by);
             }
         }
+        DrawObject::Raw {
+            object_type: TAGGED,
+            payload,
+            ..
+        } => edit_tagged_contents(payload, |object| scale_line_widths(object, by)),
         _ => {}
     }
 }
@@ -556,6 +566,12 @@ fn make_transformable(object: &mut DrawObject) {
                 };
             }
         }
+        // `!Draw` leaves these alone (`0x27988`, `0x2853c`): see `docs/fixes.md`.
+        DrawObject::Raw {
+            object_type: TAGGED,
+            payload,
+            ..
+        } => edit_tagged_contents(payload, make_transformable),
         _ => {}
     }
 }
@@ -688,6 +704,9 @@ fn rotate_object(object: &mut DrawObject, rotation: Rotation, about: Option<Coor
             bbox: stored,
             payload,
         } => match *object_type {
+            TAGGED => edit_tagged_contents(payload, |object| {
+                rotate_object(object, rotation, Some(centre));
+            }),
             SPRITE => {
                 let corner = truncate(turned - size(bbox) / 2.0);
                 set_bbox(payload, stored, place(corner, size(bbox)));
@@ -738,6 +757,9 @@ fn stretch_object(object: &mut DrawObject, stretch: Stretch, about: Option<Coord
             bbox: stored,
             payload,
         } => match *object_type {
+            TAGGED => edit_tagged_contents(payload, |object| {
+                stretch_object(object, stretch, Some(origin));
+            }),
             SPRITE => set_bbox(payload, stored, stretch_sprite_box(bbox, stretch, origin)),
             TEXT_AREA => stretch_text_area(payload, stored, stretch, origin),
             TRANSFORMED_TEXT if payload.len() >= field::TEXT_STRING => {
@@ -929,6 +951,10 @@ pub(crate) fn update_bbox(object: &mut DrawObject, fonts: &dyn FontMetrics) {
             payload,
         } => {
             let new = match *object_type {
+                TAGGED => {
+                    edit_tagged_contents(payload, |object| update_bbox(object, fonts));
+                    tagged_contents(payload).as_ref().and_then(selectable_bbox)
+                }
                 TRANSFORMED_TEXT if payload.len() >= field::TEXT_STRING => {
                     Some(transformed_text_bbox(payload, fonts))
                 }

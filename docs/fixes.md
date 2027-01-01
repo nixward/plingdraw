@@ -246,6 +246,16 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
 - **Port:** moves the object in it. `translate_object` in `src/transform.rs`.
 - **Test:** `stage3_tagged_objects_move_with_their_contents`.
 
+### Rotating, stretching and styling tagged objects
+
+- **`!Draw`:** a tagged object does not change when it is rotated, stretched or given another style, by itself or in a
+  group (`0x27988`, `0x2853C`, `0x3ABE4`). It has no handle for rotating.
+- **Known from:** the code only.
+- **Port:** changes the object in it as if it were by itself, and shows its style. The data after that object stays as it
+  is. Convert to path still leaves tagged objects alone. `rotate_object`, `stretch_object`, `scale_line_widths` and
+  `update_bbox` in `src/transform.rs`, `change_object` in `src/style.rs`, `can_rotate` in `src/selection.rs`.
+- **Test:** `stage3_what_is_in_a_tagged_object_changes_as_it_would_by_itself`.
+
 ### Pasting or inserting text in tagged objects
 
 - **`!Draw`:** does not change the font number of text in a tagged object to that of the drawing it is pasted or

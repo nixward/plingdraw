@@ -3,7 +3,7 @@
 //! Objects are picked by bounding box, never by outline. A selected object also
 //! has a rotate handle at its top right and a stretch handle at its bottom right.
 
-use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawObject};
+use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawObject, TAGGED, tagged_contents};
 use crate::path_entry::Coord;
 
 /// Width and height of the rotate and stretch handles, in OS units (`0x2033c`).
@@ -266,6 +266,12 @@ pub(crate) fn can_rotate(object: &DrawObject) -> bool {
         DrawObject::Text(text) => text.font_id != 0,
         DrawObject::Path(_) => true,
         DrawObject::Group(group) => group.children.iter().any(can_rotate),
+        // `!Draw` has no handle for these: see `docs/fixes.md`.
+        DrawObject::Raw {
+            object_type: TAGGED,
+            payload,
+            ..
+        } => tagged_contents(payload).as_ref().is_some_and(can_rotate),
         DrawObject::Raw { object_type, .. } => matches!(object_type, 2 | 5 | 12..=16),
         DrawObject::FontTable(_) | DrawObject::Options(_) => false,
     }

@@ -12,6 +12,7 @@ use kurbo::{Affine, BezPath, Point, Rect};
 use plingdraw::drawfile::*;
 use plingdraw::path_entry::Coord;
 use plingdraw::selection::{HitScale, Part, Selection};
+use plingdraw::style::{ShownStyle, StyleChange, change_selection};
 use plingdraw::transform::*;
 
 const STEPS: [&[u8]; 6] = [
@@ -373,5 +374,88 @@ fn stage3_objects_with_missing_data_are_left_alone() {
         );
         stretch(&mut doc, &selection, Stretch { x: -1.0, y: 1.0 }, &NoFonts).unwrap();
         assert_eq!(doc, [original]);
+    }
+}
+
+const TAG_DATA: &[u8] = b"data for the tag";
+
+fn box_of(object: &DrawObject) -> DrawBBox {
+    match object {
+        DrawObject::Text(text) => text.bbox,
+        DrawObject::Path(path) => path.bbox,
+        DrawObject::Group(group) => group.bbox,
+        DrawObject::Raw { bbox, .. } => bbox.unwrap(),
+        other => panic!("not expected: {other:?}"),
+    }
+}
+
+/// An object in a tagged object, with data after it.
+fn tagged(contents: &DrawObject) -> DrawObject {
+    let bbox = box_of(contents);
+    let corners = [bbox.x0, bbox.y0, bbox.x1, bbox.y1];
+    let mut payload: Vec<u8> = corners.iter().flat_map(|edge| edge.to_le_bytes()).collect();
+    payload.extend(0x1234_u32.to_le_bytes());
+    let document = DrawDocument {
+        major_version: 201,
+        minor_version: 0,
+        creator: *b"test        ",
+        bbox,
+        objects: vec![contents.clone()],
+    };
+    payload.extend(&document.to_bytes()[40..]);
+    payload.extend(TAG_DATA);
+    DrawObject::Raw {
+        object_type: 7,
+        bbox: Some(bbox),
+        payload,
+    }
+}
+
+/// In `!Draw` tagged objects stay as they are: see `docs/fixes.md`.
+#[test]
+fn stage3_what_is_in_a_tagged_object_changes_as_it_would_by_itself() {
+    let plain = step(0);
+    let all = everything(&plain);
+    let blue = DrawColor::from_rgb(0, 0, 255);
+    type Change<'a> = &'a dyn Fn(&mut Vec<DrawObject>);
+    let changes: [Change<'_>; 7] = [
+        &|doc| transform(doc, &all, TransformEntry::Rotate(30.0), &NoFonts).unwrap(),
+        &|doc| transform(doc, &all, TransformEntry::ScaleX(1.5), &NoFonts).unwrap(),
+        // Mirroring turns text and sprites into other types.
+        &|doc| transform(doc, &all, TransformEntry::ScaleY(-2.0), &NoFonts).unwrap(),
+        &|doc| transform(doc, &all, TransformEntry::ScaleLines(3.0), &NoFonts).unwrap(),
+        &|doc| transform(doc, &all, TransformEntry::Magnify(0.5), &NoFonts).unwrap(),
+        &|doc| change_selection(doc, &all, &StyleChange::LineColour(blue), &NoFonts),
+        &|doc| change_selection(doc, &all, &StyleChange::TextColour(blue), &NoFonts),
+    ];
+    for (number, change) in changes.iter().enumerate() {
+        for depth in 1..=2 {
+            let wrap = |doc: &[DrawObject]| -> Vec<_> {
+                let wrap = |object: &DrawObject| (0..depth).fold(object.clone(), |o, _| tagged(&o));
+                let (settings, drawn) = doc.split_at(3);
+                let drawn = drawn.iter().map(wrap);
+                settings.iter().cloned().chain(drawn).collect()
+            };
+            let mut expected = plain.clone();
+            change(&mut expected);
+            assert_ne!(expected, plain, "change {number} does nothing");
+            let mut doc = wrap(&plain);
+            change(&mut doc);
+            assert_eq!(doc, wrap(&expected), "change {number}, depth {depth}");
+        }
+    }
+
+    // The style that is shown, and the handle for rotating, are those of the contents too.
+    for (index, object) in plain.iter().enumerate().skip(3) {
+        let select = |doc: &[DrawObject]| {
+            let mut one = Selection::default();
+            one.add(0);
+            let bbox = box_of(&doc[0]);
+            let scale = HitScale::new(1.0);
+            let handle = one.hit(doc, (bbox.x1 + 2000, bbox.y1 + 2000), scale);
+            (ShownStyle::of_selection(doc, &one), handle)
+        };
+        let alone = std::slice::from_ref(object);
+        assert_eq!(select(&[tagged(object)]), select(alone), "object {index}");
     }
 }
