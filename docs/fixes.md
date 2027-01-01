@@ -463,6 +463,15 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
   follows a locked grid. `View::bottom_left` in `src/view.rs`.
 - **Test:** `stage4_shift_f2_inserts_and_f2_opens`.
 
+### Text that replaces a text area
+
+- **`!Draw`:** a text file replaces the text of a text area at the place where it goes, even if the area is behind other objects
+  (`0x2666C`), and also with `⇧F2`, when the user has not pointed at anything.
+- **Known from:** the live program, in `tests/data/draw147_insert_2.aff`.
+- **Port:** the text is replaced only if the file is dropped on an area that is the topmost object there. Otherwise a new area
+  is added. `text_area_at` in `src/import.rs`.
+- **Test:** `stage4_text_only_replaces_that_of_a_text_area_it_is_dropped_on`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

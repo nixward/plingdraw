@@ -301,18 +301,14 @@ pub(crate) fn text_area(text: &[u8], count: usize, replaced: Option<&DrawObject>
     raw(TEXT_AREA, bbox, payload)
 }
 
-/// The topmost text area at this point, even if there are other objects above it.
+/// The text area at this point, unless there is another object above it. `!Draw` finds it even
+/// then (`0x2666c`): see `docs/fixes.md`.
 pub(crate) fn text_area_at(objects: &[DrawObject], at: Coord, scale: HitScale) -> Option<usize> {
-    let mut below = objects.len();
-    while let Some(index) = topmost_at(&objects[..below], at, scale) {
-        if matches!(&objects[index], DrawObject::Raw { object_type: TEXT_AREA, payload, .. }
+    let is_area = |object: &DrawObject| {
+        matches!(object, DrawObject::Raw { object_type: TEXT_AREA, payload, .. }
             if text_area_colours(payload).is_some())
-        {
-            return Some(index);
-        }
-        below = index;
-    }
-    None
+    };
+    topmost_at(objects, at, scale).filter(|&index| is_area(&objects[index]))
 }
 
 /// Moves objects so that the bottom left of the box around them is here (`0xc9fc`).

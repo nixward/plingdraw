@@ -527,7 +527,7 @@ impl PlingDrawApp {
     /// Adds files to the drawing in one step, and selects what was in them (`0x164a8`).
     ///
     /// The bottom left of each goes where they were dropped, or if that is `None`, at the bottom
-    /// left of what can be seen. `!Draw` uses the origin then, and dropped files replace the
+    /// left of what can be seen. Text dropped on a text area replaces its text. `!Draw` uses the origin then, and dropped files replace the
     /// selection: see `docs/fixes.md`.
     pub fn insert_files(&mut self, files: &[PathBuf], dropped_at: Option<Coord>) {
         let is_empty = !self.has_objects();
@@ -601,7 +601,8 @@ impl PlingDrawApp {
                 Contents::Line(text) => vec![import::line(text, &self.style.text, &self.fonts)],
                 Contents::Area(text, columns) => {
                     // Only areas that were there before, and each only once.
-                    let under = import::text_area_at(&objects[..before], at, scale);
+                    let under = dropped_at
+                        .and_then(|at| import::text_area_at(&objects[..before], at, scale));
                     let under = under.filter(|under| !replaced_areas.contains(under));
                     let area = import::text_area(&text, columns, under.map(|i| &objects[i]));
                     add_area_fonts(&mut self.fonts, std::slice::from_ref(&area));

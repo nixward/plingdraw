@@ -113,7 +113,7 @@ font is a stretched DejaVu Sans Mono, which takes the same space but does not lo
 
 ### Quirks that are copied
 
-41 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
+40 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
 `!Draw`, they need something that a DrawFile cannot hold, or a change would hardly help anyone. For example:
 
 - Rotating a path also moves it one unit down and left each time.
@@ -153,6 +153,7 @@ program, and "code" that it was only read from its code.
 
 - Inserting a file or pasting objects completes the text, path or shape being entered, instead of abandoning it.
 - Files dropped on the window go to the pointer, instead of replacing the selected objects.
+- A text file replaces the text of a text area only if it is dropped on one that is on top.
 - Clicking on nothing, or looking at the points of a path, is no longer an undo step that stops redo.
 - Tagged objects move, rotate, stretch and change style with the selection, and text in them keeps its font when it is pasted or inserted.
 - Shift-dragging the first control point of an open path does not change its far end.

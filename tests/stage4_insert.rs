@@ -212,6 +212,29 @@ fn stage4_inserting_keeps_the_selected_objects() {
     assert_eq!(app.select_tool().selection().objects(), [0, 1, 2, 3]);
 }
 
+/// `!Draw` replaces the text in all of these.
+#[test]
+fn stage4_text_only_replaces_that_of_a_text_area_it_is_dropped_on() {
+    let mut app = PlingDrawApp::default();
+    insert(&mut app, "many,fff", (0, 0));
+    insert(&mut app, "cols,fff", (0, 0));
+    assert_eq!(app.objects().len(), 1);
+
+    // Behind another object.
+    insert(&mut app, "spr,ff9", (0, 0));
+    let before = app.objects().to_vec();
+    insert(&mut app, "many,fff", (0, 0));
+    assert_eq!(app.objects().len(), 3);
+    assert_eq!(app.objects()[..2], before);
+
+    // With `⇧F2`, where the user has not pointed at anything.
+    let mut app = PlingDrawApp::default();
+    for count in 1..=2 {
+        app.insert_files(&[input("many,fff")], None);
+        assert_eq!(app.objects().len(), count);
+    }
+}
+
 #[test]
 fn stage4_files_that_cannot_be_inserted_change_nothing() {
     let folder = Folder::new("insert-bad");
