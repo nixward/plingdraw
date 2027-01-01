@@ -262,7 +262,7 @@ impl PlingDrawApp {
                 Some(Drag::Box(kind, from))
             } else if let Some(points) = &mut self.points {
                 let objects = &self.document.objects;
-                let started = response.drag_started_by(adjust)
+                let started = response.drag_started_by(select)
                     && points.start_drag(objects, start.at, scale, modifiers.shift);
                 started.then_some(Drag::Point)
             } else if self.tool != Tool::Select {
@@ -383,7 +383,9 @@ impl PlingDrawApp {
         }
 
         if self.points.is_some() {
-            self.press_points(press.button, double, pointer.at, scale);
+            if press.button == PointerButton::Primary {
+                self.press_points(double, pointer.at, scale);
+            }
             return;
         }
         match self.tool {
@@ -462,19 +464,12 @@ impl PlingDrawApp {
         self.add_path(path);
     }
 
-    /// Handles a button pressed while points are edited (`0x10e98`, `0x10ef8`, `0x10f9c`).
-    fn press_points(&mut self, button: PointerButton, double: bool, at: Coord, scale: HitScale) {
-        let Some(points) = &mut self.points else {
-            return;
-        };
-        let goes_on = match button {
-            PointerButton::Primary => false,
-            PointerButton::Secondary => {
-                points.press_adjust(&mut self.document.objects, at, scale, double)
-            }
-            _ => true,
-        };
-        if !goes_on {
+    /// Handles the left button while points are edited. In `!Draw` it is ADJUST that does this
+    /// (`0x10e98`, `0x10ef8`, `0x10f9c`): see `docs/fixes.md`.
+    fn press_points(&mut self, double: bool, at: Coord, scale: HitScale) {
+        if let Some(points) = &mut self.points
+            && !points.press(&mut self.document.objects, at, scale, double)
+        {
             self.finish_points(true);
         }
     }

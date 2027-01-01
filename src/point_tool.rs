@@ -76,7 +76,7 @@ impl PointTool {
         self.drag.is_some()
     }
 
-    /// Whether an ADJUST drag from here would move a point.
+    /// Whether a drag from here would move a point.
     pub fn is_on_point(&self, objects: &[DrawObject], at: Coord, scale: HitScale) -> bool {
         self.path(objects)
             .is_some_and(|path| point_at(path, at, scale).is_some())
@@ -89,9 +89,10 @@ impl PointTool {
         }
     }
 
-    /// ADJUST is pressed. Returns false if that finishes editing.
+    /// The left button is pressed. It picks a point or goes on to another path, and a second press
+    /// goes on to the path below. Returns false if there is nothing here, which finishes editing.
     #[must_use]
-    pub fn press_adjust(
+    pub fn press(
         &mut self,
         objects: &mut [DrawObject],
         at: Coord,
@@ -105,7 +106,7 @@ impl PointTool {
         self.edit.adjust_click(objects, at, scale)
     }
 
-    /// Starts a drag with ADJUST, if there is a point at `at`, which must not be snapped.
+    /// Starts a drag, if there is a point at `at`, which must not be snapped.
     pub fn start_drag(
         &mut self,
         objects: &[DrawObject],

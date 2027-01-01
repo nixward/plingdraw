@@ -28,6 +28,8 @@ const A: Pos2 = pos2(200.0, 200.0);
 const B: Pos2 = pos2(300.0, 200.0);
 const C: Pos2 = pos2(300.0, 300.0);
 const D: Pos2 = pos2(400.0, 330.0);
+/// Where there is nothing.
+const OUTSIDE: Pos2 = pos2(600.0, 480.0);
 
 struct Driver {
     app: PlingDrawApp,
@@ -186,10 +188,17 @@ impl Driver {
     }
 
     fn drag(&mut self, from: Pos2, to: Pos2, modifiers: Modifiers) {
-        self.button(from, ADJUST, true, modifiers);
+        self.button(from, SELECT, true, modifiers);
         self.frame(modifiers, vec![Event::PointerMoved(from.lerp(to, 0.5))]);
         self.frame(modifiers, vec![Event::PointerMoved(to)]);
-        self.button(to, ADJUST, false, modifiers);
+        self.button(to, SELECT, false, modifiers);
+        self.wait();
+    }
+
+    /// Edits the path at a point, which is picked.
+    fn edit_at(&mut self, at: Pos2) {
+        self.click(at, ADJUST);
+        assert!(self.editing());
         self.wait();
     }
 
@@ -266,14 +275,20 @@ fn square(x: i32, y: i32, size: i32) -> BezPath {
 }
 
 #[test]
-fn stage4_adjust_edits_the_path_at_the_pointer_and_select_finishes() {
+fn stage4_the_left_button_drags_points_and_finishes_outside_the_path() {
     let mut driver = Driver::with_line();
+    driver.edit_at(B);
     // The same press picks the point and can drag it.
     driver.drag(B, D, NONE);
     assert!(driver.editing());
     assert_eq!(driver.end(0, 1), driver.in_drawing(D));
     assert_eq!(driver.end(0, 2), driver.in_drawing(C));
+    // A click on a point, or inside the path, goes on.
     driver.click(A, SELECT);
+    driver.wait();
+    driver.click(B + vec2(-20.0, 20.0), SELECT);
+    assert!(driver.editing());
+    driver.click(OUTSIDE, SELECT);
     assert!(!driver.editing() && driver.app.draw_tool().is_empty());
     assert_eq!(driver.app.tool(), LINE);
     assert!(driver.selected().is_empty());
@@ -297,7 +312,7 @@ fn stage4_adjust_while_drawing_goes_on_to_edit_the_path() {
     driver.wait();
     driver.drag(B, D, NONE);
     assert_eq!(driver.end(0, 1), driver.in_drawing(D));
-    driver.click(C, SELECT);
+    driver.click(OUTSIDE, SELECT);
     // What was drawn and what was edited are two steps.
     driver.key(NONE, Key::F8);
     assert_eq!(driver.end(0, 1), driver.in_drawing(B));
@@ -332,7 +347,7 @@ fn stage4_edit_points_needs_one_path_and_selects_it_again() {
         assert!(driver.editing());
         assert!(driver.selected().is_empty());
         driver.drag(C, D, NONE);
-        driver.click(A, SELECT);
+        driver.click(OUTSIDE, SELECT);
         assert!(!driver.editing());
         assert_eq!(driver.selected(), [0]);
         assert_eq!(driver.app.tool(), Tool::Select);
@@ -352,7 +367,7 @@ fn stage4_a_session_is_one_undo_step_if_it_changes_anything() {
     driver.drag(A, B, NONE);
     assert!(!driver.app.can_undo());
     assert_eq!(driver.end(0, 0), driver.in_drawing(B));
-    driver.click(C, SELECT);
+    driver.click(OUTSIDE, SELECT);
     let after = driver.app.objects().to_vec();
     driver.key(NONE, Key::F8);
     assert_eq!(driver.app.objects(), before);
@@ -362,11 +377,11 @@ fn stage4_a_session_is_one_undo_step_if_it_changes_anything() {
 
     // A session that changes nothing is not a step, and what was undone can still be redone.
     driver.key(CTRL, Key::E);
-    driver.click(C, SELECT);
+    driver.click(OUTSIDE, SELECT);
     driver.key(NONE, Key::F8);
     assert_eq!(driver.app.objects(), before);
     driver.key(CTRL, Key::E);
-    driver.click(C, SELECT);
+    driver.click(OUTSIDE, SELECT);
     driver.key(NONE, Key::F9);
     assert_eq!(driver.app.objects(), after);
 }
@@ -388,7 +403,7 @@ fn stage4_undo_keys_reverse_each_change_to_the_points() {
     assert_eq!(driver.end(0, 1), driver.in_drawing(B));
     driver.key(CTRL, Key::Y);
     assert_eq!(driver.end(0, 1), driver.in_drawing(D));
-    driver.click(C, SELECT);
+    driver.click(OUTSIDE, SELECT);
     let bbox = driver.path(0).bbox;
     assert!(f64::from(bbox.x1) >= driver.in_drawing(D).0);
 }
@@ -430,7 +445,7 @@ fn stage4_choosing_select_while_editing_selects_the_path_again() {
 #[test]
 fn stage4_path_edit_keys_change_the_picked_segment_like_draw() {
     let mut driver = Driver::with_line();
-    driver.click(B, ADJUST);
+    driver.edit_at(B);
     driver.key(CTRL, Key::F8);
     assert_eq!(driver.kinds(0), "MCL");
     driver.key(CTRL, Key::F9);
@@ -482,8 +497,7 @@ fn stage4_shift_turns_both_control_points_and_does_not_zoom() {
         let mut driver = Driver::open(std::slice::from_ref(&curve), 0);
         driver.key(CTRL, Key::F9);
         let middle = driver.on_screen(100_000, 300_000);
-        driver.click(middle, ADJUST);
-        driver.wait();
+        driver.edit_at(middle);
         let zoom = driver.app.view().zoom().factor().value();
         let from = driver.on_screen(80_000, 320_000);
         driver.drag(from, from + vec2(0.0, 20.0), modifiers);
@@ -498,6 +512,7 @@ fn stage4_shift_turns_both_control_points_and_does_not_zoom() {
 #[test]
 fn stage4_dragged_points_snap_to_a_locked_grid() {
     let mut driver = Driver::with_line();
+    driver.edit_at(B);
     driver.key(SHIFT, Key::F1);
     driver.drag(B, D + vec2(3.0, 5.0), NONE);
     let (x, y) = driver.end(0, 1);
@@ -509,29 +524,30 @@ fn stage4_dragged_points_snap_to_a_locked_grid() {
 #[test]
 fn stage4_escape_puts_a_dragged_point_back() {
     let mut driver = Driver::with_line();
-    driver.button(B, ADJUST, true, NONE);
+    driver.edit_at(B);
+    driver.button(B, SELECT, true, NONE);
     driver.frame(NONE, vec![Event::PointerMoved(C)]);
     driver.frame(NONE, vec![Event::PointerMoved(D)]);
     driver.key(NONE, Key::Escape);
     driver.frame(NONE, vec![Event::PointerMoved(A)]);
-    driver.button(A, ADJUST, false, NONE);
+    driver.button(A, SELECT, false, NONE);
     assert!(driver.editing());
     assert_eq!(driver.end(0, 1), driver.in_drawing(B));
 
     // It was not a change, so undo reverses the one before it.
     driver.wait();
     driver.drag(B, C, NONE);
-    driver.button(C, ADJUST, true, NONE);
+    driver.button(C, SELECT, true, NONE);
     driver.frame(NONE, vec![Event::PointerMoved(D)]);
     driver.frame(NONE, vec![Event::PointerMoved(A)]);
     driver.key(NONE, Key::Escape);
-    driver.button(A, ADJUST, false, NONE);
+    driver.button(A, SELECT, false, NONE);
     driver.key(CTRL, Key::Z);
     assert_eq!(driver.end(0, 1), driver.in_drawing(B));
 }
 
 #[test]
-fn stage4_adjust_moves_on_to_another_path_or_finishes() {
+fn stage4_a_click_moves_on_to_another_path_or_finishes() {
     let paths = [
         square(60_000, 300_000, 30_000),
         square(120_000, 300_000, 30_000),
@@ -539,16 +555,16 @@ fn stage4_adjust_moves_on_to_another_path_or_finishes() {
     let mut driver = Driver::open(&paths, 0);
     driver.key(CTRL, Key::F9);
     let [left, right] = [75_000, 135_000].map(|x| driver.on_screen(x, 315_000));
-    driver.click(left, ADJUST);
+    driver.edit_at(left);
     assert_eq!(driver.app.point_tool().unwrap().object(), 1);
     // Each path that was changed gets a new box, whichever is edited at the end.
     let corner = driver.on_screen(90_000, 330_000);
     driver.wait();
     driver.drag(corner, corner - vec2(0.0, 20.0), NONE);
-    driver.click(right, ADJUST);
+    driver.click(right, SELECT);
     assert_eq!(driver.app.point_tool().unwrap().object(), 2);
     driver.wait();
-    driver.click(right - vec2(0.0, 150.0), ADJUST);
+    driver.click(right - vec2(0.0, 150.0), SELECT);
     assert!(!driver.editing());
     assert!(driver.path(1).bbox.y1 > 335_000);
     driver.key(NONE, Key::F8);
@@ -563,13 +579,14 @@ fn stage4_editing_without_a_change_does_not_modify_the_drawing() {
     driver.key(CTRL, Key::E);
     assert!(driver.editing());
     driver.wait();
-    driver.click(driver.on_screen(75_000, 315_000), SELECT);
+    driver.click(OUTSIDE, SELECT);
     assert!(!driver.editing() && !driver.app.is_modified());
 }
 
 #[test]
 fn stage4_saving_while_editing_updates_the_box_and_goes_on() {
     let mut driver = Driver::with_line();
+    driver.edit_at(B);
     driver.drag(B, D, NONE);
     let name = format!("plingdraw-points-save-{}.aff", std::process::id());
     let file = std::env::temp_dir().join(name);
@@ -582,7 +599,7 @@ fn stage4_saving_while_editing_updates_the_box_and_goes_on() {
     });
     assert!(f64::from(path.unwrap().bbox.x1) >= driver.in_drawing(D).0);
     assert!(driver.editing() && !driver.app.is_modified());
-    driver.click(C, SELECT);
+    driver.click(OUTSIDE, SELECT);
     assert!(!driver.app.is_modified());
 }
 
@@ -609,7 +626,7 @@ fn stage4_the_menu_at_the_pointer_is_about_the_point_there() {
 #[test]
 fn stage4_a_coordinate_can_be_typed() {
     let mut driver = Driver::with_line();
-    driver.click(B, ADJUST);
+    driver.edit_at(B);
     driver.key(NONE, Key::F5);
     driver.frames();
     assert!(driver.has_label("Inches") && driver.has_label("OK"));
@@ -645,7 +662,7 @@ fn stage4_a_coordinate_can_be_typed() {
 #[test]
 fn stage4_points_have_marks_and_the_picked_one_is_red() {
     let mut driver = Driver::with_line();
-    driver.click(B, ADJUST);
+    driver.edit_at(B);
     driver.key(CTRL, Key::F8);
     let marks = |driver: &Driver, colour: Color32| -> Vec<Pos2> {
         let shapes = driver.shapes.iter().filter_map(|shape| match shape {
@@ -670,7 +687,7 @@ fn stage4_points_have_marks_and_the_picked_one_is_red() {
             .iter()
             .any(|(text, _)| text.starts_with("Drag points"))
     );
-    driver.click(A + vec2(0.0, 80.0), SELECT);
+    driver.click(OUTSIDE, SELECT);
     driver.frames();
     assert!(marks(&driver, RED).is_empty());
 }
@@ -698,16 +715,16 @@ fn stage4_the_edited_path_is_only_shown_as_an_outline_like_draw() {
     assert!(!driver.is_drawn(old) && driver.is_drawn(other));
 
     // While the button is down, the segment is not where it was.
-    driver.button(B, ADJUST, true, NONE);
+    driver.button(B, SELECT, true, NONE);
     driver.frame(NONE, vec![Event::PointerMoved(B.lerp(D, 0.5))]);
     driver.frame(NONE, vec![Event::PointerMoved(D)]);
     assert_eq!(driver.end(0, 1), driver.in_drawing(D));
     assert!(!driver.is_drawn(old) && driver.is_drawn(other));
-    driver.button(D, ADJUST, false, NONE);
+    driver.button(D, SELECT, false, NONE);
     driver.wait();
 
     // Where it is now, once editing is finished.
-    driver.click(A, SELECT);
+    driver.click(OUTSIDE, SELECT);
     driver.frames();
     assert!(!driver.editing());
     assert!(!driver.is_drawn(old) && driver.is_drawn(other) && driver.is_drawn(new));

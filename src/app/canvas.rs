@@ -94,7 +94,7 @@ impl PlingDrawApp {
             None => {}
         }
         if self.points.is_some() {
-            return "Drag points with the right button. Click with the left to finish";
+            return "Drag points to move them. Click outside the path to finish";
         }
         match self.tool {
             Tool::Select if self.select.selection().is_empty() => {
