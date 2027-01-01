@@ -215,3 +215,39 @@ fn stage3_pasting_nothing_changes_nothing() {
     assert_eq!(doc, file!("paste"));
     assert_eq!(selection, select([5]));
 }
+
+/// The same font has number 1 in the drawing copied from, and 9 in the one pasted into.
+#[test]
+fn stage3_text_in_a_tagged_object_keeps_its_font_when_pasted() {
+    let tagged = |font_id: u8| {
+        let area = [0_i32, 0, 9000, 9000];
+        let text = [-1, 0, font_id.into(), 6400, 6400, 0, 0];
+        let mut words = area.to_vec();
+        words.extend([0x1234, 1, 8 + 16 + 28 + 4]);
+        words.extend(area);
+        words.extend(text);
+        let mut payload: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        payload.extend(b"abc\0data for the tag");
+        DrawObject::Raw {
+            object_type: 7,
+            bbox: Some(DrawBBox {
+                x0: 0,
+                y0: 0,
+                x1: 9000,
+                y1: 9000,
+            }),
+            payload,
+        }
+    };
+    let table = |id| {
+        DrawObject::FontTable(vec![FontEntry {
+            id,
+            name: "Homerton.Bold".into(),
+        }])
+    };
+    let clipboard = copy(&[table(1), tagged(1)], &select([1])).unwrap();
+    assert_eq!(clipboard.objects, [table(1), tagged(1)]);
+    let (mut doc, mut selection) = (vec![table(9)], Selection::default());
+    paste(&mut doc, &mut selection, &clipboard, (0, 0));
+    assert_eq!(doc, [table(9), tagged(9)]);
+}

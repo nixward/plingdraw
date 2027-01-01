@@ -246,6 +246,14 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
 - **Port:** moves the object in it. `translate_object` in `src/transform.rs`.
 - **Test:** `stage3_tagged_objects_move_with_their_contents`.
 
+### Pasting or inserting text in tagged objects
+
+- **`!Draw`:** does not change the font number of text in a tagged object to that of the drawing it is pasted or
+  inserted into (`0x14008`), so the text can change to another font.
+- **Known from:** the code only.
+- **Port:** changes the number there too. `for_each_font` in `src/clipboard.rs`.
+- **Test:** `stage3_text_in_a_tagged_object_keeps_its_font_when_pasted`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

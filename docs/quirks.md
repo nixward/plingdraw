@@ -44,7 +44,6 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Rectangle and ellipse: there is no minimum size, so a double-click leaves a shape with all its points in one place | `0x12F7C` | `src/shape_entry.rs` | Live | `stage3_shape_session_matches_draw` |
 | Convert to path: text with only spaces becomes an empty group, which can still be selected | `0x236E4` | `outlined` in `src/to_path.rs` | Live | `stage3_converted_spaces_leave_an_empty_group_like_draw` |
 | Paste over a selection that is the whole drawing: goes where it was copied from, not where the selection was | `0x164A8` | `paste` in `src/clipboard.rs` | Live | `stage3_paste_over_everything_ignores_the_selection_like_draw` |
-| Paste: text in a tagged object keeps its font number, so it can change font in another drawing | `0x14008` | `for_each_font` in `src/clipboard.rs` | Code | None |
 | Style menu: changing selected objects also changes the style of objects drawn later | `0x183AC` | `CurrentStyle::change` in `src/style.rs` | Live | `stage3_new_objects_get_the_last_style_chosen_like_draw` |
 | Style menu: undo puts back the selected objects, but not the style of objects drawn later | `0x183AC` | `PlingDrawApp::change_style` in `src/app.rs` | Code | `stage4_undo_does_not_change_the_style_of_new_text_back_like_draw` |
 | Style menu: typed numbers that are out of range are ignored, with no error | `0x184C8` | `in_range` in `src/style.rs` | Live | `stage3_typed_styles_out_of_range_are_ignored_like_draw` |

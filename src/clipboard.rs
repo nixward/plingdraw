@@ -5,7 +5,10 @@
 //! [`DrawDocument::parse`] convert to and from.
 
 use crate::arrange::{insert_selected, take};
-use crate::drawfile::{DRAW_MAJOR_VERSION, DrawDocument, DrawObject, FontEntry, VIEW_SETTINGS};
+use crate::drawfile::{
+    DRAW_MAJOR_VERSION, DrawDocument, DrawObject, FontEntry, TAGGED, VIEW_SETTINGS,
+    edit_tagged_contents,
+};
 use crate::path_entry::Coord;
 use crate::selection::{Selection, selectable_bbox};
 use crate::transform::{TRANSFORMED_TEXT, field, translate, union};
@@ -168,7 +171,8 @@ pub fn font_number(doc: &mut Vec<DrawObject>, selection: &mut Selection, name: &
 
 /// Visits the font number of each text object, including those in groups (`0x14008`).
 ///
-/// Tagged objects are left out, as in `!Draw`. A text area names its own fonts.
+/// `!Draw` leaves out text in tagged objects: see `docs/fixes.md`. A text area names its own
+/// fonts.
 pub(crate) fn for_each_font(objects: &mut [DrawObject], visit: &mut dyn FnMut(&mut u8)) {
     for object in objects {
         match object {
@@ -183,6 +187,13 @@ pub(crate) fn for_each_font(objects: &mut [DrawObject], visit: &mut dyn FnMut(&m
                     visit(font_id);
                 }
             }
+            DrawObject::Raw {
+                object_type: TAGGED,
+                payload,
+                ..
+            } => edit_tagged_contents(payload, |object| {
+                for_each_font(std::slice::from_mut(object), visit);
+            }),
             _ => {}
         }
     }
