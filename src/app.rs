@@ -16,7 +16,9 @@ use crate::drawfile::{
     DRAW_MAJOR_VERSION, DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, PathObject,
 };
 use crate::export::{ExportError, Format, page_pdf};
-use crate::file_chooser::{Chosen, ask_what_to_insert, ask_what_to_open, ask_where_to_save};
+use crate::file_chooser::{
+    Chosen, Parent, Request, ask_what_to_insert, ask_what_to_open, ask_where_to_save,
+};
 use crate::fonts::DrawingFonts;
 use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUnit};
 use crate::history::{History, Step, Tool};
@@ -168,7 +170,7 @@ struct Dropped {
 
 /// Asks for a file, starting from this file name or path. It can take as long as it needs,
 /// because it has a thread to itself.
-type AskForFile = dyn Fn(&Path) -> Chosen + Send + Sync;
+type AskForFile = dyn Fn(&Request) -> Chosen + Send + Sync;
 /// Gets the answer while the user is being asked for a file.
 type Answer = Receiver<Chosen>;
 
@@ -293,6 +295,8 @@ fn viewport_id(window: u32) -> ViewportId {
 struct Files {
     /// The window in which the user was asked for a file.
     asked_in: u32,
+    /// The first window of the app, if it is a real one.
+    parent: Option<Parent>,
     ask_where_to_save: Arc<AskForFile>,
     save_as: Option<Answer>,
     export: Option<(Exporting, Answer)>,
@@ -310,6 +314,7 @@ impl Default for Files {
     fn default() -> Self {
         Self {
             asked_in: 0,
+            parent: None,
             ask_where_to_save: Arc::new(ask_where_to_save),
             save_as: None,
             export: None,
@@ -1159,7 +1164,10 @@ impl PlingDrawApp {
 }
 
 impl eframe::App for PlingDrawApp {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        if self.files.parent.is_none() {
+            self.files.parent = Parent::new(frame);
+        }
         self.show(ui);
     }
 }

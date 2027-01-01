@@ -8,7 +8,7 @@ use egui::{
 use plingdraw::app::PlingDrawApp;
 use plingdraw::drawfile::{DrawDocument, DrawObject, FontEntry};
 use plingdraw::export::Format;
-use plingdraw::file_chooser::ChooserError;
+use plingdraw::file_chooser::{ChooserError, Request};
 use plingdraw::fonts::DrawingFonts;
 use plingdraw::grid::{GridAxes, GridAxis, GridUnit};
 use plingdraw::history::Tool;
@@ -415,7 +415,7 @@ fn stage4_cancelling_or_failing_to_save_changes_nothing() {
 #[test]
 fn stage4_the_user_is_told_if_the_desktop_cannot_ask_for_a_file() {
     let mut driver = Driver::new(None);
-    let missing = |_: &Path| Err(ChooserError::Missing);
+    let missing = |_: &Request| Err(ChooserError::Missing);
     driver.app.set_ask_where_to_save(missing);
     driver.app.set_ask_what_to_open(missing);
     driver.app.set_ask_what_to_insert(missing);

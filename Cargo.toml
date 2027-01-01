@@ -25,6 +25,7 @@ serde = "1"
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 base64 = "0.22"
 clipboard-rs = { version = "0.3.7", default-features = false }
+raw-window-handle = "0.6"
 x11rb = { version = "0.13", default-features = false }
 
 [dev-dependencies]

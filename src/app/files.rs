@@ -273,12 +273,18 @@ impl PlingDrawApp {
     }
 
     /// Replaces the window that asks where to save.
-    pub fn set_ask_where_to_save(&mut self, ask: impl Fn(&Path) -> Chosen + Send + Sync + 'static) {
+    pub fn set_ask_where_to_save(
+        &mut self,
+        ask: impl Fn(&Request) -> Chosen + Send + Sync + 'static,
+    ) {
         self.files.ask_where_to_save = Arc::new(ask);
     }
 
     /// Replaces the window that asks what to open.
-    pub fn set_ask_what_to_open(&mut self, ask: impl Fn(&Path) -> Chosen + Send + Sync + 'static) {
+    pub fn set_ask_what_to_open(
+        &mut self,
+        ask: impl Fn(&Request) -> Chosen + Send + Sync + 'static,
+    ) {
         self.files.ask_what_to_open = Arc::new(ask);
     }
 
@@ -301,7 +307,7 @@ impl PlingDrawApp {
     /// Replaces the window that asks what to insert.
     pub fn set_ask_what_to_insert(
         &mut self,
-        ask: impl Fn(&Path) -> Chosen + Send + Sync + 'static,
+        ask: impl Fn(&Request) -> Chosen + Send + Sync + 'static,
     ) {
         self.files.ask_what_to_insert = Arc::new(ask);
     }
@@ -395,13 +401,21 @@ impl PlingDrawApp {
         path.unwrap_or_else(|| PathBuf::from(DEFAULT_NAME))
     }
 
+    /// The window in use, for those of the desktop to stay in front of. `egui` only says what the
+    /// first one is.
+    fn parent(&self) -> Option<Parent> {
+        let parent = self.files.parent.as_ref();
+        parent.filter(|_| self.window.id == 0).cloned()
+    }
+
     fn ask_for_file(&self, ask: &Arc<AskForFile>, start: PathBuf, ctx: &egui::Context) -> Answer {
         let (sender, answer) = channel();
         let ask = Arc::clone(ask);
+        let parent = self.parent();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             // Nobody is waiting if the drawing was replaced.
-            let _ = sender.send(ask(&start));
+            let _ = sender.send(ask(&Request { start, parent }));
             ctx.request_repaint();
         });
         answer
@@ -582,8 +596,10 @@ impl PlingDrawApp {
         };
         let title = self.start_path();
         let title = title.file_name().unwrap_or_default().to_string_lossy();
+        let parent = self.parent().as_ref().map(Parent::portal_name);
         let job = Job {
             title: title.into_owned(),
+            parent: parent.unwrap_or_default(),
             paper: size.map(|size| format!("iso_{size:?}").to_ascii_lowercase()),
             size: (millimetres(page.x0, page.x1), millimetres(page.y0, page.y1)),
             pdf,

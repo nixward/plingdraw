@@ -33,6 +33,8 @@ pub enum PrintError {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Job {
     pub title: String,
+    /// The portal's name for the window that prints, or nothing.
+    pub parent: String,
     /// The name of the paper for the desktop, if it is one of the usual sizes.
     pub paper: Option<String>,
     /// Width and height in millimetres.
@@ -68,7 +70,7 @@ pub fn print(job: &Job) -> Result<bool, PrintError> {
 async fn send(job: &Job) -> Result<bool, PrintError> {
     let file = unnamed_file(&job.pdf)?;
     let connection = Connection::session().await?;
-    let (parent, title) = ("", job.title.as_str());
+    let (parent, title) = (job.parent.as_str(), job.title.as_str());
 
     let answer = ask(&connection, "PreparePrint", |options| {
         (parent, title, Values::new(), job.page_setup(), options)
@@ -151,6 +153,7 @@ mod tests {
     fn the_paper_is_upright_and_the_page_is_turned() {
         let job = Job {
             title: String::new(),
+            parent: String::new(),
             paper: Some("iso_a4".to_owned()),
             size: (297.0, 210.0),
             pdf: Vec::new(),
