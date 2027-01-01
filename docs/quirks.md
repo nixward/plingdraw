@@ -12,6 +12,8 @@ any of it without asking the user.** Mistakes that the port does fix are in [fix
 - "Live" means it was seen in the running program or in a file it saved. "Code" means it was only read from
   the disassembly, so it is worth trying in the live program before relying on it.
 - If the user decides to fix a quirk, move its entry to `fixes.md`.
+- On 1 January 2027 the user had all of these reviewed. Those left here were kept because fixing them would make drawings
+  look or measure differently in `!Draw`, would need something that a DrawFile cannot hold, or would hardly help anyone.
 
 ## Results that look slightly wrong
 

@@ -1,7 +1,7 @@
 # Fixes: where the port differs from `!Draw` on purpose
 
 `plingdraw` copies `!Draw` 1.47, mistakes included, unless a mistake is listed under
-[Fixed](#fixed). The odd behaviour it copies is in [quirks.md](quirks.md). Check both files before changing behaviour that looks wrong, and before treating a
+[Fixed](#fixed) or [Quirks changed for users](#quirks-changed-for-users). The odd behaviour it copies is in [quirks.md](quirks.md). Check both files before changing behaviour that looks wrong, and before treating a
 difference from a reference file as a bug in the port.
 
 How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
