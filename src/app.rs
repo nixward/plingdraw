@@ -2532,6 +2532,7 @@ impl PlingDrawApp {
                 &mut pixmap.as_mut(),
                 paper.outer_limits(),
                 paper.inner_limits(&self.printer),
+                paper.sheet(),
                 transform,
             );
         }

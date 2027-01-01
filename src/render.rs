@@ -98,10 +98,14 @@ pub fn render_document_to_pixmap(
 ///
 /// There is a strip along each edge, from the outer limits to the inner ones. Both ends
 /// are included, so a printer without margins still gives a line one pixel wide.
+///
+/// At the top and right of the sheet, `!Draw` puts that line just outside it, where it cannot be
+/// seen. Here it is just inside: see `docs/fixes.md`.
 pub fn render_paper_limits(
     pixmap: &mut PixmapMut<'_>,
     outer: DrawBBox,
     inner: DrawBBox,
+    sheet: DrawBBox,
     view: ViewTransform,
 ) {
     let pixel = |x: i32, y: i32| view.pixel(f64::from(x), f64::from(y));
@@ -109,7 +113,10 @@ pub fn render_paper_limits(
     let (outer_right, outer_top) = pixel(outer.x1, outer.y1);
     let (inner_left, inner_bottom) = pixel(inner.x0, inner.y0);
     let (inner_right, inner_top) = pixel(inner.x1, inner.y1);
-
+    let inside_right = i32::from(outer.x1 == sheet.x1);
+    let inside_top = i32::from(outer.y1 == sheet.y1);
+    let inner_right = inner_right.min(outer_right - inside_right);
+    let inner_top = inner_top.max(outer_top + inside_top);
     let (width, height) = (pixmap.width() as i32, pixmap.height() as i32);
     let mut paint = Paint {
         anti_alias: false,

@@ -297,6 +297,15 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
   see. `Paper::reset_limits` in `src/paper.rs`.
 - **Test:** `stage3_choosing_reset_again_changes_nothing`.
 
+### Paper limits at the edges of the sheet
+
+- **`!Draw`:** without margins, the lines at the top and right can be just off the sheet, so they cannot be seen
+  (`0xE600`).
+- **Known from:** the code only.
+- **Port:** draws those lines just inside the sheet. Limits elsewhere are where they were. `render_paper_limits` in
+  `src/render.rs`.
+- **Test:** `stage4_limits_at_the_edges_of_the_sheet_can_be_seen`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

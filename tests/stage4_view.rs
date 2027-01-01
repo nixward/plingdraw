@@ -177,7 +177,14 @@ fn limits(outer: DrawBBox, inner: DrawBBox) -> Vec<String> {
         scale: 1.0 / 512.0,
     };
     let pixels = |b: DrawBBox| area(b.x0 * 512, b.y0 * 512, b.x1 * 512, b.y1 * 512);
-    render_paper_limits(&mut pixmap.as_mut(), pixels(outer), pixels(inner), view);
+    let sheet = area(0, 0, 1 << 20, 1 << 20);
+    render_paper_limits(
+        &mut pixmap.as_mut(),
+        pixels(outer),
+        pixels(inner),
+        sheet,
+        view,
+    );
     let row = |row: &[tiny_skia::PremultipliedColorU8]| {
         row.iter()
             .map(|p| match (p.red(), p.green(), p.blue()) {
@@ -216,6 +223,43 @@ fn stage4_limits_without_margins_are_one_pixel_wide() {
     let rows = limits(page, page);
     assert_eq!(rows[3], "########");
     assert!(rows.iter().filter(|row| *row == "........").count() == 7);
+}
+
+#[test]
+fn stage4_limits_at_the_edges_of_the_sheet_can_be_seen() {
+    let (mut defaults, printer) = (NewDrawing::default(), Printer::default());
+    let mut view = View::new(&defaults, &printer);
+    for landscape in [false, true] {
+        for (multiplier, divider) in [(1, 8), (1, 3), (3, 8), (2, 7), (1, 1)] {
+            for command in [
+                ViewCommand::SetLandscape(landscape),
+                ViewCommand::SetZoom(ZoomFactor::new(multiplier, divider)),
+            ] {
+                view.apply(command, &mut defaults, &printer);
+            }
+            let (width, height) = view.sheet_size();
+            view.resize(width, height);
+            let (width, height) = (width as u32 / 2, height as u32 / 2);
+            let mut pixmap = Pixmap::new(width, height).unwrap();
+            pixmap.fill(Color::WHITE);
+            let paper = view.paper();
+            render_paper_limits(
+                &mut pixmap.as_mut(),
+                paper.outer_limits(),
+                paper.inner_limits(&printer),
+                paper.sheet(),
+                view.transform(0.5),
+            );
+            let grey = |x, y| pixmap.pixel(x, y).unwrap().red() == 0xdd;
+            let (x, y) = (width / 2, height / 2);
+            // Within the two pixels at each edge, as the sheet is rounded to whole pixels.
+            assert!(grey(0, y) || grey(1, y));
+            assert!(grey(width - 1, y) || grey(width - 2, y));
+            assert!(grey(x, 0) || grey(x, 1));
+            assert!(grey(x, height - 1) || grey(x, height - 2));
+            assert!(!grey(x, y));
+        }
+    }
 }
 
 /// Runs the app without a window.
