@@ -50,7 +50,7 @@ fn input(name: &str) -> PathBuf {
 }
 
 fn insert(app: &mut PlingDrawApp, name: &str, at: Coord) {
-    app.insert_files(&[input(name)], at);
+    app.insert_files(&[input(name)], Some(at));
 }
 
 fn drawn(objects: &[DrawObject]) -> Vec<DrawObject> {
@@ -198,7 +198,7 @@ fn stage4_an_insertion_is_one_step() {
 fn stage4_inserting_keeps_the_selected_objects() {
     let mut app = PlingDrawApp::default();
     let files = ["one,fff", "spr,ff9", "d72,c85", "cm,c85"].map(input);
-    app.insert_files(&files, (0, 0));
+    app.insert_files(&files, Some((0, 0)));
     app.undo();
     assert!(app.objects().is_empty(), "several files are one step");
     app.redo();
@@ -235,7 +235,7 @@ fn stage4_files_that_cannot_be_inserted_change_nothing() {
     insert(&mut app, "one,fff", (0, 0));
     let before = app.objects().to_vec();
     for file in &bad {
-        app.insert_files(std::slice::from_ref(file), (0, 0));
+        app.insert_files(std::slice::from_ref(file), Some((0, 0)));
         assert_eq!(app.objects(), before, "{}", file.display());
         assert_eq!(app.select_tool().selection().objects(), [0]);
     }
@@ -243,7 +243,7 @@ fn stage4_files_that_cannot_be_inserted_change_nothing() {
     assert!(!app.can_undo(), "no extra steps");
 
     // The rest are still inserted if one of them is bad.
-    app.insert_files(&[bad[0].clone(), input("spr,ff9")], (0, 0));
+    app.insert_files(&[bad[0].clone(), input("spr,ff9")], Some((0, 0)));
     assert_eq!(app.objects().len(), 1);
 }
 
@@ -251,7 +251,7 @@ fn stage4_files_that_cannot_be_inserted_change_nothing() {
 fn stage4_a_drawfile_inserted_into_an_empty_drawing_becomes_the_drawing() {
     let mut app = PlingDrawApp::default();
     let path = tests().join("data/draw147_insert_4.aff");
-    app.insert_files(&[path], (640, 640));
+    app.insert_files(&[path], Some((640, 640)));
     assert_eq!(app.objects(), drawn(&reference(4).objects), "not moved");
     assert!(!app.is_modified());
     assert!(!app.select_tool().selection().is_empty());
@@ -498,10 +498,15 @@ fn stage4_shift_f2_inserts_and_f2_opens() {
     driver.wait_for(|app| app.objects().len() > 1);
     assert!(!driver.app.can_undo() && !driver.app.is_modified());
     let before = driver.app.objects().len();
+    driver.key(Key::Num0, Modifiers::CTRL);
     driver.key(Key::F2, Modifiers::SHIFT);
     driver.wait_for(|app| app.objects().len() > before);
     assert_eq!(driver.app.objects().len(), before + 1);
-    assert_eq!(driver.corner(), (0, 0));
+    // The bottom of the sheet is out of sight, where `!Draw` would put it.
+    let view = driver.app.view();
+    let corner = view.to_drawing(0.0, f64::from(view.window().height));
+    assert!(corner.1 > 0);
+    assert_eq!(driver.corner(), corner);
     assert!(driver.app.can_undo() && driver.app.is_modified());
 }
 

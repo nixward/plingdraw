@@ -454,6 +454,15 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
   `PlingDrawApp::add_contents` in `src/app.rs`.
 - **Tests:** `stage4_inserting_keeps_the_selected_objects`, `stage4_dropped_files_go_to_the_pointer`.
 
+### Where a file is inserted
+
+- **`!Draw`:** a file inserted with `⇧F2` goes at the origin, at the bottom left of the sheet (`0x164A8`), which may be out of
+  sight.
+- **Known from:** the live program, in `tests/data/draw147_insert_1.aff`.
+- **Port:** it goes at the bottom left of the part of the sheet that can be seen, which is the origin if that is in view. It
+  follows a locked grid. `View::bottom_left` in `src/view.rs`.
+- **Test:** `stage4_shift_f2_inserts_and_f2_opens`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

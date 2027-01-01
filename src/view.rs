@@ -314,6 +314,12 @@ impl View {
         )
     }
 
+    /// The bottom left of what can be seen of the sheet, on the grid if it is locked.
+    pub fn bottom_left(&self) -> Coord {
+        let (x, y) = self.snap(self.to_drawing(0.0, f64::from(self.window.height)));
+        (x.max(0), y.max(0))
+    }
+
     /// Maps the drawing to the pixels of the window.
     ///
     /// The sheet always starts on a whole pixel.

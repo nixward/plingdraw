@@ -19,7 +19,7 @@ fn file(name: &str) -> PathBuf {
 fn inserted(names: &[&str]) -> Vec<DrawObject> {
     let mut app = PlingDrawApp::default();
     for name in names {
-        app.insert_files(&[file(&format!("insert/{name}"))], (0, 0));
+        app.insert_files(&[file(&format!("insert/{name}"))], Some((0, 0)));
     }
     app.objects().to_vec()
 }
@@ -98,7 +98,7 @@ fn stage4_the_source_of_a_text_area_is_saved() {
     let path = part.file_name(&folder.join("drawing.aff"));
     fs::write(&path, saved).unwrap();
     let mut app = PlingDrawApp::default();
-    app.insert_files(&[path], (0, 0));
+    app.insert_files(&[path], Some((0, 0)));
     fs::remove_dir_all(&folder).unwrap();
     assert!(app.objects() == &objects[..1]);
 

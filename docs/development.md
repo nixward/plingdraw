@@ -113,7 +113,7 @@ font is a stretched DejaVu Sans Mono, which takes the same space but does not lo
 
 ### Quirks that are copied
 
-42 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
+41 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
 `!Draw`, they need something that a DrawFile cannot hold, or a change would hardly help anyone. For example:
 
 - Rotating a path also moves it one unit down and left each time.
@@ -171,7 +171,7 @@ program, and "code" that it was only read from its code.
 - The isometric grid is drawn where points snap to, and a dense grid does not hide the drawing.
 - Paper limits follow the chosen paper size, all four lines can be seen, and Reset always resets them.
 - Zooming to a box with Zoom lock shows the whole box, and zooming in or out after that goes to the next of the usual steps.
-- Drawings open at the top of the sheet.
+- Drawings open at the top of the sheet, and files are inserted where they can be seen.
 - A new view starts as a copy of its window, and the zoom and grid that are saved are those of the window used to save.
 - Moving objects scrolls the window at its edges. A drag that starts near an edge does not scroll at once.
 
