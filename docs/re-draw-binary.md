@@ -969,6 +969,15 @@ the port:
 
 Save in the menu has only File. Selection, Sprites, Text area, PostScript and JPEG are not ported.
 
+## Exporting
+
+Implemented in `src/export.rs`. `!Draw` has nothing like this, so all of it is a choice of the port. The entries are in the
+Save menu, and use the same window for choosing a file as Save as. Exporting does not count as saving the drawing.
+
+- The file covers the boxes of the objects, with a point on each side, and not the sheet. It has no background, grid or
+  paper limits.
+- A PNG has 300 dots per inch, and says so in the file. Drawings that would need more than 64 million pixels have fewer.
+
 ## Opening
 
 Implemented in `load_file` in `src/app.rs`, with the settings in `View::open` and the kinds of file in `src/import.rs`. `0x164A8` loads a file, by its type, into a

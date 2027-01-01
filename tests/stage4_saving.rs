@@ -1,12 +1,13 @@
 //! Stage 4 Verification Tests:
 //! - Saved files are the same as those of `!Draw` 1.47
-//! - Saving and opening from the app, and the prompt before changes are lost
+//! - Saving, exporting and opening from the app, and the prompt before changes are lost
 
 use egui::{
     Event, Key, Modifiers, PointerButton, Pos2, ViewportCommand, ViewportEvent, ViewportId,
 };
 use plingdraw::app::PlingDrawApp;
 use plingdraw::drawfile::{DrawDocument, DrawObject, FontEntry};
+use plingdraw::export::Format;
 use plingdraw::fonts::DrawingFonts;
 use plingdraw::grid::{GridAxes, GridAxis, GridUnit};
 use plingdraw::history::Tool;
@@ -332,6 +333,35 @@ fn stage4_f3_saves_what_was_typed() {
     // Selecting is not.
     app.new_drawing();
     assert!(!app.is_modified() && app.objects().is_empty());
+}
+
+#[test]
+fn stage4_exporting_does_not_count_as_saving() {
+    for format in Format::ALL {
+        let folder = Folder::new(&format!("export {}", format.name()));
+        let file = folder.0.join("exported");
+        let mut driver = Driver::new(Some(file.clone()));
+        driver.choose("Save");
+        driver.choose(&format!("Export {}", format.name()));
+        driver.wait_for(|driver| {
+            let error = "there is nothing in the drawing";
+            driver.labels.iter().any(|(text, _)| text.contains(error))
+        });
+        assert!(folder.files().is_empty());
+
+        driver.type_line("exported");
+        driver.choose("Save");
+        driver.choose(&format!("Export {}", format.name()));
+        driver.wait_for(|_| file.exists());
+        driver.frames();
+        assert!(driver.app.is_modified() && has_text(&driver, "exported"));
+        assert!(driver.shows(&format!("Exported {}", file.display())));
+        // Save still asks where, as the drawing has no file.
+        fs::remove_file(&file).unwrap();
+        driver.key(Key::S, Modifiers::CTRL);
+        driver.wait_for(|driver| !driver.app.is_modified());
+        assert_eq!(texts(&file), ["exported"]);
+    }
 }
 
 #[test]

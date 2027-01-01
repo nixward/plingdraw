@@ -7,6 +7,7 @@ use crate::drawdefs::ZOOM_MAX;
 use crate::drawfile::{
     DRAW_MAJOR_VERSION, DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, TextObject,
 };
+use crate::export::Format;
 use crate::fonts::DrawingFonts;
 use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUnit};
 use crate::history::{History, Step, Tool};
@@ -138,6 +139,7 @@ pub struct PlingDrawApp {
     saved: Vec<DrawObject>,
     ask_where_to_save: Arc<AskForFile>,
     save_as: Option<Answer>,
+    export: Option<(Format, Answer)>,
     ask_what_to_open: Arc<AskForFile>,
     ask_what_to_insert: Arc<AskForFile>,
     open: Option<(Loading, Answer)>,
@@ -186,6 +188,7 @@ impl Default for PlingDrawApp {
             saved: Vec::new(),
             ask_where_to_save: Arc::new(ask_where_to_save),
             save_as: None,
+            export: None,
             ask_what_to_open: Arc::new(ask_what_to_open),
             ask_what_to_insert: Arc::new(ask_what_to_insert),
             open: None,
@@ -260,6 +263,7 @@ impl PlingDrawApp {
         self.saved = self.objects().to_vec();
         // An answer that comes later was for the last drawing.
         self.save_as = None;
+        self.export = None;
         self.open
             .take_if(|(loading, _)| *loading == Loading::Insert);
         self.dropped = None;
@@ -522,7 +526,7 @@ impl PlingDrawApp {
         if self.save_as.is_some() {
             return;
         }
-        self.save_as = Some(self.ask_for_file(&self.ask_where_to_save, ctx));
+        self.save_as = Some(self.ask_for_file(&self.ask_where_to_save, self.start_path(), ctx));
     }
 
     /// Asks what to open (`F2` or `^O`). The drawing stays until there is an answer, and after that if
@@ -538,20 +542,24 @@ impl PlingDrawApp {
 
     fn ask_what_to_load(&mut self, loading: Loading, ctx: &egui::Context) {
         // One window at a time.
-        if self.open.is_none() && self.save_as.is_none() {
+        if self.open.is_none() && self.save_as.is_none() && self.export.is_none() {
             let ask = match loading {
                 Loading::Open => &self.ask_what_to_open,
                 Loading::Insert => &self.ask_what_to_insert,
             };
-            self.open = Some((loading, self.ask_for_file(ask, ctx)));
+            self.open = Some((loading, self.ask_for_file(ask, self.start_path(), ctx)));
         }
     }
 
-    fn ask_for_file(&self, ask: &Arc<AskForFile>, ctx: &egui::Context) -> Answer {
+    /// The drawing's file, or the name suggested for one.
+    fn start_path(&self) -> PathBuf {
+        let path = self.loaded_path.clone();
+        path.unwrap_or_else(|| PathBuf::from(DEFAULT_NAME))
+    }
+
+    fn ask_for_file(&self, ask: &Arc<AskForFile>, start: PathBuf, ctx: &egui::Context) -> Answer {
         let (sender, answer) = channel();
         let ask = Arc::clone(ask);
-        let start = self.loaded_path.clone();
-        let start = start.unwrap_or_else(|| PathBuf::from(DEFAULT_NAME));
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             // Nobody is waiting if the drawing was replaced.
@@ -614,6 +622,53 @@ impl PlingDrawApp {
         }
     }
 
+    /// Makes a file for other programs. It does not count as saving the drawing. Returns whether
+    /// it worked.
+    pub fn export_file(&mut self, path: &Path, format: Format) -> bool {
+        // As when saving, the line being typed is part of the drawing.
+        let line = self.text.finish(&self.fonts);
+        self.add_text(line);
+        let exported = format.export(self.objects(), &self.fonts);
+        let written = exported
+            .map_err(|error| error.to_string())
+            .and_then(|file| save::write_file(path, &file).map_err(|error| error.to_string()));
+        self.status_message = match &written {
+            Ok(()) => format!("Exported {}", path.display()),
+            Err(error) => format!("Cannot export {}: {error}", path.display()),
+        };
+        written.is_ok()
+    }
+
+    /// Asks where to export.
+    fn export(&mut self, ctx: &egui::Context, format: Format) {
+        // One window at a time.
+        if self.open.is_none() && self.save_as.is_none() && self.export.is_none() {
+            let start = format.file_name(&self.start_path());
+            let answer = self.ask_for_file(&self.ask_where_to_save, start, ctx);
+            self.export = Some((format, answer));
+        }
+    }
+
+    /// Exports if the user has said where.
+    fn finish_export(&mut self) {
+        let Some((format, answer)) = &self.export else {
+            return;
+        };
+        let format = *format;
+        let path = match answer.try_recv() {
+            Ok(path) => path,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                self.status_message = "Cannot ask where to export".to_owned();
+                None
+            }
+        };
+        self.export = None;
+        if let Some(path) = path {
+            self.export_file(&path, format);
+        }
+    }
+
     /// Leaves the drawing, or asks first if it has changes that are not saved.
     fn ask_to_leave(&mut self, ctx: &egui::Context, leaving: Leaving) {
         if self.is_modified() {
@@ -668,6 +723,7 @@ impl PlingDrawApp {
     /// Draws one frame and handles its input.
     pub fn show(&mut self, ctx: &egui::Context) {
         self.finish_save_as(ctx);
+        self.finish_export();
         // `egui` would use the keys for zoom to change the size of the menus.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
         if ctx.input(|input| input.viewport().close_requested()) && !self.quitting {
@@ -691,6 +747,13 @@ impl PlingDrawApp {
                     for (text, command) in [("Save", Command::Save), ("Save as", Command::SaveAs)] {
                         if ui.button(label(text, command)).clicked() {
                             self.run(ui.ctx(), command);
+                            ui.close_menu();
+                        }
+                    }
+                    ui.separator();
+                    for format in Format::ALL {
+                        if ui.button(format!("Export {}", format.name())).clicked() {
+                            self.export(ui.ctx(), format);
                             ui.close_menu();
                         }
                     }

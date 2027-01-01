@@ -7,6 +7,7 @@ pub mod blend;
 pub mod clipboard;
 pub mod drawdefs;
 pub mod drawfile;
+pub mod export;
 pub mod fonts;
 pub mod grid;
 pub mod history;
