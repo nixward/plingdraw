@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # The same version as packaging/build-deb.sh.
+      - run: |
+          rustup toolchain install 1.93.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.93.1
+      # The fonts are compared with sizes from !Draw, and the programs draw exported files.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            fonts-dejavu-core fonts-urw-base35 ghostscript poppler-utils desktop-file-utils appstream
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ runner.os }}-1.93.1-${{ hashFiles('Cargo.lock') }}
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # Tests that need files from RISC OS are ignored: see build.rs.
+      - run: cargo test --locked
+      - run: desktop-file-validate packaging/plingdraw.desktop

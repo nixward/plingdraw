@@ -9,17 +9,12 @@ use plingdraw::drawfile::{
 use plingdraw::render::{ViewTransform, render_document_to_pixmap};
 use std::path::Path;
 
-const RPCEMU_DRAW_DIR: &str =
-    "/home/nick/RPCEmu/machines/New Machine/hostfs/!Boot/RO350Hook/Apps/!Draw";
+const RPCEMU_DRAW_DIR: &str = concat!(env!("PLINGDRAW_HOSTFS"), "/!Boot/RO350Hook/Apps/!Draw");
 
 #[test]
+#[cfg_attr(not(has_risc_os), ignore = "needs files from RISC OS")]
 fn stage0_rpcemu_draw_artifacts_and_aif_header_present() {
     let draw_dir = Path::new(RPCEMU_DRAW_DIR);
-    if !draw_dir.exists() {
-        // Allow running in isolated CI/sandbox environments without ~/RPCEmu mounted.
-        return;
-    }
-
     for required in [
         "!RunImage,ff8",
         "Templates,fec",

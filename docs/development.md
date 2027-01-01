@@ -45,6 +45,15 @@ went through the same steps:
 5. **Write down the findings,** saying whether each was seen in the live program or only read from the code.
 6. **Connect it to the app** later, with tests that send key presses and clicks to the app without opening a window.
 
+### Running the tests
+
+`cargo test` runs them all. Those that compare with files from RISC OS, which are not in the repository, are shown as ignored
+where the files are missing. They are looked for in `~/RPCEmu/machines/New Machine/hostfs`, or in `PLINGDRAW_HOSTFS`. See
+[build.rs](../build.rs). Some exported files are also drawn by Ghostscript and `pdftoppm`, if they are installed.
+
+GitHub runs the tests for each change to `main` and each pull request, without the files from RISC OS: see
+[ci.yml](../.github/workflows/ci.yml).
+
 ### Rules
 
 - **Stages with tests.** Each part has automated tests before the next one builds on it.

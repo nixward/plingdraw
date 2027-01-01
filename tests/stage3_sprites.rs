@@ -5,7 +5,7 @@ use plingdraw::drawfile::{DrawDocument, DrawObject};
 use plingdraw::sprite::{MaskFormat, Sprite, SpriteError, SpriteMode, parse_sprite_file};
 use std::path::{Path, PathBuf};
 
-const HOSTFS: &str = "/home/nick/RPCEmu/machines/New Machine/hostfs";
+const HOSTFS: &str = env!("PLINGDRAW_HOSTFS");
 const DRAW_DIR: &str = "!Boot/RO350Hook/Apps/!Draw";
 const DRAW_TUTOR_DIR: &str = "Documents/UserGuide/DrawTutor";
 
@@ -184,6 +184,7 @@ fn stage3_short_256_colour_palettes_are_expanded() {
 
 /// Some Acorn sprites carry the default 256 colours as an explicit palette.
 #[test]
+#[cfg_attr(not(has_risc_os), ignore = "needs files from RISC OS")]
 fn stage3_default_256_colours_match_acorns_palettes() {
     let all: Vec<u8> = (0..=255).collect();
     let decoded = pixels(row(28, 31, &all));
@@ -194,14 +195,13 @@ fn stage3_default_256_colours_match_acorns_palettes() {
         .flat_map(|path| parse_sprite_file(&std::fs::read(path).unwrap()).unwrap())
         .filter(|s| s.palette == defaults)
         .count();
-    assert!(files.is_empty() || matching >= 1);
+    assert!(matching >= 1);
 }
 
 #[test]
+#[cfg_attr(not(has_risc_os), ignore = "needs files from RISC OS")]
 fn stage3_select_icon_uses_desktop_colours() {
-    let Some(bytes) = hostfs(DRAW_DIR, "Sprites,ff9") else {
-        return;
-    };
+    let bytes = hostfs(DRAW_DIR, "Sprites,ff9").unwrap();
     let sprites = parse_sprite_file(&bytes).unwrap();
     let find = |name: &str| sprites.iter().find(|s| s.name == name).unwrap().to_rgba8();
     let select = find("tb_select");
@@ -273,10 +273,9 @@ fn stage3_sprite_file_uses_the_stored_first_offset() {
 }
 
 #[test]
+#[cfg_attr(not(has_risc_os), ignore = "needs files from RISC OS")]
 fn stage3_draw_sprite_files_have_the_documented_contents() {
-    let Some(bytes) = hostfs(DRAW_DIR, "Sprites,ff9") else {
-        return;
-    };
+    let bytes = hostfs(DRAW_DIR, "Sprites,ff9").unwrap();
     let sprites = parse_sprite_file(&bytes).unwrap();
     assert_eq!(sprites.len(), 24);
     let summary = |name: &str| {
@@ -301,6 +300,7 @@ fn stage3_draw_sprite_files_have_the_documented_contents() {
 }
 
 #[test]
+#[cfg_attr(not(has_risc_os), ignore = "needs files from RISC OS")]
 fn stage3_sprites_in_drawfiles_match_the_standalone_files() {
     fn collect(objects: &[DrawObject], found: &mut Vec<Sprite>) {
         for object in objects {
@@ -315,9 +315,7 @@ fn stage3_sprites_in_drawfiles_match_the_standalone_files() {
             }
         }
     }
-    let Some(map) = hostfs(DRAW_TUTOR_DIR, "Map,aff") else {
-        return;
-    };
+    let map = hostfs(DRAW_TUTOR_DIR, "Map,aff").unwrap();
     let mut embedded = Vec::new();
     collect(&DrawDocument::parse(&map).unwrap().objects, &mut embedded);
 

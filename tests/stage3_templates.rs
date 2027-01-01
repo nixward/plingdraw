@@ -5,7 +5,7 @@ use plingdraw::template::{IconFlags, OsBox, TemplateError, TemplateFile, Templat
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const HOSTFS: &str = "/home/nick/RPCEmu/machines/New Machine/hostfs";
+const HOSTFS: &str = env!("PLINGDRAW_HOSTFS");
 const DRAW_TEMPLATES: &str = "!Boot/RO350Hook/Apps/!Draw/Templates,fec";
 
 /// Offset of the window in [`sample`], after the header, one entry and the end marker.
@@ -151,10 +151,9 @@ fn stage3_templates_reject_damaged_files() {
 }
 
 #[test]
+#[cfg_attr(not(has_risc_os), ignore = "needs files from RISC OS")]
 fn stage3_templates_decode_the_shipped_file() {
-    let Ok(bytes) = fs::read(Path::new(HOSTFS).join(DRAW_TEMPLATES)) else {
-        return;
-    };
+    let bytes = fs::read(Path::new(HOSTFS).join(DRAW_TEMPLATES)).unwrap();
     let file = TemplateFile::parse(&bytes).unwrap();
     let summary: Vec<_> = file
         .windows

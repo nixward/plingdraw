@@ -369,7 +369,7 @@ fn parse_object_sequence(
         }
         let object_type = read_u32(bytes, offset);
         let size = read_u32(bytes, offset + 4) as usize;
-        if size < 8 || size % 4 != 0 {
+        if size < 8 || !size.is_multiple_of(4) {
             return Err(DrawError::InvalidObjectSize { offset, size });
         }
         if end - offset < size {
@@ -884,7 +884,7 @@ pub(crate) fn encode_latin1(out: &mut Vec<u8>, text: &str) {
 }
 
 pub(crate) fn pad_to_4(out: &mut Vec<u8>) {
-    while out.len() % 4 != 0 {
+    while !out.len().is_multiple_of(4) {
         out.push(0);
     }
 }

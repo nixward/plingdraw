@@ -3,13 +3,10 @@
 
 use plingdraw::messages::{MenuItem, Messages, error_text, expand_help, parse_menu};
 
-const DRAW_MESSAGES: &str =
-    "/home/nick/RPCEmu/machines/New Machine/hostfs/!Boot/RO350Hook/Apps/!Draw/Messages";
-
-/// `!Draw`'s own file, or `None` on machines without it.
-fn draw_messages() -> Option<Messages> {
-    Some(Messages::parse(&std::fs::read(DRAW_MESSAGES).ok()?))
-}
+const DRAW_MESSAGES: &str = concat!(
+    env!("PLINGDRAW_HOSTFS"),
+    "/!Boot/RO350Hook/Apps/!Draw/Messages"
+);
 
 #[test]
 fn stage3_messages_lookup_follows_draw() {
@@ -104,10 +101,9 @@ fn stage3_help_and_error_text_expand() {
 }
 
 #[test]
+#[cfg_attr(not(has_risc_os), ignore = "needs files from RISC OS")]
 fn stage3_messages_decode_the_shipped_file() {
-    let Some(messages) = draw_messages() else {
-        return;
-    };
+    let messages = Messages::parse(&std::fs::read(DRAW_MESSAGES).unwrap());
     assert_eq!(messages.get("_Version"), Some("1.47 (30-Oct-26)"));
     assert_eq!(messages.get("BarIcon"), Some("!draw"));
     // Several tokens on a line, and wildcards.

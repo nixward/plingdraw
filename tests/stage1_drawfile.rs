@@ -10,8 +10,7 @@ use plingdraw::drawfile::{
 use plingdraw::render::{ViewTransform, render_document_to_pixmap};
 use std::path::Path;
 
-const DRAW_TUTOR_DIR: &str =
-    "/home/nick/RPCEmu/machines/New Machine/hostfs/Documents/UserGuide/DrawTutor";
+const DRAW_TUTOR_DIR: &str = concat!(env!("PLINGDRAW_HOSTFS"), "/Documents/UserGuide/DrawTutor");
 
 #[test]
 fn stage1_colourtrans_rgb_encoding_and_transparency() {
@@ -95,12 +94,9 @@ fn stage1_synthetic_document_round_trip() {
 }
 
 #[test]
+#[cfg_attr(not(has_risc_os), ignore = "needs files from RISC OS")]
 fn stage1_real_acorn_sign_and_map_drawfiles_parse_roundtrip_and_render() {
     let tutor_dir = Path::new(DRAW_TUTOR_DIR);
-    if !tutor_dir.exists() {
-        return;
-    }
-
     // 1. Sign,aff (472 bytes: FontTable, Options, 2 Paths, 1 Text)
     let sign_bytes = std::fs::read(tutor_dir.join("Sign,aff")).expect("read Sign,aff");
     let sign_doc = DrawDocument::parse(&sign_bytes).expect("parse real Acorn Sign,aff");

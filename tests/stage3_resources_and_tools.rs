@@ -6,10 +6,7 @@ use plingdraw::drawdefs::*;
 use plingdraw::drawfile::{DrawDocument, DrawObject};
 use plingdraw::grid::{Grid, GridAxis, GridKind, GridScreen, GridSettings, GridUnit, ResolvedAxis};
 use plingdraw::shapes::{ellipse, rectangle};
-use std::path::Path;
 
-const DRAW_TUTOR_DIR: &str =
-    "/home/nick/RPCEmu/machines/New Machine/hostfs/Documents/UserGuide/DrawTutor";
 const IMAGE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/artifacts/draw_unsqueezed_8000.bin"
@@ -32,12 +29,11 @@ fn grid(kind: GridKind, spacing: f64, divisions: i32) -> Grid {
     }
 }
 
-/// Checks the tables against the RAM dump they came from, when it is present.
+/// Checks the tables against the RAM dump they came from.
 #[test]
+#[cfg_attr(not(has_draw_image), ignore = "needs a copy of !Draw from memory")]
 fn stage3_constants_match_the_draw_image() {
-    let Ok(image) = std::fs::read(IMAGE) else {
-        return;
-    };
+    let image = std::fs::read(IMAGE).unwrap();
     let word = |addr: usize| {
         i32::from_le_bytes(image[addr - 0x8000..addr - 0x8000 + 4].try_into().unwrap())
     };
@@ -203,10 +199,7 @@ fn stage3_ellipse_reproduces_the_sign_circle_exactly() {
     ];
     assert_eq!(path.elements(), expected);
 
-    let Ok(bytes) = std::fs::read(Path::new(DRAW_TUTOR_DIR).join("Sign,aff")) else {
-        return;
-    };
-    let sign = DrawDocument::parse(&bytes).expect("parse Sign,aff");
+    let sign = DrawDocument::parse(include_bytes!("insert/sign,aff")).expect("parse Sign,aff");
     assert!(
         sign.objects
             .iter()

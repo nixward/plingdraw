@@ -238,6 +238,8 @@ fn ghostscript(file: &[u8]) -> Option<tiny_skia::Pixmap> {
 fn drawn_by(command: &mut Command, file: &[u8]) -> Option<tiny_skia::Pixmap> {
     let command = command.stdin(Stdio::piped()).stdout(Stdio::piped());
     let Ok(mut program) = command.spawn() else {
+        // Where tests are run automatically, it has to be there.
+        assert!(std::env::var_os("CI").is_none(), "no {command:?}");
         eprintln!("{command:?} is not on this computer");
         return None;
     };
@@ -272,13 +274,12 @@ same_as_ours! {
 }
 
 #[test]
+#[cfg_attr(not(has_risc_os), ignore = "needs files from RISC OS")]
 fn stage4_map_is_drawn_the_same() {
-    let folder = "/home/nick/RPCEmu/machines/New Machine/hostfs/Documents/UserGuide/DrawTutor";
+    let hostfs = Path::new(env!("PLINGDRAW_HOSTFS"));
     for name in ["Sign,aff", "Map,aff"] {
-        let Ok(file) = std::fs::read(Path::new(folder).join(name)) else {
-            eprintln!("{name} is not on this computer");
-            continue;
-        };
+        let file = hostfs.join("Documents/UserGuide/DrawTutor").join(name);
+        let file = std::fs::read(file).unwrap();
         assert_same_as_ours(name, &file);
     }
 }

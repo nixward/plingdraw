@@ -291,10 +291,6 @@ fn stage2_tagged_objects_cannot_be_nested_too_deeply() {
     assert!(matches!(error, DrawError::GroupsTooDeep { .. }));
 }
 
-fn hostfs() -> std::path::PathBuf {
-    Path::new("/home/nick/RPCEmu/machines/New Machine/hostfs").join("Documents/UserGuide/DrawTutor")
-}
-
 /// How many different greys there are in a box of a drawing, drawn with 2 pixels to a point.
 fn greys(doc: &DrawDocument, bbox: DrawBBox) -> usize {
     let (width, height) = ((bbox.x1 - bbox.x0) / 512, (bbox.y1 - bbox.y0) / 512);
@@ -308,11 +304,10 @@ fn greys(doc: &DrawDocument, bbox: DrawBBox) -> usize {
 }
 
 #[test]
+#[cfg_attr(not(has_risc_os), ignore = "needs files from RISC OS")]
 fn stage2_the_photos_in_the_map_are_drawn() {
-    let Ok(bytes) = std::fs::read(hostfs().join("Map,aff")) else {
-        eprintln!("Map,aff is not on this computer");
-        return;
-    };
+    let hostfs = Path::new(env!("PLINGDRAW_HOSTFS"));
+    let bytes = std::fs::read(hostfs.join("Documents/UserGuide/DrawTutor/Map,aff")).unwrap();
     let doc = DrawDocument::parse(&bytes).unwrap();
     fn sprites(objects: &[DrawObject], found: &mut Vec<DrawBBox>) {
         for object in objects {
