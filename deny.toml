@@ -1,0 +1,13 @@
+# What `cargo deny check advisories sources` accepts. The licences are in about.toml.
+
+[graph]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[advisories]
+yanked = "deny"
+# Of crates that are used here, not those that other crates chose.
+unmaintained = "workspace"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

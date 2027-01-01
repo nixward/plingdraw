@@ -44,3 +44,12 @@ jobs:
           PLINGDRAW_FUZZ_SEED: ${{ github.run_number }}
       - run: desktop-file-validate packaging/plingdraw.desktop
       - run: appstreamcli validate --no-net packaging/io.github.nixward.plingdraw.metainfo.xml
+
+  dependencies:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # Known security problems, and crates that were withdrawn: see deny.toml.
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories sources
