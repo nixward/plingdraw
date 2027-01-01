@@ -133,6 +133,8 @@ enum Drag {
     Point,
     /// The box from here to the pointer.
     Box(BoxDrag, Coord),
+    /// Scrolling with the middle button, from this place on the screen and position of the window.
+    Pan(Pos2, (i32, i32)),
 }
 
 /// A press of the left button, which may become a double-click.
@@ -263,6 +265,8 @@ struct Window {
     next_box: Option<BoxDrag>,
     /// How far the wheel has been turned with Ctrl since the last step of the zoom.
     wheel_zoom: f32,
+    /// Whether the wheel does nothing, as it was turned while it was pressed.
+    wheel_blocked: bool,
     canvas: Option<(RenderKey, TextureHandle)>,
     dropped: Option<Dropped>,
     toolbox_shown: bool,
@@ -284,6 +288,7 @@ impl Window {
             last_press: None,
             next_box: None,
             wheel_zoom: 0.0,
+            wheel_blocked: false,
             canvas: None,
             dropped: None,
             toolbox_shown: true,

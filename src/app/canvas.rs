@@ -53,6 +53,9 @@ impl PlingDrawApp {
 
     /// The shape of the pointer, which says what the mouse does here.
     fn cursor(&self, at: Coord) -> CursorIcon {
+        if matches!(self.drag, Some(Drag::Pan(..))) {
+            return CursorIcon::Grabbing;
+        }
         if self.window.next_box.is_some() {
             return CursorIcon::Crosshair;
         }
@@ -131,11 +134,18 @@ impl PlingDrawApp {
         let (width, height) = self.window.view.sheet_size();
         let window = self.window.view.window();
         let points = |x: i32, y: i32| vec2(x as f32, y as f32) / OS_UNITS_PER_POINT;
+        // The middle button is usually the wheel, which turns easily while it is pressed. `egui` goes
+        // on scrolling for some frames after that.
+        self.window.wheel_blocked = ui.input(|input| {
+            let moving = input.smooth_scroll_delta != Vec2::ZERO || input.zoom_delta() != 1.0;
+            input.pointer.middle_down() || self.window.wheel_blocked && moving
+        });
         // `!Draw`'s window always has both bars.
         let area = ScrollArea::both()
             .auto_shrink(false)
             .scroll_source(ScrollSource {
                 drag: DragScroll::Never,
+                mouse_wheel: !self.window.wheel_blocked,
                 ..ScrollSource::default()
             })
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible)

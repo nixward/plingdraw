@@ -558,6 +558,9 @@ desktop. What the buttons do here follows KDE programs. There is no setting for 
 | A drag with Ctrl sets the limits of the paper (`0x8B78`, `0x8BD4`) | Set paper edges and Set area inside margins in View, Paper, then a drag |
 | A click with Ctrl moves the limits (`0x8AA0`) | Not in the app. The two entries above can put them anywhere |
 
+- **Middle button:** a drag moves the view, as in Krita and Inkscape, and a click does nothing. As the button is usually the
+  wheel, turning it does nothing while it is pressed. `Drag::Pan` in `src/app/input.rs`, and
+  `PlingDrawApp::scroll_area` in `src/app/canvas.rs`.
 - **Ctrl and the wheel:** in the app this zooms, a step for each notch, and keeps what is at the pointer in place. So does a
   pinch on a touchpad. `PlingDrawApp::wheel_zoom` in `src/app/input.rs`.
 - **Adding to the selection:** the second click of a double-click with Shift does nothing, as with Adjust. A box that starts
@@ -573,6 +576,8 @@ desktop. What the buttons do here follows KDE programs. There is no setting for 
   `stage4_the_left_button_drags_points_and_finishes_outside_the_path`,
   `stage4_a_click_moves_on_to_another_path_or_finishes`,
   `stage4_the_right_button_finishes_what_is_drawn_and_then_opens_the_menu`,
+  `stage4_a_drag_with_the_middle_button_moves_the_view`,
+  `stage4_the_wheel_does_nothing_while_it_is_pressed`,
   `stage4_clicks_select_when_the_button_is_pressed`,
   `stage4_a_box_is_undone_together_with_the_click_that_started_it`.
 

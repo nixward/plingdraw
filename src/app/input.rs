@@ -246,7 +246,10 @@ impl PlingDrawApp {
                 .window
                 .next_box
                 .take_if(|_| response.drag_started_by(select));
-            self.drag = if let Some(kind) = boxed {
+            self.drag = if response.drag_started_by(PointerButton::Middle) {
+                let window = view.window();
+                Some(Drag::Pan(origin, (window.scroll_x, window.scroll_y)))
+            } else if let Some(kind) = boxed {
                 let from = match kind {
                     BoxDrag::Zoom => start.at,
                     BoxDrag::OuterLimits | BoxDrag::InnerLimits => start.snapped,
@@ -275,7 +278,7 @@ impl PlingDrawApp {
 
         // Drags that scroll keep the pointer inside the window (`0x126e8`). In `!Draw` that is not
         // the case for moving objects (`0x88f0`): see `docs/fixes.md`.
-        let scrolls = self.drag.is_some();
+        let scrolls = self.drag.is_some() && !matches!(self.drag, Some(Drag::Pan(..)));
         let position = response.interact_pointer_pos();
         self.can_edge_scroll |= position.is_some_and(|at| !rect.contains(at));
         let drag_position = position.map(|to| if scrolls { rect.clamp(to) } else { to });
@@ -284,6 +287,12 @@ impl PlingDrawApp {
             && let Some(to) = drag_position
         {
             self.scroll_at_edge(ui, (to - rect.min) * OS_UNITS_PER_POINT);
+        }
+        if let Some(Drag::Pan(from, (x, y))) = self.drag
+            && let Some(to) = position
+        {
+            let by = (to - from) * OS_UNITS_PER_POINT;
+            self.window.view.scroll_to(x - by.x as i32, y + by.y as i32);
         }
         // The window may have scrolled.
         let view = self.window.view;
@@ -317,7 +326,7 @@ impl PlingDrawApp {
         // One notch is spread over several frames, and its parts may not add up to it exactly.
         const ENOUGH: f32 = 0.95 * WHEEL_NOTCH;
         let by = ui.input(egui::InputState::zoom_delta).ln();
-        if by.is_finite() {
+        if by.is_finite() && !self.window.wheel_blocked {
             self.window.wheel_zoom += by;
         }
         let at = at * OS_UNITS_PER_POINT;

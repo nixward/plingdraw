@@ -37,7 +37,8 @@ It needs X11, or XWayland on a Wayland desktop. Drawings look best with the font
 
 Click an object to select it, and drag it or its handles. Shift with a click adds to the selection, and a double-click
 selects what is below. The right button opens a menu about the object at the pointer, where Edit points is for paths. Ctrl
-and the wheel zoom. The status bar says what to do next, and the menus show the keys.
+and the wheel zoom, and a drag with the middle button moves the view. The status bar says what to do next, and the menus
+show the keys.
 
 ## Development
 

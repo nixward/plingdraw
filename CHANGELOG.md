@@ -6,6 +6,7 @@
 
 - The options `--help` and `--version`.
 - Saving asks first if another program has changed the file.
+- A drag with the middle button moves the view. The wheel does nothing while it is pressed.
 - Ctrl and the wheel, or a pinch on a touchpad, zoom around the pointer.
 - Changes that are not saved are copied within 30 seconds. If the program stops, the next one to start offers to recover
   them.

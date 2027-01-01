@@ -639,6 +639,55 @@ fn stage4_ctrl_and_the_wheel_zoom_around_the_pointer() {
     assert_eq!(numbers(driver.app.view()), (4, 1));
 }
 
+#[test]
+fn stage4_a_drag_with_the_middle_button_moves_the_view() {
+    let mut driver = with_squares();
+    let (none, pan) = (Modifiers::NONE, PointerButton::Middle);
+    let objects = driver.app.objects().to_vec();
+    let at = middle(&driver, LEFT);
+    driver.click(at, PointerButton::Primary, none);
+    let before = scroll(driver.app.view());
+    let by = egui::vec2(-40.0, -30.0);
+    driver.button(at, pan, true, none);
+    driver.frame(none, vec![Event::PointerMoved(at + by / 2.0)]);
+    driver.frame(none, vec![Event::PointerMoved(at + by)]);
+    assert_eq!(driver.cursor, egui::CursorIcon::Grabbing);
+    // The drawing follows the pointer, and is not changed.
+    assert_eq!(scroll(driver.app.view()), (before.0 + 80, before.1 - 60));
+    driver.button(at + by, pan, false, none);
+    driver.frame(none, vec![Event::PointerMoved(at)]);
+    assert_eq!(scroll(driver.app.view()), (before.0 + 80, before.1 - 60));
+    assert_eq!(picked(&driver), [1]);
+    assert_eq!(driver.app.objects(), objects);
+}
+
+#[test]
+fn stage4_the_wheel_does_nothing_while_it_is_pressed() {
+    let mut driver = with_squares();
+    let (none, pan) = (Modifiers::NONE, PointerButton::Middle);
+    let at = middle(&driver, LEFT);
+    let before = *driver.app.view();
+    for modifiers in [none, Modifiers::CTRL] {
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            phase: egui::TouchPhase::Move,
+            delta: egui::vec2(0.0, -2.0),
+            modifiers,
+        };
+        driver.button(at, pan, true, modifiers);
+        driver.frame(modifiers, vec![wheel]);
+        // What is left of the turn does not count either.
+        driver.button(at, pan, false, modifiers);
+        for _ in 0..40 {
+            driver.frame(modifiers, vec![]);
+        }
+        assert_eq!(*driver.app.view(), before);
+    }
+    // It works again after that.
+    turn_wheel(&mut driver, at, -2.0, none);
+    assert_ne!(scroll(driver.app.view()), scroll(&before));
+}
+
 /// The pointer position for a point in the drawing.
 fn on_screen(driver: &Driver, x: i32, y: i32) -> Pos2 {
     let point = driver.app.view().transform(0.5);
