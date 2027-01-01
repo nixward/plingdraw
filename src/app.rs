@@ -146,6 +146,8 @@ pub struct PlingDrawApp {
     fonts: DrawingFonts,
     loaded_path: Option<PathBuf>,
     status_message: String,
+    /// The title that the window has now.
+    title: String,
     /// The objects when the drawing was last saved or loaded.
     saved: Vec<DrawObject>,
     ask_where_to_save: Arc<AskForFile>,
@@ -207,6 +209,7 @@ impl Default for PlingDrawApp {
             fonts: DrawingFonts::default(),
             loaded_path: None,
             status_message: "Ready — open a RISC OS DrawFile, sprite, JPEG or text".to_owned(),
+            title: String::new(),
             saved: Vec::new(),
             ask_where_to_save: Arc::new(ask_where_to_save),
             save_as: None,
@@ -771,6 +774,7 @@ impl PlingDrawApp {
             }
             self.ask_to_leave(ctx, Leaving::Quit);
         }
+        self.update_title(ctx);
         // The prompt gets all the keys.
         let tab = self.unsaved_prompt.is_none() && self.keys(ctx);
 
@@ -782,11 +786,6 @@ impl PlingDrawApp {
                 ui.menu_button("Tools", |ui| self.tools_menu(ui));
                 ui.menu_button("Object", |ui| self.object_menu(ui));
                 ui.menu_button("Style", |ui| self.style_menu(ui));
-                let modified = if self.is_modified() { " *" } else { "" };
-                if let Some(path) = &self.loaded_path {
-                    ui.separator();
-                    ui.label(format!("{}{modified}", path.display()));
-                }
             });
         });
 
@@ -825,6 +824,18 @@ impl PlingDrawApp {
             }
             self.keys_in_menu = memory.focused().is_some();
         });
+    }
+
+    /// Puts the name of the drawing in the title of the window, with a star if it has changes.
+    fn update_title(&mut self, ctx: &egui::Context) {
+        let name = self.loaded_path.as_deref().and_then(Path::file_name);
+        let name = name.map_or("Untitled".into(), |name| name.to_string_lossy());
+        let star = if self.is_modified() { "*" } else { "" };
+        let title = format!("{star}{name} - plingdraw");
+        if title != self.title {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
     }
 
     fn toolbox(&mut self, ctx: &egui::Context) {

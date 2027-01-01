@@ -642,3 +642,25 @@ fn stage4_ctrl_n_q_and_w_ask_before_changes_are_lost() {
     driver.key(Key::Q, Modifiers::CTRL);
     assert!(driver.commands.contains(&ViewportCommand::Close));
 }
+
+#[test]
+fn stage4_the_title_of_the_window_has_the_name_and_whether_there_are_changes() {
+    let folder = Folder::new("title");
+    let file = folder.0.join("My drawing.aff");
+    let mut driver = Driver::new(Some(file));
+    let title = |driver: &Driver| {
+        let titles = driver.commands.iter().filter_map(|command| match command {
+            ViewportCommand::Title(title) => Some(title.clone()),
+            _ => None,
+        });
+        titles.collect::<Vec<_>>()
+    };
+    assert_eq!(title(&driver), ["Untitled - plingdraw"], "sent only once");
+    driver.type_line("a");
+    driver.frames();
+    assert_eq!(title(&driver).last().unwrap(), "*Untitled - plingdraw");
+    driver.key(Key::S, Modifiers::CTRL);
+    driver.wait_for(|driver| !driver.app.is_modified());
+    driver.frames();
+    assert_eq!(title(&driver).last().unwrap(), "My drawing.aff - plingdraw");
+}
