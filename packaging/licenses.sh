@@ -1,0 +1,49 @@
+#!/bin/bash
+# Writes the licences of the crates and fonts in the program to a file.
+#
+# Needs cargo-about: cargo install --locked cargo-about --features cli
+set -euo pipefail
+out=$(realpath -m "${1:?usage: licenses.sh OUTPUT}")
+cd "$(dirname "$0")/.."
+
+target=x86_64-unknown-linux-gnu
+cargo about generate --locked packaging/licenses.hbs -o "$out"
+
+# cargo-about writes a template without a name where it finds no copyright line. The file that
+# these two crates share has only the names of some authors, and is added in full below.
+unnamed=$(awk '/^Used by:/ { names = "" } /^    [^ ]+ [0-9][^ ]*$/ { names = names $1 " " }
+    /<copyright holders>/ { printf "%s", names }' "$out")
+if [[ $unnamed != "dpi libm " ]]; then
+    echo "Crates without a copyright line have changed: $unnamed" >&2
+    exit 1
+fi
+
+# The directory of a crate in the program.
+source_of() {
+    local dir
+    dir=$(cargo tree --locked --edges normal --prefix none --target "$target" --format '{p}' |
+        awk -v name="$1" '$1 == name { print $1 "-" substr($2, 2); exit }')
+    dir=$(compgen -G "${CARGO_HOME:-$HOME/.cargo}/registry/src/*/$dir" | head -1)
+    echo "${dir:?}"
+}
+
+add() {
+    printf '%s\n%s\n\n' "$(printf '=%.0s' {1..80})" "$1" >> "$out"
+    cat "$2" >> "$out"
+    printf '\n\n' >> "$out"
+}
+
+libm=$(source_of libm)
+add "Licence of libm, which dpi also contains part of" "$libm/LICENSE.txt"
+
+# cargo-about misses some of these, and the copyright lines that are only in the fonts.
+fonts=$(source_of epaint_default_fonts)/fonts
+known="Hack-Regular.ttf NotoEmoji-Regular.ttf Ubuntu-Light.ttf emoji-icon-font.ttf "
+if [[ $(cd "$fonts" && LC_ALL=C ls ./*.ttf | sed 's|^\./||' | tr '\n' ' ') != "$known" ]]; then
+    echo "The fonts in egui have changed: check their licences" >&2
+    exit 1
+fi
+add "Font: Hack" "$fonts/Hack-Regular.txt"
+add "Font: Noto Emoji. Copyright 2013 Google Inc. All Rights Reserved." "$fonts/OFL.txt"
+add "Font: Ubuntu Light. Copyright 2011 Canonical Ltd." "$fonts/UFL.txt"
+add "Font: emoji-icon-font" "$fonts/emoji-icon-font-mit-license.txt"

@@ -1,0 +1,18 @@
+# For cargo-about, which packaging/build-deb.sh uses to collect the licences of the crates in
+# the program. It stops if a crate has a licence that is not listed here. Where there is a
+# choice, the first one listed is used. Apache-2.0 is before MIT because some crates leave out their
+# MIT licence, which is no use without its copyright line.
+accepted = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+targets = ["x86_64-unknown-linux-gnu"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true

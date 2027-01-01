@@ -2,7 +2,8 @@
 # Builds target/debian/plingdraw_<version>_amd64.deb.
 #
 # The program is compiled in a Debian 11 container, as one compiled on the host needs a glibc
-# at least as new as the host's. This one runs on Ubuntu 22.04 and later. Needs Docker.
+# at least as new as the host's. This one runs on Ubuntu 22.04 and later. Needs Docker, and
+# cargo-about for licenses.sh.
 set -euo pipefail
 umask 022
 cd "$(dirname "$0")/.."
@@ -15,6 +16,7 @@ root=$build/root
 deb=target/debian/plingdraw_${version}_amd64.deb
 
 mkdir -p "$build/cargo" target/debian
+packaging/licenses.sh "$build/third-party-licenses.txt"
 docker run --rm --user "$(id -u):$(id -g)" \
     -v "$PWD:/src:ro" -v "$PWD/$build:/build" -w /src \
     -e CARGO_HOME=/build/cargo -e CARGO_TARGET_DIR=/build/target \
@@ -31,7 +33,7 @@ install -Dm644 packaging/plingdraw.desktop -t "$root/usr/share/applications"
 install -Dm644 packaging/plingdraw.xml -t "$root/usr/share/mime/packages"
 install -Dm644 packaging/plingdraw.svg -t "$root/usr/share/icons/hicolor/scalable/apps"
 install -d "$root/usr/share/doc/plingdraw" "$root/DEBIAN"
-install -m644 LICENSE NOTICE -t "$root/usr/share/doc/plingdraw"
+install -m644 LICENSE NOTICE "$build/third-party-licenses.txt" -t "$root/usr/share/doc/plingdraw"
 {
     echo "plingdraw is licensed under Apache-2.0, and comes with the LICENSE and NOTICE files in this directory."
     echo "The Apache licence is in /usr/share/common-licenses/Apache-2.0."
@@ -39,7 +41,8 @@ install -m644 LICENSE NOTICE -t "$root/usr/share/doc/plingdraw"
     echo "The pictures in the toolbox are from RISC OS 5.30, by RISC OS Open Ltd,"
     echo "which is licensed under Apache-2.0."
     echo
-    echo "The program contains these Rust crates:"
+    echo "The licences of the Rust crates and fonts in the program are in"
+    echo "third-party-licenses.txt in this directory. These are the crates:"
     echo
     grep -v '^plingdraw ' "$build/crates.txt"
 } > "$root/usr/share/doc/plingdraw/copyright"
