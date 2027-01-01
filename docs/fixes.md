@@ -281,6 +281,14 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
   `src/render.rs`.
 - **Test:** `stage4_isometric_grid_is_drawn_where_points_snap_to`.
 
+### Paper limits without a printer
+
+- **`!Draw`:** shows the limits of A4 if there is no printer, even if another paper size is chosen (`0xBD2C`).
+- **Known from:** the code only.
+- **Port:** shows those of the paper size. The app has no printers, so the limits would always be wrong for other sizes.
+  With a printer, `src/paper.rs` still does what `!Draw` does. `Paper::use_printer_limits` in `src/paper.rs`.
+- **Test:** `stage3_paper_size_only_changes_the_limits_without_a_printer`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

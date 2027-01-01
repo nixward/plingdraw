@@ -32,15 +32,19 @@ fn stage3_sheet_follows_the_size_and_orientation() {
 }
 
 #[test]
-fn stage3_paper_size_does_not_change_the_limits_like_draw() {
+fn stage3_paper_size_only_changes_the_limits_without_a_printer() {
     let mut paper = a4();
     paper.set_size(PaperSize::A3, &PRINTER);
     assert_eq!(paper.outer_limits(), PRINTER.page);
-    // Without a printer they are always those of A4.
+    // Without one, `!Draw` always has those of A4: see `docs/fixes.md`.
     let printer = Printer::default();
-    let a3 = Paper::new(PaperSize::A3, false, true, &printer);
-    assert_eq!(a3.outer_limits(), area(0, 0, 380_976, 538_809));
-    assert_eq!(a3.inner_limits(&printer), a3.outer_limits());
+    for landscape in [false, true] {
+        let mut paper = Paper::new(PaperSize::A3, landscape, true, &printer);
+        assert_eq!(paper.outer_limits(), paper.sheet());
+        assert_eq!(paper.inner_limits(&printer), paper.sheet());
+        paper.set_size(PaperSize::A5, &printer);
+        assert_eq!(paper.outer_limits(), paper.sheet());
+    }
 }
 
 #[test]

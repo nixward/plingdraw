@@ -6,7 +6,8 @@
 //! - The *outer limits* are the edges of the page that will be printed.
 //! - The *inner limits* are the part of that page the printer can reach.
 //!
-//! The limits come from the printer, not from the paper size, until the user moves them.
+//! The limits come from the printer until the user moves them. Without a printer they are
+//! those of the sheet.
 
 use crate::drawdefs::PAPER_SIZES;
 use crate::drawfile::{DrawBBox, OptionsObject};
@@ -54,7 +55,7 @@ pub struct Printer {
 }
 
 impl Default for Printer {
-    /// Used when there is no printer: portrait A4 without margins (`0x3abbc`).
+    /// No printer, for which `!Draw` has portrait A4 without margins (`0x3abbc`).
     fn default() -> Self {
         let (x1, y1) = PaperSize::A4.portrait();
         let page = DrawBBox {
@@ -71,6 +72,10 @@ impl Default for Printer {
 }
 
 impl Printer {
+    fn is_none(&self) -> bool {
+        *self == Self::default()
+    }
+
     fn is_landscape(&self) -> bool {
         self.page.y1 - self.page.y0 < self.page.x1 - self.page.x0
     }
@@ -311,8 +316,15 @@ impl Paper {
     /// Copies the printer's page, turned if the paper is landscape (`0xbd2c`).
     ///
     /// A landscape page in the printer is turned as well, which makes it portrait.
+    ///
+    /// Without a printer `!Draw` has the limits of A4 whatever the paper size is: see
+    /// `docs/fixes.md`.
     fn use_printer_limits(&mut self, printer: &Printer) {
         if !self.has_printer_limits() {
+            return;
+        }
+        if printer.is_none() {
+            self.outer = self.sheet();
             return;
         }
         let page = printer.page;

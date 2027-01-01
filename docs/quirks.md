@@ -55,7 +55,7 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Zoom dialog: Zoom lock has no effect on it | `0x1C2DC` | `Zoom::set` in `src/zoom.rs` | Code | `stage3_zoom_dialog_limits_numbers_and_ignores_the_lock_like_draw` |
 | Zoom to a box: a factor that fits exactly is not used, only a smaller one | `0xB8D0` | `ZoomFactor::fitting` in `src/zoom.rs` | Code | `stage3_zoom_to_box_never_fits_exactly_like_draw` |
 | Zoom to a box with Zoom lock: below 1:1 the zoom is rounded up, so the box may not fit | `0xB74C` | `Zoom::zoom_to_box` in `src/zoom.rs` | Code | `stage3_zoom_to_box_with_the_lock_can_be_too_close_like_draw` |
-| Paper limits: the paper size does not change the limits shown, which are the printer's, or A4 without a printer | `0xBD2C` | `use_printer_limits` in `src/paper.rs` | Code | `stage3_paper_size_does_not_change_the_limits_like_draw` |
+| Paper limits: with a printer, which the app does not have yet, the paper size does not change the limits shown | `0xBD2C` | `use_printer_limits` in `src/paper.rs` | Code | `stage3_paper_size_only_changes_the_limits_without_a_printer` |
 | Paper limits: choosing Reset when it is already ticked unticks it, and the limits stop following the printer | `0x1BD38` | `toggle_printer_limits` in `src/paper.rs` | Code | `stage3_choosing_reset_twice_stops_following_the_printer_like_draw` |
 | Paper limits: limits that were moved are not saved | `0x1449C` | `Paper::store` in `src/paper.rs` | Code | None |
 | Paper limits: landscape paper with a landscape page in the printer gives portrait limits | `0xBC38` | `use_printer_limits` in `src/paper.rs` | Code | None |
