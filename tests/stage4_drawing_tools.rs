@@ -254,6 +254,63 @@ fn stage4_shapes_take_two_clicks_and_are_kept_when_the_tool_changes() {
     assert_eq!(driver.app.tool(), Tool::Shape(ShapeTool::Rectangle));
 }
 
+/// The middle of a button of the toolbox, counted from the top.
+fn button(driver: &Driver, index: usize) -> Pos2 {
+    let panel = egui::containers::panel::PanelState::load(&driver.ctx, "toolbox".into());
+    let rect = panel.unwrap().rect;
+    pos2(
+        rect.center().x,
+        rect.top() + 4.0 + 28.0 * index as f32 + 13.0,
+    )
+}
+
+#[test]
+fn stage4_each_button_of_the_toolbox_chooses_its_tool() {
+    let mut driver = Driver::new();
+    for (index, tool) in [
+        (0, path_tool(false, false)),
+        (1, path_tool(false, true)),
+        (2, path_tool(true, false)),
+        (3, path_tool(true, true)),
+        (5, Tool::Shape(ShapeTool::Ellipse)),
+        (6, Tool::Shape(ShapeTool::Rectangle)),
+        (7, Tool::Text),
+        (8, Tool::Select),
+    ] {
+        let at = button(&driver, index);
+        driver.click(at);
+        assert_eq!(driver.app.tool(), tool);
+    }
+    // Nothing behind the toolbox was clicked.
+    assert!(driver.app.objects().is_empty());
+}
+
+#[test]
+fn stage4_the_move_button_starts_another_part_of_the_path() {
+    let mut driver = Driver::with_tool(CTRL, Key::F9);
+    let at = button(&driver, 4);
+    driver.click(at);
+    for points in [[A, B], [C, A]] {
+        for point in points {
+            driver.click(point);
+        }
+        driver.click(at);
+    }
+    driver.key(NONE, Key::Enter);
+    assert_eq!(kinds(driver.paths()[0]), "MLML");
+    assert_eq!(driver.app.tool(), LINE);
+}
+
+#[test]
+fn stage4_the_toolbox_can_be_hidden() {
+    let mut driver = Driver::new();
+    let shown = driver.app.canvas_rect().left();
+    driver.key(CTRL, Key::F1);
+    driver.frames();
+    // The buttons fit.
+    assert!(shown >= 40.0 && driver.app.canvas_rect().left() == 0.0);
+}
+
 #[test]
 fn stage4_a_path_goes_on_with_the_other_path_tool() {
     let mut driver = Driver::with_tool(CTRL, Key::F9);

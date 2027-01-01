@@ -25,7 +25,7 @@ pub fn document(
     view: &View,
     tool: Tool,
 ) -> DrawDocument {
-    // The toolbox and the size of the undo buffer are not used here, so they are not changed.
+    // The app does not use these settings for the toolbox and the undo buffer, so they stay.
     let options = objects.iter().find_map(|object| match object {
         DrawObject::Options(options) => Some(options.clone()),
         _ => None,

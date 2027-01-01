@@ -256,7 +256,7 @@ impl Driver {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 Pos2::ZERO,
-                egui::vec2(600.0, 500.0),
+                egui::vec2(660.0, 500.0),
             )),
             time: Some(self.time),
             modifiers,
@@ -359,9 +359,10 @@ fn stage4_keys_zoom_and_new_keeps_the_zoom() {
 #[test]
 fn stage4_shift_and_adjust_zoom_to_a_box_and_out() {
     let mut driver = Driver::new();
-    let (from, to) = (pos2(100.0, 100.0), pos2(300.0, 200.0));
+    let at = |x, y| pos2(driver.origin.x + x, y);
+    let (from, to) = (at(100.0, 100.0), at(300.0, 200.0));
     driver.drag(from, to, PointerButton::Secondary, Modifiers::SHIFT);
-    // The canvas is 600 points wide and the box 200, and an exact fit does not count.
+    // The canvas is about 600 points wide and the box 200, and an exact fit does not count.
     let (multiplier, divider) = numbers(driver.app.view());
     assert!(
         multiplier > 2 * divider && multiplier <= 3 * divider,
@@ -380,14 +381,14 @@ fn stage4_shift_and_adjust_zoom_to_a_box_and_out() {
 fn stage4_ctrl_moves_the_limits() {
     let mut driver = Driver::new();
     let start = driver.app.view().paper().outer_limits();
-    let at = pos2(150.0, 250.0);
+    let at = pos2(driver.origin.x + 150.0, 250.0);
     driver.click(at, PointerButton::Primary, Modifiers::CTRL);
     let moved = driver.app.view().paper().outer_limits();
     assert_eq!(moved.x0, 300 * 256);
     assert_eq!(moved.x1 - moved.x0, start.x1 - start.x0);
     assert!(!driver.app.view().paper().has_printer_limits());
 
-    let to = pos2(250.0, 350.0);
+    let to = pos2(driver.origin.x + 250.0, 350.0);
     for button in [PointerButton::Primary, PointerButton::Secondary] {
         driver.drag(at, to, button, Modifiers::CTRL);
         let limits = driver.app.view().paper().outer_limits();

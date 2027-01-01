@@ -225,7 +225,8 @@ The settings for new diagrams are at `0x3BA80`, in the layout of the Options obj
 - It opens 500 by 400 OS units in size, scrolled to (0, 1488) (`0x3A254`). That is the top of landscape A4 at 1:1. The
   Wimp keeps it on the sheet, whose size is rounded out to whole pixels (`0x81F4`).
 - The unit that is not in use starts as 1 × 4 inch or 1 × 2 cm (`0xB358`).
-- The toolbox and entry mode are kept in the same way, but that is not ported yet.
+- The toolbox and entry mode are kept in the same way, but that is not ported. In the app the toolbox (`src/toolbox.rs`)
+  starts shown, and hiding it with `^F1` lasts until the app is closed. The setting in a file is kept but not used.
 - Clicks and drags that move the limits snap to the grid if it is locked (`0x8AD8`, `0x8CC8`).
 
 ## Scrolling during a drag

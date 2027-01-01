@@ -27,6 +27,8 @@ pub enum Command {
         curved: bool,
     },
     View(ViewCommand),
+    /// Shows or hides the toolbox.
+    Toolbox,
     SelectAll,
     ClearSelection,
     /// Zooms to 1:1 instead if nothing is selected, as both have the same key.
@@ -58,6 +60,7 @@ impl Command {
                 | Self::Tool(_)
                 | Self::Path { .. }
                 | Self::View(_)
+                | Self::Toolbox
         )
     }
 }
@@ -102,6 +105,7 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     ),
     (NONE, Key::F1, Command::View(ViewCommand::ToggleGridShown)),
     (SHIFT, Key::F1, Command::View(ViewCommand::ToggleGridLock)),
+    (CTRL, Key::F1, Command::Toolbox),
     (CTRL, Key::A, Command::SelectAll),
     (NONE, Key::F5, Command::SelectAll),
     (SHIFT, Key::F6, Command::ClearSelection),

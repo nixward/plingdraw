@@ -36,6 +36,9 @@ install -m644 LICENSE NOTICE -t "$root/usr/share/doc/plingdraw"
     echo "plingdraw is licensed under Apache-2.0, and comes with the LICENSE and NOTICE files in this directory."
     echo "The Apache licence is in /usr/share/common-licenses/Apache-2.0."
     echo
+    echo "The pictures in the toolbox are from RISC OS 5.30, by RISC OS Open Ltd,"
+    echo "which is licensed under Apache-2.0."
+    echo
     echo "The program contains these Rust crates:"
     echo
     grep -v '^plingdraw ' "$build/crates.txt"

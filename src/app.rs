@@ -27,6 +27,7 @@ use crate::style_menu::{MixedColour, StyleChoice, style_menu};
 use crate::text_area::font_names;
 use crate::text_entry::TextEntry;
 use crate::to_path::{can_convert, convert_to_path};
+use crate::toolbox::{self, Choice, Icons, toolbox};
 use crate::transform::{TEXT_AREA, union};
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
@@ -184,6 +185,9 @@ pub struct PlingDrawApp {
     next_edge_scroll: f64,
     last_press: Option<Press>,
     canvas: Option<(RenderKey, TextureHandle)>,
+    toolbox_shown: bool,
+    /// Loaded when they are first shown.
+    icons: Option<Icons>,
     /// Whether the last frame ended with the keys going to a box in a menu.
     keys_in_menu: bool,
 }
@@ -228,6 +232,8 @@ impl Default for PlingDrawApp {
             next_edge_scroll: 0.0,
             last_press: None,
             canvas: None,
+            toolbox_shown: true,
+            icons: None,
             keys_in_menu: false,
         }
     }
@@ -792,6 +798,11 @@ impl PlingDrawApp {
                         }
                         clicked
                     };
+                    let toolbox = label("Toolbox", Command::Toolbox);
+                    if ui.selectable_label(self.toolbox_shown, toolbox).clicked() {
+                        self.toolbox_shown = !self.toolbox_shown;
+                        ui.close_menu();
+                    }
                     if entry(ui, true, &label("Insert file", Command::Insert)) {
                         self.insert(ui.ctx());
                     }
@@ -831,6 +842,9 @@ impl PlingDrawApp {
             ui.label(&self.status_message);
         });
 
+        if self.toolbox_shown {
+            self.toolbox(ctx);
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| self.canvas(ui));
@@ -844,6 +858,23 @@ impl PlingDrawApp {
             }
             self.keys_in_menu = memory.focused().is_some();
         });
+    }
+
+    fn toolbox(&mut self, ctx: &egui::Context) {
+        let can_move = self.draw.can_end_subpath();
+        let panel = egui::SidePanel::left("toolbox")
+            .resizable(false)
+            .exact_width(toolbox::WIDTH)
+            .frame(egui::Frame::side_top_panel(&ctx.style()).inner_margin(toolbox::MARGIN))
+            .show(ctx, |ui| {
+                let icons = self.icons.get_or_insert_with(|| Icons::load(ctx));
+                toolbox(ui, icons, self.tool, can_move)
+            });
+        match panel.inner {
+            Some(Choice::Tool(tool)) => self.set_tool(tool),
+            Some(Choice::Move) => self.draw.end_subpath(),
+            None => {}
+        }
     }
 
     /// Handles the keys, in the order they were pressed. Returns whether one that went to a
@@ -942,6 +973,7 @@ impl PlingDrawApp {
                 closed: self.auto_close,
             })),
             Command::View(command) => self.apply(command),
+            Command::Toolbox => self.toolbox_shown = !self.toolbox_shown,
             Command::SelectAll => self.select_all(),
             Command::ClearSelection => self.change_selection(Selection::default()),
             Command::Duplicate if self.select.selection().is_empty() => {

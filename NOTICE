@@ -20,6 +20,7 @@ copyright lines:
 The source code of plingdraw also contains these files from RISC OS, unchanged
 and under the same licence:
 
+    assets/draw/Sprites,ff9   pictures for the toolbox, also in the program
     tests/insert/spr,ff9      icons of !Draw
     tests/insert/sign,aff     a drawing from the tutorial for !Draw
 
