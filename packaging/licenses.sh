@@ -9,11 +9,11 @@ cd "$(dirname "$0")/.."
 target=x86_64-unknown-linux-gnu
 cargo about generate --locked packaging/licenses.hbs -o "$out"
 
-# cargo-about writes a template without a name where it finds no copyright line. The file that
-# these two crates share has only the names of some authors, and is added in full below.
+# cargo-about writes a template without a name where it finds no copyright line. The licences of
+# these crates are added in full below.
 unnamed=$(awk '/^Used by:/ { names = "" } /^    [^ ]+ [0-9][^ ]*$/ { names = names $1 " " }
     /<copyright holders>/ { printf "%s", names }' "$out")
-if [[ $unnamed != "dpi libm " ]]; then
+if [[ $unnamed != "dpi harfrust harfrust libm " ]]; then
     echo "Crates without a copyright line have changed: $unnamed" >&2
     exit 1
 fi
@@ -35,6 +35,9 @@ add() {
 
 libm=$(source_of libm)
 add "Licence of libm, which dpi also contains part of" "$libm/LICENSE.txt"
+# The crate only has a link to a file that is not in it. This is from its repository, where 0.5.2 and
+# 0.7.0 have the same one.
+add "Licence of harfrust" packaging/harfrust-LICENSE
 
 # cargo-about misses some of these, and the copyright lines that are only in the fonts.
 fonts=$(source_of epaint_default_fonts)/fonts
