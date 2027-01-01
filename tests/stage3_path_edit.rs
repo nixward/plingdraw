@@ -47,6 +47,21 @@ fn drag(edit: &mut PathEdit, doc: &mut [DrawObject], from: Coord, to: Coord, pai
     drag.pointer_moved(doc, to);
 }
 
+/// The second control point of the last segment.
+fn last_control_mut(object: &mut DrawObject) -> &mut Point {
+    let DrawObject::Path(path) = object else {
+        panic!("not a path");
+    };
+    match path.path.elements_mut().last_mut() {
+        Some(PathEl::CurveTo(_, control, _)) => control,
+        other => panic!("not a curve: {other:?}"),
+    }
+}
+
+fn last_control(object: &DrawObject) -> Point {
+    *last_control_mut(&mut object.clone())
+}
+
 fn path_object(path: BezPath) -> DrawObject {
     DrawObject::Path(PathObject {
         bbox: DrawBBox::from_kurbo_rect(kurbo::Shape::bounding_box(&path)),
@@ -106,8 +121,10 @@ fn stage3_path_edit_session_matches_draw() {
     drag(&mut edit, &mut doc, px(228, 786), px(224, 790), false);
     // Shift makes no difference to a node.
     drag(&mut edit, &mut doc, px(70, 880), px(75, 884), true);
-    // The first control point of an open path, paired with the last.
+    // The first control point of an open path. `!Draw` also turns the last one.
+    let last = last_control(&doc[MIXED]);
     drag(&mut edit, &mut doc, px(81, 854), px(90, 850), true);
+    assert_eq!(last_control(&doc[MIXED]), last);
 
     assert!(edit.adjust_click(&mut doc, px(310, 810), SCALE));
     assert_eq!((edit.object(), edit.picked()), (RECTANGLE, None));
@@ -116,8 +133,14 @@ fn stage3_path_edit_session_matches_draw() {
     drag(&mut edit, &mut doc, px(400, 873), px(405, 869), false);
 
     assert!(edit.leave(&mut doc).is_empty());
-    let expected = load(AFTER);
+    let mut expected = load(AFTER);
     assert_eq!(doc.len(), expected.len());
+    // The port does not copy this mistake: see `docs/fixes.md`.
+    assert_ne!(last_control(&expected[MIXED]), last);
+    *last_control_mut(&mut expected[MIXED]) = last;
+    if let DrawObject::Path(path) = &mut expected[MIXED] {
+        path.bbox = DrawBBox::from_kurbo_rect(kurbo::Shape::bounding_box(&path.path));
+    }
     for index in FIRST..doc.len() {
         let (DrawObject::Path(ours), DrawObject::Path(theirs)) = (&doc[index], &expected[index])
         else {

@@ -306,7 +306,9 @@ impl Linked {
 
     fn partner(path: &BezPath, dragged: PathPoint) -> Self {
         let (node, partner) = if dragged.kind == PointKind::Control1 {
-            let before = preceding(path, dragged.element);
+            let Some(before) = preceding(path, dragged.element) else {
+                return Self::Nothing;
+            };
             (before, PathPoint::new(before, PointKind::Control2))
         } else {
             let after = following(path, dragged.element);
@@ -351,19 +353,20 @@ fn following(path: &BezPath, element: usize) -> usize {
 
 /// The segment before `element`, going round from the first to the last (`0x11094`).
 ///
-/// `!Draw` goes round open subpaths as well. Dragging the first control point of one
-/// with Shift held turns the last control point about the other end.
-fn preceding(path: &BezPath, element: usize) -> usize {
+/// `None` for the first segment of an open subpath. `!Draw` goes round those as well, which
+/// turns a control point at the far end: see `docs/fixes.md`.
+fn preceding(path: &BezPath, element: usize) -> Option<usize> {
     let elements = path.elements();
     let before = element.saturating_sub(1);
     if !matches!(elements[before], PathEl::MoveTo(_)) {
-        return before;
+        return Some(before);
     }
     let segments = elements[element..]
         .iter()
         .take_while(|e| matches!(e, PathEl::LineTo(_) | PathEl::CurveTo(..)))
         .count();
-    before + segments
+    let last = before + segments;
+    matches!(elements.get(last + 1), Some(PathEl::ClosePath)).then_some(last)
 }
 
 pub(crate) fn path_in(doc: &[DrawObject], object: usize) -> Option<&PathObject> {

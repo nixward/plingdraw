@@ -188,6 +188,15 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
   `src/point_tool.rs`.
 - **Test:** `stage4_escape_puts_a_dragged_point_back`.
 
+### Shift-dragging the first control point of an open path
+
+- **`!Draw`:** Shift turns the control point on the other side of the node too. At the start of an open path there is
+  none, so it takes the last control point of the path, and turns that about the far end (`0x11094`).
+- **Known from:** the live program, in `tests/data/draw147_path_edit.aff`.
+- **Port:** moves only the control point that is dragged. Closed paths still go round. `preceding` in
+  `src/path_edit.rs`.
+- **Test:** `stage3_path_edit_session_matches_draw`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to
