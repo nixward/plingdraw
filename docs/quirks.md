@@ -47,6 +47,7 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Quirk | `!Draw` | Port | Known from | Test |
 |---|---|---|---|---|
 | Path edit: everything from entering to leaving is one undo step once it is finished | `0x10EA4` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_a_session_is_one_undo_step_if_it_changes_anything` |
+| Path edit: the path is only shown as a thin outline, without its fill, width or colours, until editing finishes | `0x8DF0` | `PlingDrawApp::render` in `src/app.rs` | Code | `stage4_the_edited_path_is_only_shown_as_an_outline_like_draw` |
 | Path edit: if a control point is picked, it is the end of its segment that is red | `0xF1D0` | `PlingDrawApp::points_overlay` in `src/app.rs` | Code | None |
 | Text entry: Return starts another line, although the `HelpT2` message says it finishes | `0x1CC04` | `new_line` in `src/text_entry.rs` | Live | `stage3_text_session_matches_draw` |
 | Convert to path: text with only spaces becomes an empty group, which can still be selected | `0x236E4` | `outlined` in `src/to_path.rs` | Live | `stage3_converted_spaces_leave_an_empty_group_like_draw` |

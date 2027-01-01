@@ -222,6 +222,8 @@ struct RenderKey {
     view: View,
     /// [`PlingDrawApp::drawn`], for the document and the text being typed.
     drawn: u64,
+    /// The path whose points are being edited, which is left out.
+    edited: Option<usize>,
 }
 
 /// One of the windows on the drawing. Each has its own zoom and grid, and the rest is shared.
@@ -3200,6 +3202,7 @@ impl PlingDrawApp {
             pixels_per_point,
             view: self.window.view,
             drawn: self.drawn,
+            edited: self.points.as_ref().map(PointTool::object),
         };
         if self
             .window
@@ -3235,12 +3238,16 @@ impl PlingDrawApp {
             );
         }
         if let Some(document) = &self.document {
-            render_objects(
-                &mut pixmap.as_mut(),
-                &document.objects,
-                &self.fonts,
-                transform,
-            );
+            // `!Draw` leaves out the path being edited too (`0x8df0`). Only its outline is shown,
+            // so nothing is left where a segment was before it was dragged.
+            let objects = &document.objects[..];
+            let edited = key.edited.filter(|&index| index < objects.len());
+            let (below, above) = edited.map_or((objects, &[][..]), |index| {
+                (&objects[..index], &objects[index + 1..])
+            });
+            for objects in [below, above] {
+                render_objects(&mut pixmap.as_mut(), objects, &self.fonts, transform);
+            }
         }
         // The caret alone has no text to draw.
         if let Some(line) = self.text.preview(&self.fonts) {

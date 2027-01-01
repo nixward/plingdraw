@@ -11,6 +11,7 @@ use plingdraw::drawfile::{
 };
 use plingdraw::history::Tool;
 use plingdraw::path_entry::PathTool;
+use std::sync::Arc;
 
 const NONE: Modifiers = Modifiers::NONE;
 const CTRL: Modifiers = Modifiers::CTRL;
@@ -34,6 +35,8 @@ struct Driver {
     time: f64,
     labels: Vec<(String, egui::Rect)>,
     shapes: Vec<Shape>,
+    /// The drawing without what is shown over it, when it was last drawn.
+    picture: Option<Arc<egui::ColorImage>>,
     cursor: egui::CursorIcon,
 }
 
@@ -45,6 +48,7 @@ impl Driver {
             time: 0.0,
             labels: Vec::new(),
             shapes: Vec::new(),
+            picture: None,
             cursor: egui::CursorIcon::Default,
         };
         driver.frames();
@@ -121,6 +125,17 @@ impl Driver {
         };
         let output = self.ctx.run(input, |ctx| self.app.show(ctx));
         self.cursor = output.platform_output.cursor_icon;
+        for (id, delta) in &output.textures_delta.set {
+            let manager = self.ctx.tex_manager();
+            let manager = manager.read();
+            if manager
+                .meta(*id)
+                .is_some_and(|meta| meta.name.contains("draw_canvas"))
+                && let egui::ImageData::Color(image) = &delta.image
+            {
+                self.picture = Some(image.clone());
+            }
+        }
         self.shapes = output.shapes.into_iter().map(|s| s.shape).collect();
         let labels = self.shapes.iter().filter_map(|shape| match shape {
             Shape::Text(text) => {
@@ -220,6 +235,15 @@ impl Driver {
     fn end(&self, index: usize, element: usize) -> (f64, f64) {
         let end = self.path(index).path.elements()[element].end_point();
         end.map(|p| (p.x, p.y)).unwrap()
+    }
+
+    /// Whether the picture of the drawing has something dark at a point of the window.
+    fn is_drawn(&self, at: Pos2) -> bool {
+        let at = at - self.app.canvas_rect().min;
+        let picture = self.picture.as_ref().unwrap();
+        let (x, y) = (at.x.round() as usize, at.y.round() as usize);
+        let near = (x - 2..=x + 2).flat_map(|x| (y - 2..=y + 2).map(move |y| (x, y)));
+        near.into_iter().any(|at| picture[at].r() < 0x80)
     }
 
     fn in_drawing(&self, at: Pos2) -> (f64, f64) {
@@ -649,4 +673,42 @@ fn stage4_points_have_marks_and_the_picked_one_is_red() {
     driver.click(A + vec2(0.0, 80.0), SELECT);
     driver.frames();
     assert!(marks(&driver, RED).is_empty());
+}
+
+#[test]
+fn stage4_the_edited_path_is_only_shown_as_an_outline_like_draw() {
+    let mut driver = Driver::with_line();
+    // Another path, which stays.
+    let (e, f) = (pos2(200.0, 400.0), pos2(300.0, 400.0));
+    for at in [e, f] {
+        driver.click(at, SELECT);
+    }
+    driver.key(NONE, Key::Enter);
+    driver.wait();
+    driver.key(NONE, Key::F6);
+    driver.click(A + vec2(50.0, 50.0), SELECT);
+    driver.wait();
+    assert_eq!(driver.selected(), [0]);
+    let (old, other, new) = (A.lerp(B, 0.5), e.lerp(f, 0.5), A.lerp(D, 0.5));
+    assert!(driver.is_drawn(old) && driver.is_drawn(other));
+
+    driver.choose("Object");
+    driver.choose("Edit points");
+    assert!(driver.editing());
+    assert!(!driver.is_drawn(old) && driver.is_drawn(other));
+
+    // While the button is down, the segment is not where it was.
+    driver.button(B, ADJUST, true, NONE);
+    driver.frame(NONE, vec![Event::PointerMoved(B.lerp(D, 0.5))]);
+    driver.frame(NONE, vec![Event::PointerMoved(D)]);
+    assert_eq!(driver.end(0, 1), driver.in_drawing(D));
+    assert!(!driver.is_drawn(old) && driver.is_drawn(other));
+    driver.button(D, ADJUST, false, NONE);
+    driver.wait();
+
+    // Where it is now, once editing is finished.
+    driver.click(A, SELECT);
+    driver.frames();
+    assert!(!driver.editing());
+    assert!(!driver.is_drawn(old) && driver.is_drawn(other) && driver.is_drawn(new));
 }

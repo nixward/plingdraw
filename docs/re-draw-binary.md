@@ -528,6 +528,8 @@ View field `+0x18` is 16. The state is a 64 byte block at `+0x1C0`:
 - The path is drawn in thin lines, with a square 16 OS units wide on each point (`0xF1D0`, `0xEB98`): light blue on
   ends, orange on control points, which are joined to their ends by lines. The picked segment and its end are red. All
   this is from the code only.
+- The path itself is not drawn meanwhile. `0x8DF0` draws the objects before it and then those after it, so its fill, width
+  and colours are only seen again on leaving. From the code only.
 - Bounding boxes are only recalculated on leaving or changing path (`0x10D84`), so picking uses the old
   box until then.
 
