@@ -623,7 +623,8 @@ programs and the locked grid are from the code only.
 - From other programs it takes DrawFiles, sprites, JPEGs and text (`0x2B22C`). The options of a DrawFile are
   used if the drawing is empty. The port's Paste only takes DrawFiles, and ignores their options.
 
-In the app, objects are only pasted in the window they were copied in. Copy puts a line of text on the desktop's
+In the app, pasting does not replace the selection: see [fixes.md](fixes.md#keys-changed-to-those-of-other-programs).
+Objects are only pasted in the window they were copied in. Copy puts a line of text on the desktop's
 clipboard, because `egui` does not report `^V` without text there, and Paste checks that it is still the same.
 The menu, the keys and undo are in `src/app.rs`, with the keys in `src/shortcuts.rs`. Each command is one step for
 undo. Edit is not in the menu yet.

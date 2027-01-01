@@ -1040,7 +1040,8 @@ impl PlingDrawApp {
         true
     }
 
-    /// Pastes at the pointer, or in place of the selection (`0x2b398`).
+    /// Pastes at the pointer, or if something is selected, next to it by as much as Duplicate.
+    /// `!Draw` replaces the selection instead (`0x2b398`): see `docs/fixes.md`.
     fn paste(&mut self) {
         let Some(clipboard) = &self.clipboard else {
             return;
@@ -1053,9 +1054,20 @@ impl PlingDrawApp {
         add_area_fonts(fonts, &objects);
         self.cancel();
         let window = egui::Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);
-        let at = pointer_in(&self.view, window, self.pointer.to_pos2()).snapped;
+        let pointer = pointer_in(&self.view, window, self.pointer.to_pos2()).snapped;
         self.document.get_or_insert_with(empty_document);
-        self.arrange(|doc, selection, _| clipboard::paste_objects(doc, selection, objects, at));
+        let grid = self.view.resolved_grid();
+        let by = grid.nudge(self.view.grid().locked);
+        self.arrange(|doc, selection, _| {
+            let selected = selection.objects().iter().filter_map(|&i| doc.get(i));
+            let beside = union(selected.filter_map(selectable_bbox));
+            let at = beside.map_or(pointer, |b| {
+                (b.x0.saturating_add(by.0), b.y0.saturating_add(by.1))
+            });
+            // So that it is not replaced.
+            selection.clear();
+            clipboard::paste_objects(doc, selection, objects, at);
+        });
     }
 
     /// Passes a key to the line of text. Returns whether it was one for typing.

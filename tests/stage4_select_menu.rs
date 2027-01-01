@@ -464,13 +464,29 @@ fn stage4_keys_in_a_box_do_not_change_the_drawing() {
 }
 
 #[test]
-fn stage4_a_paste_straight_after_copy_replaces_the_original_like_draw() {
-    let mut driver = Driver::with_squares();
-    pick(&mut driver, 0);
-    driver.key(CTRL, Key::C);
-    driver.key(CTRL, Key::V);
-    assert_eq!(driver.corners(), [BOXES[1], BOXES[2], BOXES[0]]);
-    assert_eq!(driver.picked(), [3]);
+fn stage4_pasting_keeps_the_original_and_moves_each_copy() {
+    for locked in [false, true] {
+        let mut driver = Driver::with_squares();
+        if locked {
+            driver.key(SHIFT, Key::F1);
+        }
+        let by = driver.app.view().resolved_grid().nudge(locked);
+        let moved = |times: i32| (BOXES[0].0 + by.0 * times, BOXES[0].1 + by.1 * times);
+        pick(&mut driver, 0);
+        driver.key(CTRL, Key::C);
+        driver.key(CTRL, Key::V);
+        assert_eq!(driver.corners()[..3], BOXES);
+        assert_eq!(driver.corners()[3..], [moved(1)]);
+        assert_eq!(driver.picked(), [4]);
+        driver.key(CTRL, Key::V);
+        assert_eq!(driver.corners()[3..], [moved(1), moved(2)]);
+        assert_eq!(driver.picked(), [5]);
+
+        driver.key(CTRL, Key::Z);
+        driver.key(CTRL, Key::Z);
+        assert_eq!(driver.corners(), BOXES);
+        assert_eq!(driver.picked(), [1]);
+    }
 }
 
 #[test]

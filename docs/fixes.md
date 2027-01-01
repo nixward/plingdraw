@@ -173,7 +173,12 @@ Duplicate with a selection and zoom 1:1 without one.
 - **Undo while typing:** in `!Draw` it does nothing while there is a text caret. `^Z` and the menu remove the last
   letter, then the caret. `F8` still does nothing. `PlingDrawApp::undo_typing_or_step` in `src/app.rs`.
 - **Pasting while typing:** text from another program goes into the line, and each line break starts a new one.
-- **Tests:** `stage4_ctrl_z_and_ctrl_y_undo_and_redo`, `stage4_ctrl_z_removes_letters_while_typing`,
+- **Pasting with a selection:** in `!Draw` the pasted objects replace the selection, at its bottom left (`0x2B398`), so
+  pasting straight after Copy seems to do nothing. The app keeps the selected objects, and puts the new ones beside
+  them, moved by as much as Duplicate does. Pasting again goes one step further. `PlingDrawApp::paste` in `src/app.rs`.
+  `paste` in `src/clipboard.rs` still does what `!Draw` does, and is tested against files it saved. Dropping a file
+  on the window still replaces the selection.
+- **Tests:** `stage4_pasting_keeps_the_original_and_moves_each_copy`, `stage4_ctrl_z_and_ctrl_y_undo_and_redo`, `stage4_ctrl_z_removes_letters_while_typing`,
   `stage4_ctrl_s_saves_to_the_same_file_and_only_asks_if_there_is_none`,
   `stage4_ctrl_n_q_and_w_ask_before_changes_are_lost`, `stage4_zoom_keys_zoom_the_drawing_and_not_the_menus`,
   `stage4_text_from_other_programs_is_pasted_into_the_line_being_typed`.
