@@ -8,6 +8,7 @@ use egui::{
 use plingdraw::app::PlingDrawApp;
 use plingdraw::drawfile::{DrawDocument, DrawObject, FontEntry};
 use plingdraw::export::Format;
+use plingdraw::file_chooser::ChooserError;
 use plingdraw::fonts::DrawingFonts;
 use plingdraw::grid::{GridAxes, GridAxis, GridUnit};
 use plingdraw::history::Tool;
@@ -190,7 +191,7 @@ impl Driver {
     /// The user always gives this answer when asked where to save.
     fn new(answer: Option<PathBuf>) -> Self {
         let mut app = PlingDrawApp::default();
-        app.set_ask_where_to_save(move |_| answer.clone());
+        app.set_ask_where_to_save(move |_| Ok(answer.clone()));
         let mut driver = Self {
             app,
             ctx: egui::Context::default(),
@@ -412,6 +413,29 @@ fn stage4_cancelling_or_failing_to_save_changes_nothing() {
 }
 
 #[test]
+fn stage4_the_user_is_told_if_the_desktop_cannot_ask_for_a_file() {
+    let mut driver = Driver::new(None);
+    let missing = |_: &Path| Err(ChooserError::Missing);
+    driver.app.set_ask_where_to_save(missing);
+    driver.app.set_ask_what_to_open(missing);
+    driver.app.set_ask_what_to_insert(missing);
+    for (key, modifiers, what) in [
+        (Key::S, Modifiers::CTRL, "where to save"),
+        (Key::O, Modifiers::CTRL, "what to open"),
+        (Key::F2, Modifiers::SHIFT, "what to open"),
+    ] {
+        driver.app.new_drawing();
+        driver.type_line("not lost");
+        driver.key(key, modifiers);
+        driver.wait_for(|driver| {
+            let error = format!("Cannot ask {what}: the desktop has no window for it");
+            driver.labels.iter().any(|(text, _)| text.contains(&error))
+        });
+        assert!(driver.app.is_modified());
+    }
+}
+
+#[test]
 fn stage4_closing_asks_before_changes_are_lost() {
     let folder = Folder::new("close");
     let file = folder.0.join("kept.aff");
@@ -464,7 +488,9 @@ fn stage4_changes_can_be_discarded() {
 fn about_to_open(file: &Path, save_to: Option<PathBuf>) -> Driver {
     let mut driver = Driver::new(save_to);
     let file = file.to_path_buf();
-    driver.app.set_ask_what_to_open(move |_| Some(file.clone()));
+    driver
+        .app
+        .set_ask_what_to_open(move |_| Ok(Some(file.clone())));
     driver.type_line("old");
     driver
 }
@@ -547,7 +573,7 @@ fn stage4_the_drawing_stays_if_nothing_can_be_opened() {
     }
 
     let mut driver = about_to_open(&bad, None);
-    driver.app.set_ask_what_to_open(|_| None);
+    driver.app.set_ask_what_to_open(|_| Ok(None));
     driver.key(Key::O, Modifiers::CTRL);
     std::thread::sleep(Duration::from_millis(50));
     driver.frames();
@@ -563,7 +589,7 @@ fn stage4_open_waits_for_another_prompt() {
     let chosen = Mutex::new(chosen);
     driver
         .app
-        .set_ask_what_to_open(move |_| chosen.lock().unwrap().recv().ok());
+        .set_ask_what_to_open(move |_| Ok(chosen.lock().unwrap().recv().ok()));
     driver.key(Key::O, Modifiers::CTRL);
     // The file is chosen while the prompt for New is shown.
     driver.choose("File");
@@ -643,7 +669,7 @@ fn stage4_ctrl_s_saves_to_the_same_file_and_only_asks_if_there_is_none() {
     let answer = second.clone();
     driver
         .app
-        .set_ask_where_to_save(move |_| Some(answer.clone()));
+        .set_ask_where_to_save(move |_| Ok(Some(answer.clone())));
     driver.type_line("two");
     driver.key(Key::S, Modifiers::CTRL);
     assert!(!driver.app.is_modified(), "saved without asking");

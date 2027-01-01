@@ -273,18 +273,12 @@ impl PlingDrawApp {
     }
 
     /// Replaces the window that asks where to save.
-    pub fn set_ask_where_to_save(
-        &mut self,
-        ask: impl Fn(&Path) -> Option<PathBuf> + Send + Sync + 'static,
-    ) {
+    pub fn set_ask_where_to_save(&mut self, ask: impl Fn(&Path) -> Chosen + Send + Sync + 'static) {
         self.files.ask_where_to_save = Arc::new(ask);
     }
 
     /// Replaces the window that asks what to open.
-    pub fn set_ask_what_to_open(
-        &mut self,
-        ask: impl Fn(&Path) -> Option<PathBuf> + Send + Sync + 'static,
-    ) {
+    pub fn set_ask_what_to_open(&mut self, ask: impl Fn(&Path) -> Chosen + Send + Sync + 'static) {
         self.files.ask_what_to_open = Arc::new(ask);
     }
 
@@ -307,7 +301,7 @@ impl PlingDrawApp {
     /// Replaces the window that asks what to insert.
     pub fn set_ask_what_to_insert(
         &mut self,
-        ask: impl Fn(&Path) -> Option<PathBuf> + Send + Sync + 'static,
+        ask: impl Fn(&Path) -> Chosen + Send + Sync + 'static,
     ) {
         self.files.ask_what_to_insert = Arc::new(ask);
     }
@@ -423,11 +417,11 @@ impl PlingDrawApp {
             return;
         };
         let loading = *loading;
-        let path = match answer.try_recv() {
-            Ok(path) => path,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => {
-                self.status_message = "Cannot ask what to open".to_owned();
+        let path = match chosen(answer, "what to open") {
+            None => return,
+            Some(Ok(path)) => path,
+            Some(Err(error)) => {
+                self.status_message = error;
                 None
             }
         };
@@ -447,11 +441,11 @@ impl PlingDrawApp {
         let Some(answer) = &self.files.save_as else {
             return;
         };
-        let path = match answer.try_recv() {
-            Ok(path) => path,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => {
-                self.status_message = "Cannot ask where to save".to_owned();
+        let path = match chosen(answer, "where to save") {
+            None => return,
+            Some(Ok(path)) => path,
+            Some(Err(error)) => {
+                self.status_message = error;
                 None
             }
         };
@@ -512,11 +506,11 @@ impl PlingDrawApp {
         let Some((_, answer)) = &self.files.export else {
             return;
         };
-        let path = match answer.try_recv() {
-            Ok(path) => path,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => {
-                self.status_message = "Cannot ask where to export".to_owned();
+        let path = match chosen(answer, "where to export") {
+            None => return,
+            Some(Ok(path)) => path,
+            Some(Err(error)) => {
+                self.status_message = error;
                 None
             }
         };
@@ -622,6 +616,16 @@ impl PlingDrawApp {
     }
 }
 
+/// What the user chose, if they have, or an error for them if they could not be asked.
+fn chosen(answer: &Answer, what: &str) -> Option<Result<Option<PathBuf>, String>> {
+    match answer.try_recv() {
+        Ok(Ok(path)) => Some(Ok(path)),
+        Ok(Err(error)) => Some(Err(format!("Cannot ask {what}: {error}"))),
+        Err(TryRecvError::Empty) => None,
+        Err(TryRecvError::Disconnected) => Some(Err(format!("Cannot ask {what}"))),
+    }
+}
+
 /// Adds the fonts that text areas ask for by name, so that they are saved with the drawing.
 pub(super) fn add_area_fonts(fonts: &mut DrawingFonts, objects: &[DrawObject]) {
     for object in objects {
@@ -638,39 +642,5 @@ pub(super) fn add_area_fonts(fonts: &mut DrawingFonts, objects: &[DrawObject]) {
             }
             _ => {}
         }
-    }
-}
-
-/// Shows the desktop's own window for choosing where to save.
-pub(super) fn ask_where_to_save(start: &Path) -> Option<PathBuf> {
-    let mut dialog = file_dialog(start).set_title("Save as");
-    if let Some(name) = start.file_name() {
-        dialog = dialog.set_file_name(name.to_string_lossy());
-    }
-    dialog.save_file()
-}
-
-/// Shows the desktop's own window for choosing a file to open.
-///
-/// It lists all files, because `rfd` can only filter by what follows a dot, and files from
-/// RISC OS can end in `,aff`.
-pub(super) fn ask_what_to_open(start: &Path) -> Option<PathBuf> {
-    file_dialog(start).set_title("Open").pick_file()
-}
-
-pub(super) fn ask_what_to_insert(start: &Path) -> Option<PathBuf> {
-    file_dialog(start).set_title("Insert file").pick_file()
-}
-
-/// A window that starts in the folder of this file.
-fn file_dialog(start: &Path) -> rfd::FileDialog {
-    let dialog = rfd::FileDialog::new();
-    // The path can be relative, as it can come from the command line.
-    match std::path::absolute(start) {
-        Ok(start) => match start.parent() {
-            Some(folder) => dialog.set_directory(folder),
-            None => dialog,
-        },
-        Err(_) => dialog,
     }
 }

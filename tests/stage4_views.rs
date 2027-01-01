@@ -277,7 +277,7 @@ impl Driver {
     fn save_as(&mut self, window: usize, file: &Path) {
         let answer = file.to_owned();
         self.app
-            .set_ask_where_to_save(move |_| Some(answer.clone()));
+            .set_ask_where_to_save(move |_| Ok(Some(answer.clone())));
         self.key(window, NONE, Key::F3);
         self.wait_for(file);
     }
@@ -603,7 +603,7 @@ fn stage4_a_file_is_saved_from_the_view_that_asked() {
     let answer = file.clone();
     driver
         .app
-        .set_ask_where_to_save(move |_| Some(answer.clone()));
+        .set_ask_where_to_save(move |_| Ok(Some(answer.clone())));
     driver.new_view(0);
     driver.key(1, NONE, Key::F3);
     // The window that asked is gone before there is an answer.

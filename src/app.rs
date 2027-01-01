@@ -16,6 +16,7 @@ use crate::drawfile::{
     DRAW_MAJOR_VERSION, DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, PathObject,
 };
 use crate::export::{ExportError, Format, page_pdf};
+use crate::file_chooser::{Chosen, ask_what_to_insert, ask_what_to_open, ask_where_to_save};
 use crate::fonts::DrawingFonts;
 use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUnit};
 use crate::history::{History, Step, Tool};
@@ -54,7 +55,7 @@ use egui::{
     ScrollArea, Sense, Shape, TextureHandle, TextureOptions, Ui, Vec2, ViewportBuilder,
     ViewportCommand, ViewportId, pos2, vec2,
 };
-use files::{add_area_fonts, ask_what_to_insert, ask_what_to_open, ask_where_to_save};
+use files::add_area_fonts;
 use input::pointer_in;
 use kurbo::{Affine, BezPath, PathEl, Shape as _};
 use menus::zoom_title;
@@ -166,10 +167,10 @@ struct Dropped {
 }
 
 /// Asks for a file, starting from this file name or path. It can take as long as it needs,
-/// because it has a thread to itself. Returns `None` if the user cancels.
-type AskForFile = dyn Fn(&Path) -> Option<PathBuf> + Send + Sync;
+/// because it has a thread to itself.
+type AskForFile = dyn Fn(&Path) -> Chosen + Send + Sync;
 /// Gets the answer while the user is being asked for a file.
-type Answer = Receiver<Option<PathBuf>>;
+type Answer = Receiver<Chosen>;
 
 /// A file being made for which the user is choosing a name.
 enum Exporting {

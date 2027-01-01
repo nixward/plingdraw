@@ -50,6 +50,8 @@ install -m644 LICENSE NOTICE "$build/third-party-licenses.txt" -t "$root/usr/sha
     grep -v '^plingdraw ' "$build/crates.txt"
 } > "$root/usr/share/doc/plingdraw/copyright"
 
+# libdbus-1-3 is for the windows that ask for files, which are missing without it.
+#
 # Apart from libc6 and libgcc-s1, the libraries are loaded while the program runs, so
 # dpkg-shlibdeps cannot find them.
 cat > "$root/DEBIAN/control" <<CONTROL
@@ -58,8 +60,8 @@ Version: $version
 Architecture: amd64
 Maintainer: $maintainer
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
-Depends: libc6 (>= 2.31), libgcc-s1, libegl1, libgl1, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libxrender1
-Recommends: fonts-dejavu-core, fonts-urw-base35, xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-backend
+Depends: libc6 (>= 2.31), libgcc-s1, libdbus-1-3, libegl1, libgl1, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libxrender1
+Recommends: fonts-dejavu-core, fonts-urw-base35, xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-backend | zenity
 Section: graphics
 Priority: optional
 Description: vector drawing editor for RISC OS DrawFiles

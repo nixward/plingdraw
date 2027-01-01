@@ -30,6 +30,8 @@
 
 ### Fixed
 
+- Nothing happened after choosing Open, Insert or Save as on a desktop without a window for choosing files. Now there is an
+  error. The package also installs `libdbus-1-3`, which those windows need.
 - Saving over a read-only file replaced it. Now it is an error.
 - Curves with dashes of 0, which are dots, froze the program and used up the memory.
 - So did objects in damaged files with very large coordinates, and selecting one with a very large box.

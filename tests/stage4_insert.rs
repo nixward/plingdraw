@@ -515,8 +515,10 @@ fn stage4_shift_f2_inserts_and_f2_opens() {
     let mut driver = Driver::new();
     driver
         .app
-        .set_ask_what_to_insert(|_| Some(input("spr,ff9")));
-    driver.app.set_ask_what_to_open(|_| Some(input("sign,aff")));
+        .set_ask_what_to_insert(|_| Ok(Some(input("spr,ff9"))));
+    driver
+        .app
+        .set_ask_what_to_open(|_| Ok(Some(input("sign,aff"))));
     driver.key(Key::F2, NONE);
     driver.wait_for(|app| app.objects().len() > 1);
     assert!(!driver.app.can_undo() && !driver.app.is_modified());
@@ -544,7 +546,7 @@ fn stage4_saving_does_not_replace_a_file_that_was_inserted() {
     let answer = saved.clone();
     driver
         .app
-        .set_ask_where_to_save(move |_| Some(answer.clone()));
+        .set_ask_where_to_save(move |_| Ok(Some(answer.clone())));
     driver
         .app
         .insert_files(std::slice::from_ref(&inserted), None);
@@ -559,7 +561,7 @@ fn stage4_an_answer_for_another_drawing_is_not_inserted() {
     let mut driver = Driver::new();
     driver
         .app
-        .set_ask_what_to_insert(|_| Some(input("spr,ff9")));
+        .set_ask_what_to_insert(|_| Ok(Some(input("spr,ff9"))));
     driver.key(Key::F2, Modifiers::SHIFT);
     // The answer may already have arrived, which this removes again.
     driver.app.new_drawing();

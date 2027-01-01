@@ -2,6 +2,7 @@
 //!
 //! `!Draw` has a window for the number of copies, and leaves the rest to the printer driver.
 
+use crate::portal::{OBJECT, PORTAL};
 use futures_lite::StreamExt;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -11,9 +12,6 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::sync::atomic::{AtomicU32, Ordering};
 use thiserror::Error;
 use zbus::{Connection, DynamicType, Fd, OwnedObjectPath, OwnedVariant, Proxy, Variant};
-
-const PORTAL: &str = "org.freedesktop.portal.Desktop";
-const OBJECT: &str = "/org/freedesktop/portal/desktop";
 
 /// Named values, as the portal takes and gives them.
 type Values<'a> = HashMap<&'static str, Variant<'a>>;
