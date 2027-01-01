@@ -4,9 +4,9 @@
 
 use crate::drawdefs::{GRID_PRESETS_CM, GRID_PRESETS_INCH, UNITS_PER_CM, UNITS_PER_INCH, ZOOM_MAX};
 use crate::drawfile::{
-    DrawObject, OptionsObject, VIEW_SETTINGS, read_fpa_double, read_u32, write_fpa_double,
-    write_u32,
+    DrawObject, OptionsObject, read_fpa_double, read_u32, write_fpa_double, write_u32,
 };
+use crate::object_type::VIEW_SETTINGS;
 
 /// sin 60° to the precision `!Draw` stores (`0x171fc`).
 pub(crate) const SIN_60: f64 = 0.866_025_404;

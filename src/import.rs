@@ -7,13 +7,14 @@ use crate::drawfile::{
     decode_latin1, pad_to_4, write_u32,
 };
 use crate::fonts::riscos_byte;
+use crate::object_type::{JPEG, SPRITE, TEXT_AREA, TEXT_COLUMN};
 use crate::path_entry::Coord;
 use crate::selection::{HitScale, selectable_bbox, topmost_at};
 use crate::sprite::{Sprite, SpriteError, first_sprite};
 use crate::text_entry::TextStyle;
 use crate::transform::{
-    FontMetrics, JPEG, SPRITE, TEXT_AREA, TEXT_COLUMN, area_box, columns, natural_size, read_box,
-    text_area_colours, text_bbox, translate_object, union,
+    FontMetrics, area_box, columns, natural_size, read_box, text_area_colours, text_bbox,
+    translate_object, union,
 };
 use image::ImageDecoder;
 use image::codecs::jpeg::JpegDecoder;

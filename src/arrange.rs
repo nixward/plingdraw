@@ -6,9 +6,10 @@
 
 use crate::drawfile::{DrawObject, GroupObject};
 use crate::grid::Grid;
+use crate::object_type::TRANSFORMED_TEXT;
 use crate::path_entry::Coord;
 use crate::selection::{Selection, selectable_bbox};
-use crate::transform::{TRANSFORMED_TEXT, field, read_coord, translate, translate_object, union};
+use crate::transform::{field, read_coord, translate, translate_object, union};
 use kurbo::PathEl;
 
 /// Where Justify lines up the objects in a group.

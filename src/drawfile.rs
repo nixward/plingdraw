@@ -5,6 +5,7 @@
 //! - 1 inch  = 72 * 640 = 46,080 Draw units (180 OS units * 256)
 //! - Origin `(0, 0)` is bottom-left (Y increases upwards).
 
+use crate::object_type::{FONT_TABLE, GROUP, OPTIONS, PATH, TAGGED, TEXT};
 use kurbo::{BezPath, PathEl, Point, QuadBez, Rect};
 use thiserror::Error;
 
@@ -16,10 +17,6 @@ pub const DRAW_UNITS_PER_OS_UNIT: f64 = 256.0;
 pub const DRAW_FILE_MAGIC: &[u8; 4] = b"Draw";
 pub const DRAW_MAJOR_VERSION: u32 = 201;
 
-/// Object type of the grid settings that `!Draw` 1.47 saves after the options.
-pub(crate) const VIEW_SETTINGS: u32 = 17;
-/// Object type of an object with a tag for another program.
-pub(crate) const TAGGED: u32 = 7;
 /// Where the object is in a tagged object, after the box and the tag.
 const TAGGED_CONTENTS: usize = 20;
 /// Groups and tagged objects are handled recursively, so a damaged file could otherwise use up
@@ -395,8 +392,8 @@ fn parse_single_object(
     depth: usize,
 ) -> Result<DrawObject, DrawError> {
     match object_type {
-        // 0: Font Table (no bbox)
-        0 => {
+        // It has no box.
+        FONT_TABLE => {
             let mut entries = Vec::new();
             let mut i = 0;
             while i < body.len() {
@@ -417,8 +414,7 @@ fn parse_single_object(
             }
             Ok(DrawObject::FontTable(entries))
         }
-        // 1: Text object
-        1 if body.len() >= 44 => {
+        TEXT if body.len() >= 44 => {
             let bbox = read_bbox(body, 0);
             let fill = DrawColor(read_u32(body, 16));
             let background_hint = DrawColor(read_u32(body, 20));
@@ -445,8 +441,7 @@ fn parse_single_object(
                 text,
             }))
         }
-        // 2: Path object
-        2 if body.len() >= 32 => {
+        PATH if body.len() >= 32 => {
             let bbox = read_bbox(body, 0);
             let fill = DrawColor(read_u32(body, 16));
             let outline = DrawColor(read_u32(body, 20));
@@ -520,8 +515,7 @@ fn parse_single_object(
                 path,
             }))
         }
-        // 6: Group object
-        6 if body.len() >= 28 => {
+        GROUP if body.len() >= 28 => {
             let bbox = read_bbox(body, 0);
             let name: [u8; 12] = body[16..28].try_into().unwrap();
             if depth > MAX_GROUP_DEPTH {
@@ -534,25 +528,26 @@ fn parse_single_object(
                 children,
             }))
         }
-        // 11: !Draw options
-        11 if body.len() == OptionsObject::BODY_LEN => Ok(DrawObject::Options(OptionsObject {
-            bbox: read_bbox(body, 0),
-            paper_size: read_u32(body, 16),
-            paper_options: read_u32(body, 20),
-            grid_spacing: read_fpa_double(body, 24),
-            grid_divisions: read_u32(body, 32),
-            grid_isometric: read_u32(body, 36),
-            grid_auto_adjust: read_u32(body, 40),
-            grid_shown: read_u32(body, 44),
-            grid_locked: read_u32(body, 48),
-            grid_centimetres: read_u32(body, 52),
-            zoom_multiplier: read_u32(body, 56),
-            zoom_divider: read_u32(body, 60),
-            zoom_locked: read_u32(body, 64),
-            toolbox_shown: read_u32(body, 68),
-            entry_mode: read_u32(body, 72),
-            undo_buffer_bytes: read_u32(body, 76),
-        })),
+        OPTIONS if body.len() == OptionsObject::BODY_LEN => {
+            Ok(DrawObject::Options(OptionsObject {
+                bbox: read_bbox(body, 0),
+                paper_size: read_u32(body, 16),
+                paper_options: read_u32(body, 20),
+                grid_spacing: read_fpa_double(body, 24),
+                grid_divisions: read_u32(body, 32),
+                grid_isometric: read_u32(body, 36),
+                grid_auto_adjust: read_u32(body, 40),
+                grid_shown: read_u32(body, 44),
+                grid_locked: read_u32(body, 48),
+                grid_centimetres: read_u32(body, 52),
+                zoom_multiplier: read_u32(body, 56),
+                zoom_divider: read_u32(body, 60),
+                zoom_locked: read_u32(body, 64),
+                toolbox_shown: read_u32(body, 68),
+                entry_mode: read_u32(body, 72),
+                undo_buffer_bytes: read_u32(body, 76),
+            }))
+        }
         // Other objects (e.g. 5 = Sprite): preserve lossless raw payload
         _ => {
             // `!Draw` does not check what is in a tagged object, but deep nesting is as
@@ -568,7 +563,7 @@ fn parse_single_object(
                     return Err(error);
                 }
             }
-            let bbox = if object_type != 0 && body.len() >= 16 {
+            let bbox = if object_type != FONT_TABLE && body.len() >= 16 {
                 Some(read_bbox(body, 0))
             } else {
                 None
@@ -736,7 +731,7 @@ pub(crate) fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
     let start = out.len();
     match obj {
         DrawObject::FontTable(entries) => {
-            write_u32(out, 0);
+            write_u32(out, FONT_TABLE);
             write_u32(out, 0); // size placeholder
             for entry in entries {
                 out.push(entry.id);
@@ -746,7 +741,7 @@ pub(crate) fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
             pad_to_4(out);
         }
         DrawObject::Text(t) => {
-            write_u32(out, 1);
+            write_u32(out, TEXT);
             write_u32(out, 0);
             write_bbox(out, t.bbox);
             write_u32(out, t.fill.0);
@@ -761,7 +756,7 @@ pub(crate) fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
             pad_to_4(out);
         }
         DrawObject::Path(p) => {
-            write_u32(out, 2);
+            write_u32(out, PATH);
             write_u32(out, 0);
             write_bbox(out, p.bbox);
             write_u32(out, p.fill.0);
@@ -825,7 +820,7 @@ pub(crate) fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
             write_u32(out, 0); // End of path tag
         }
         DrawObject::Group(g) => {
-            write_u32(out, 6);
+            write_u32(out, GROUP);
             write_u32(out, 0);
             write_bbox(out, g.bbox);
             out.extend_from_slice(&g.name);
@@ -834,7 +829,7 @@ pub(crate) fn write_object(out: &mut Vec<u8>, obj: &DrawObject) {
             }
         }
         DrawObject::Options(o) => {
-            write_u32(out, 11);
+            write_u32(out, OPTIONS);
             write_u32(out, 0);
             write_bbox(out, o.bbox);
             write_u32(out, o.paper_size);

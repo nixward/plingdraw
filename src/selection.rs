@@ -3,9 +3,13 @@
 //! Objects are picked by bounding box, never by outline. A selected object also
 //! has a rotate handle at its top right and a stretch handle at its bottom right.
 
-use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawObject, TAGGED, tagged_contents};
+use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawObject, tagged_contents};
+use crate::object_type::{
+    GROUP, JPEG, PATH, SPRITE, TAGGED, TEXT, TEXT_AREA, TEXT_COLUMN, TRANSFORMED_SPRITE,
+    TRANSFORMED_TEXT,
+};
 use crate::path_entry::Coord;
-use crate::transform::{TEXT_AREA, columns, read_box};
+use crate::transform::{columns, read_box};
 
 /// Width and height of the rotate and stretch handles, in OS units (`0x2033c`).
 pub(crate) const HANDLE_SIZE: f64 = 16.0;
@@ -296,7 +300,7 @@ pub(crate) fn selectable_bbox(object: &DrawObject) -> Option<DrawBBox> {
         DrawObject::Path(o) => Some(o.bbox),
         DrawObject::Group(o) => Some(o.bbox),
         DrawObject::Raw {
-            object_type: 7,
+            object_type: TAGGED,
             payload,
             ..
         } => {
@@ -311,7 +315,9 @@ pub(crate) fn selectable_bbox(object: &DrawObject) -> Option<DrawBBox> {
             })
         }
         DrawObject::Raw {
-            object_type: 1 | 2 | 5 | 6 | 9 | 10 | 12 | 13 | 16,
+            object_type:
+                TEXT | PATH | SPRITE | GROUP | TEXT_AREA | TEXT_COLUMN | TRANSFORMED_TEXT
+                | TRANSFORMED_SPRITE | JPEG,
             bbox,
             ..
         } => *bbox,
@@ -332,7 +338,9 @@ pub(crate) fn can_rotate(object: &DrawObject) -> bool {
             payload,
             ..
         } => tagged_contents(payload).as_ref().is_some_and(can_rotate),
-        DrawObject::Raw { object_type, .. } => matches!(object_type, 2 | 5 | 12..=16),
+        DrawObject::Raw { object_type, .. } => {
+            matches!(*object_type, PATH | SPRITE | TRANSFORMED_TEXT..=JPEG)
+        }
         DrawObject::FontTable(_) | DrawObject::Options(_) => false,
     }
 }

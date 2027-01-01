@@ -4,10 +4,11 @@
 use crate::clipboard;
 use crate::drawfile::{DrawDocument, DrawObject, read_u32};
 use crate::fonts::DrawingFonts;
+use crate::object_type::{JPEG, SPRITE, TEXT_AREA, TRANSFORMED_SPRITE};
 use crate::save::fonts_used;
 use crate::selection::Selection;
 use crate::sprite::sprite_file;
-use crate::transform::{JPEG, SPRITE, TEXT_AREA, TRANSFORMED_SPRITE, field, text_area_colours};
+use crate::transform::{field, text_area_colours};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 

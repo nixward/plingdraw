@@ -14,6 +14,7 @@ use crate::fonts::DrawingFonts;
 use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUnit};
 use crate::history::{History, Step, Tool};
 use crate::import::{self, Contents, ImportError};
+use crate::object_type::TEXT_AREA;
 use crate::paper::{LimitCorner, PaperSize, Printer};
 use crate::path_edit::PointKind;
 use crate::path_entry::{Coord, PathTool};
@@ -37,7 +38,7 @@ use crate::text_entry::{
 };
 use crate::to_path::{can_convert, convert_to_path};
 use crate::toolbox::{self, Choice, Icons, toolbox};
-use crate::transform::{TEXT_AREA, TransformEntry, transform, union};
+use crate::transform::{TransformEntry, transform, union};
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
 use egui::menu::{MenuRoot, MenuRootManager};

@@ -9,8 +9,11 @@
 
 use crate::drawdefs::{MAX_COORDINATE, UNITS_PER_INCH};
 use crate::drawfile::{
-    DrawBBox, DrawObject, PathObject, TAGGED, TextObject, decode_latin1, edit_tagged_contents,
+    DrawBBox, DrawObject, PathObject, TextObject, decode_latin1, edit_tagged_contents,
     encode_latin1, pad_to_4, read_i32, tagged_contents, write_object,
+};
+use crate::object_type::{
+    JPEG, SPRITE, TAGGED, TEXT_AREA, TEXT_COLUMN, TRANSFORMED_SPRITE, TRANSFORMED_TEXT,
 };
 use crate::path_entry::Coord;
 use crate::selection::{Selection, can_rotate, selectable_bbox};
@@ -54,13 +57,6 @@ pub(crate) mod field {
     pub const FIRST_COLUMN: usize = 16;
     pub const COLUMN_LEN: usize = 24;
 }
-
-pub(crate) const TEXT_AREA: u32 = 9;
-pub(crate) const TEXT_COLUMN: u32 = 10;
-pub(crate) const TRANSFORMED_TEXT: u32 = 12;
-pub(crate) const TRANSFORMED_SPRITE: u32 = 13;
-pub(crate) const SPRITE: u32 = 5;
-pub(crate) const JPEG: u32 = 16;
 
 /// How transformed text is set. `!Draw` has no menu entries for these, but draws them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

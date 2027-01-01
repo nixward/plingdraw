@@ -6,12 +6,12 @@
 
 use crate::arrange::{insert_selected, take};
 use crate::drawfile::{
-    DRAW_MAJOR_VERSION, DrawDocument, DrawObject, FontEntry, TAGGED, VIEW_SETTINGS,
-    edit_tagged_contents,
+    DRAW_MAJOR_VERSION, DrawDocument, DrawObject, FontEntry, edit_tagged_contents,
 };
+use crate::object_type::{TAGGED, TRANSFORMED_TEXT, VIEW_SETTINGS};
 use crate::path_entry::Coord;
 use crate::selection::{Selection, selectable_bbox};
-use crate::transform::{TRANSFORMED_TEXT, field, translate, union};
+use crate::transform::{field, translate, union};
 use std::collections::BTreeSet;
 
 /// Copies the selection, for the clipboard (`0x15fa8`, `0x15e08`).

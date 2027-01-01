@@ -1,18 +1,19 @@
 //! 2D vector rasterizer for `DrawDocument` backed by `kurbo` + `tiny-skia`.
 
 use crate::drawfile::{
-    CapStyle, DrawBBox, DrawColor, DrawDocument, DrawObject, JoinStyle, PathObject, TAGGED,
-    TextObject, WindingRule, decode_latin1, read_u32, tagged_contents,
+    CapStyle, DrawBBox, DrawColor, DrawDocument, DrawObject, JoinStyle, PathObject, TextObject,
+    WindingRule, decode_latin1, read_u32, tagged_contents,
 };
 use crate::fonts::{DrawingFonts, system_outlines};
 use crate::grid::{Grid, GridKind, SIN_60};
 use crate::jpeg;
+use crate::object_type::{JPEG, SPRITE, TAGGED, TEXT_AREA, TRANSFORMED_SPRITE, TRANSFORMED_TEXT};
 use crate::sprite::{DESKTOP_COLOURS, Sprite};
 use crate::stroke;
 use crate::text_area;
 use crate::transform::{
-    FontMetrics, JPEG, SPRITE, TEXT_AREA, TRANSFORMED_SPRITE, TRANSFORMED_TEXT, TextFlags, affine,
-    field, natural_size, point, read_coord, read_matrix, text_matrix, text_string,
+    FontMetrics, TextFlags, affine, field, natural_size, point, read_coord, read_matrix,
+    text_matrix, text_string,
 };
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use tiny_skia::{

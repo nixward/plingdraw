@@ -5,10 +5,11 @@ use crate::drawfile::{
     DrawBBox, DrawColor, DrawObject, GroupObject, PathObject, PathStyle, WindingRule,
     cubic_elements, decode_latin1, read_u32,
 };
+use crate::object_type::TRANSFORMED_TEXT;
 use crate::selection::Selection;
 use crate::transform::{
-    FontMetrics, TRANSFORMED_TEXT, TextFlags, affine, field, path_bbox, point, read_coord,
-    text_matrix, text_string, update_bbox,
+    FontMetrics, TextFlags, affine, field, path_bbox, point, read_coord, text_matrix, text_string,
+    update_bbox,
 };
 use kurbo::{Affine, BezPath, PathEl};
 

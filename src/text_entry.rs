@@ -3,11 +3,10 @@
 //! A click puts down a caret, and each line typed there becomes a text object.
 
 use crate::drawfile::{DrawBBox, DrawColor, DrawObject, TextObject, decode_latin1};
+use crate::object_type::TRANSFORMED_TEXT;
 use crate::path_entry::Coord;
 use crate::selection::Selection;
-use crate::transform::{
-    FontMetrics, TRANSFORMED_TEXT, field, replace_text, text_bbox, text_string,
-};
+use crate::transform::{FontMetrics, field, replace_text, text_bbox, text_string};
 
 /// Longest string the edit dialog takes: its buffer holds 255 with the terminator.
 pub const MAX_EDITED_LEN: usize = 254;

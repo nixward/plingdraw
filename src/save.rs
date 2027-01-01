@@ -2,15 +2,16 @@
 
 use crate::clipboard::{for_each_font, is_pasted};
 use crate::drawfile::{
-    DRAW_MAJOR_VERSION, DrawBBox, DrawDocument, DrawObject, FontEntry, OptionsObject, TAGGED,
+    DRAW_MAJOR_VERSION, DrawBBox, DrawDocument, DrawObject, FontEntry, OptionsObject,
 };
 use crate::fonts::DrawingFonts;
 use crate::history::Tool;
+use crate::object_type::{TAGGED, TEXT_AREA};
 use crate::path_entry::PathTool;
 use crate::selection::selectable_bbox;
 use crate::shape_entry::ShapeTool;
 use crate::text_area::uses_font;
-use crate::transform::{TEXT_AREA, union};
+use crate::transform::union;
 use crate::view::View;
 use std::collections::BTreeSet;
 use std::ffi::OsString;

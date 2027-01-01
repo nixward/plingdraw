@@ -18,6 +18,7 @@ pub mod history;
 pub mod import;
 mod jpeg;
 pub mod messages;
+mod object_type;
 mod page;
 pub mod paper;
 pub mod path_edit;

@@ -5,13 +5,12 @@
 
 use crate::drawfile::{
     CapStyle, DashPattern, DrawBBox, DrawColor, DrawObject, JoinStyle, PathObject, PathStyle,
-    TAGGED, WindingRule, edit_tagged_contents, tagged_contents,
+    WindingRule, edit_tagged_contents, tagged_contents,
 };
+use crate::object_type::{TAGGED, TEXT_AREA, TRANSFORMED_TEXT};
 use crate::selection::Selection;
 use crate::text_entry::TextStyle;
-use crate::transform::{
-    FontMetrics, TEXT_AREA, TRANSFORMED_TEXT, field, path_bbox, text_area_colours, update_bbox,
-};
+use crate::transform::{FontMetrics, field, path_bbox, text_area_colours, update_bbox};
 use kurbo::BezPath;
 
 /// Largest line width and font size, just under 1000 point (`0x1c1fc`).
