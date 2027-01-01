@@ -2,7 +2,7 @@
 
 What the unsqueezed `!RunImage` shows about `!Draw`'s behaviour. File formats, menus and
 templates are in [re-resources-and-formats.md](re-resources-and-formats.md). Mistakes in `!Draw` that the port
-fixes are in [fixes.md](fixes.md), and odd behaviour that it copies is in [quirks.md](quirks.md).
+fixes are in [fixes.md](fixes.md), and odd behaviour that it copies or changed is in [quirks.md](quirks.md).
 
 ## The image
 

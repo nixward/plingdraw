@@ -1,7 +1,14 @@
-# Quirks: odd behaviour the port copies from `!Draw` on purpose
+# Quirks: odd behaviour of `!Draw`, and what the port does about it
 
-Everything here looks wrong or surprising, but `!Draw` 1.47 does it and `plingdraw` copies it. **Do not fix
-any of it without asking the user.** Mistakes that the port does fix are in [fixes.md](fixes.md), and how
+Everything here looks wrong or surprising, but `!Draw` 1.47 does it. There are two kinds:
+
+- **Copied**, under [Results that look slightly wrong](#results-that-look-slightly-wrong) and
+  [Behaviour that may surprise the user](#behaviour-that-may-surprise-the-user). **Do not fix any of these without asking
+  the user.**
+- **Changed**, under [Changed to conventional behaviour](#changed-to-conventional-behaviour), with the reason for each.
+  Do not change these back.
+
+Mistakes that the port does fix are in [fixes.md](fixes.md), and how
 `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 
 ## Rules
@@ -11,8 +18,9 @@ any of it without asking the user.** Mistakes that the port does fix are in [fix
 - Give the address in `!Draw`, where the port does it, how it is known, and the test that covers it.
 - "Live" means it was seen in the running program or in a file it saved. "Code" means it was only read from
   the disassembly, so it is worth trying in the live program before relying on it.
-- If the user decides to fix a quirk, move its entry to `fixes.md`.
-- On 1 January 2027 the user had all of these reviewed. Those left here were kept because fixing them would make drawings
+- If the user decides to fix a quirk, move its row to [Changed to conventional behaviour](#changed-to-conventional-behaviour)
+  with the reason, and describe the change in `fixes.md`.
+- On 1 January 2027 the user had all of these reviewed. Those that are still copied were kept because fixing them would make drawings
   look or measure differently in `!Draw`, would need something that a DrawFile cannot hold, or would hardly help anyone.
 
 ## Results that look slightly wrong
@@ -76,6 +84,42 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | JPEGs that do not give dots per inch or centimetre are taken to have 90 per inch, and the shape of their pixels is ignored | `JPEG_Info` in RISC OS | `jpeg_density` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |
 | Undo: changing tool is a step, together with the line of text it completes and the selection it clears, so one undo removes the text | `0x8668` | `PlingDrawApp::set_tool` in `src/app.rs` | Live | `stage4_changing_tool_is_one_step_with_the_line_and_the_selection_like_draw` |
 | Undo with `F8` does nothing while there is a text caret (`^Z` does: see [fixes.md](fixes.md#keys-changed-to-those-of-other-programs)), even if nothing has been typed | `0x29F38` | `PlingDrawApp::can_undo` in `src/app.rs` | Live | `stage4_changing_tool_is_one_step_with_the_line_and_the_selection_like_draw` |
+
+## Changed to conventional behaviour
+
+The port does not copy these. They are here so that it is clear what `!Draw` does and why the port differs. The user asked
+for each of these changes. The addresses, code and tests are in [fixes.md](fixes.md), behind the links.
+
+| In `!Draw` | In the port | Why it was changed | Details |
+|---|---|---|---|
+| Path edit: Escape stops dragging a point, but leaves it where it was dragged to | The point goes back | Escape cancels a drag everywhere else, and a slip would otherwise change the path | [Cancelling the drag of a point](fixes.md#cancelling-the-drag-of-a-point) |
+| Path edit: Shift-dragging the first control point of an open path also turns the last one, at the far end | Only the point that is dragged moves | It changed a part of the path that the user was not working on | [Shift-dragging the first control point of an open path](fixes.md#shift-dragging-the-first-control-point-of-an-open-path) |
+| Path edit: double-clicking a stack of paths alternates between the top two | It goes down through all of them | A third path could not be reached | [Double-clicking a stack of paths in path edit](fixes.md#double-clicking-a-stack-of-paths-in-path-edit) |
+| Double-clicking a selected column selects its text area again | It goes on to the next object below | Objects under a text area could not be reached | [Double-clicking a column of a text area](fixes.md#double-clicking-a-column-of-a-text-area) |
+| Path edit: the last point of the path near the pointer is picked | The nearest is | People expect to get the point they click on | [Picking one of several points that are close together](fixes.md#picking-one-of-several-points-that-are-close-together) |
+| Path edit: Delete segment and Flatten join can be chosen for a move, but do nothing | They are grey | A command that does nothing looks broken | [Delete segment and Flatten join on a move](fixes.md#delete-segment-and-flatten-join-on-a-move) |
+| Path edit: looking at the points is an undo step | Only changes are steps | Undo seemed to do nothing, and redo was lost | [Looking at the points of a path](fixes.md#looking-at-the-points-of-a-path) |
+| Clicking on nothing is an undo step | Only if it changes the selection | Undo seemed to do nothing, and redo was lost | [Clicking on nothing](fixes.md#clicking-on-nothing) |
+| Tagged objects stay behind when the selection is moved | They move with it | Part of a selection or group was left in the wrong place | [Moving tagged objects](fixes.md#moving-tagged-objects) |
+| Tagged objects do not rotate, stretch or change style | They change like any other object | The user sees an ordinary object, and cannot tell why it does not change | [Rotating, stretching and styling tagged objects](fixes.md#rotating-stretching-and-styling-tagged-objects) |
+| Text in a tagged object can change font when it is pasted or inserted | It keeps its font | Pasting should not change how an object looks | [Pasting or inserting text in tagged objects](fixes.md#pasting-or-inserting-text-in-tagged-objects) |
+| Double-clicking with the rectangle or ellipse tool leaves a shape with no size | Nothing is added | The shape can hardly be seen, but is saved and selected with the rest | [Double-clicking with the rectangle and ellipse tools](fixes.md#double-clicking-with-the-rectangle-and-ellipse-tools) |
+| Turned text in a missing font is a grey box with an error | It is drawn in the system font | RISC OS fonts are often missing on Linux, and the text could not be read | [Transformed text in a missing font](fixes.md#transformed-text-in-a-missing-font) |
+| The isometric grid is drawn from the settings for X, but points snap to those for Y | It is drawn where points snap to | Points did not go where the grid was | [Isometric grid with different settings for Y](fixes.md#isometric-grid-with-different-settings-for-y) |
+| Without a printer, the paper limits are always those of A4 | They are those of the paper size | The app has no printer settings, so they would be wrong for every other size | [Paper limits without a printer](fixes.md#paper-limits-without-a-printer) |
+| Choosing Reset a second time in the Paper limits menu turns it off | Nothing changes | The limits stopped following the paper, with nothing to show why | [Choosing Reset again in the Paper limits menu](fixes.md#choosing-reset-again-in-the-paper-limits-menu) |
+| The paper limits at the top and right can be just off the sheet | They are drawn just inside it | Two of the four lines could not be seen | [Paper limits at the edges of the sheet](fixes.md#paper-limits-at-the-edges-of-the-sheet) |
+| A grid that is too dense fills the window with its colour | Dots that are too close are left out | The grid hid the drawing | [Grids that are too dense](fixes.md#grids-that-are-too-dense) |
+| Zoom to a box with Zoom lock can zoom in too far | The whole box fits | The command is for seeing what is in the box | [Zoom to a box with Zoom lock](fixes.md#zoom-to-a-box-with-zoom-lock) |
+| Inserting a file abandons what is being entered | It is completed first | Work was lost, and undo did not bring it back | [Inserting a file while typing](fixes.md#inserting-a-file-while-typing) |
+| Pasting objects abandons what is being entered | It is completed first | Work was lost, and undo did not bring it back | [Pasting objects while typing](fixes.md#pasting-objects-while-typing) |
+| A drag that starts near the edge scrolls at once | It scrolls once the pointer has been away from the edge | A box could not be started there without the drawing moving | [Drags that start near the edge of the window](fixes.md#drags-that-start-near-the-edge-of-the-window) |
+| Moving objects does not scroll the window | It does, like other drags | An object could only be moved as far as could be seen | [Moving objects to the edge of the window](fixes.md#moving-objects-to-the-edge-of-the-window) |
+| A portrait drawing opens part of the way down the sheet | It opens at the top | The top of the drawing was out of sight | [Where a drawing opens](fixes.md#where-a-drawing-opens) |
+| `^Z`, `^S`, `^Q` and `^W` clear the selection, snap to the grid, zoom out and zoom in | Undo, save, quit and close | These keys do that in most programs, and some would be pressed by mistake | [Keys changed to those of other programs](fixes.md#keys-changed-to-those-of-other-programs) |
+| Undo does nothing while typing or while points are edited | `^Z` undoes the last letter or change. `F8` still does nothing | Undo works while typing in other programs | [Keys changed to those of other programs](fixes.md#keys-changed-to-those-of-other-programs) |
+| Pasting replaces the selection | The copy goes beside it | Pasting straight after copying seemed to do nothing | [Keys changed to those of other programs](fixes.md#keys-changed-to-those-of-other-programs) |
+| One menu at the pointer has all the commands | There is a menu bar, and a short menu at the pointer | People look for commands there | [Menus changed to those of other programs](fixes.md#menus-changed-to-those-of-other-programs) |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
 when the part is ported.

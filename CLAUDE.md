@@ -15,9 +15,9 @@
    - **Undo / Redo History:** `undo` crate (`Record` / `Edit` command history; do not invent custom undo stacks).
    - **Native File Dialogs & Image Codecs:** `rfd` (`xdg-portal` feature on Xubuntu so no GTK `-dev` C headers are required) and `png` / `image`.
    - **What WE own and write:** RISC OS DrawFile (`,aff`) & Sprite/Template/Messages parsers and serializers, `!Draw` coordinate/unit fidelity (1 Draw unit = 1/640 pt = 1/46080 inch), `!Draw` editing tool state machines, and the `egui` desktop UX.
-3. **Copy `!Draw`'s behaviour, oddities included. Record exceptions in [`docs/fixes.md`](docs/fixes.md) and copied oddities in [`docs/quirks.md`](docs/quirks.md).**
+3. **Copy `!Draw`'s behaviour, oddities included. Record exceptions in [`docs/fixes.md`](docs/fixes.md) and oddities, copied or changed, in [`docs/quirks.md`](docs/quirks.md).**
    - Read both before porting or changing behaviour, and before treating something odd, or a mismatch with a reference file, as a bug. `fixes.md` has the rules for choosing between fixing and copying.
-   - Do not fix anything listed in `quirks.md` without asking the user.
+   - Do not fix anything that `quirks.md` lists as copied without asking the user.
    - When you find a mistake or oddity in `!Draw`, add it to the right file in the same commit as the code.
 
 ---

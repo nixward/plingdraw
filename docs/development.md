@@ -6,7 +6,7 @@ the way. It covers all 127 commits from 31 December 2026 to 1 January 2027, up t
 It is a summary. The details are kept in:
 
 - [fixes.md](fixes.md): every deliberate difference from `!Draw`, with its cause, evidence and test.
-- [quirks.md](quirks.md): odd behaviour of `!Draw` that is copied on purpose.
+- [quirks.md](quirks.md): odd behaviour of `!Draw` that is copied on purpose, or was changed, and why.
 - [re-draw-binary.md](re-draw-binary.md): how `!Draw` works, from its code and from running it.
 - [re-resources-and-formats.md](re-resources-and-formats.md): its files, menus, window templates and the DrawFile format.
 
@@ -17,7 +17,7 @@ saves the same DrawFiles.
 
 - **Compatibility:** files saved by `!Draw` are saved again byte for byte, apart from the tool that was in use, which
   the test does not compare. A drawing with every type of object, saved by the port, loads in the real `!Draw` without errors.
-- **Differences:** 16 mistakes in `!Draw` are fixed, and 23 of its quirks were changed to help users. 50 other quirks
+- **Differences:** 16 mistakes in `!Draw` are fixed, and 24 of its quirks were changed to help users. 50 other quirks
   are still copied. The keys and menus follow current Linux programs.
 - **Tests:** 416 pass. One more is ignored because it only writes the file for the check in `!Draw`.
 - **Not confirmed:** some behaviour was only read from the code of `!Draw`, and much of the app has only been tested

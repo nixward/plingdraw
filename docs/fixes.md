@@ -14,7 +14,8 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 - If a reference file saved by `!Draw` contains the mistake, leave the file alone. The test should check
   that the mistake is there, then expect the fixed result.
 - Say how the mistake is known: seen in the live program, or read from the code only.
-- A quirk that is kept goes in [quirks.md](quirks.md), so that nobody fixes it by accident.
+- A quirk that is kept goes in [quirks.md](quirks.md), so that nobody fixes it by accident. One that is changed goes in the
+  table there too, with the reason.
 
 ## Fixed
 
@@ -178,7 +179,7 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 
 These are not rules broken by `!Draw`, and a user can live with each of them. The user asked for the quirks to be
 reviewed, and for those to be fixed where that helps more than being the same as `!Draw`. None of them changes how a
-drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quirks.md).
+drawing from `!Draw` is saved. The quirks that were kept, and a table of these with the reasons, are in [quirks.md](quirks.md).
 
 ### Cancelling the drag of a point
 
