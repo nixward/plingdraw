@@ -2,7 +2,7 @@
 //!
 //! Most changes are also kept in [`NewDrawing`], for drawings started later.
 
-use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject};
+use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, OptionsObject};
 use crate::grid::{DrawingGrid, Grid, GridAxes, GridAxis, GridKind, GridSettings, GridUnit};
 use crate::paper::{LimitCorner, Paper, PaperSize, Printer};
 use crate::path_entry::Coord;
@@ -122,12 +122,20 @@ impl View {
         if let Some(options) = options {
             view.paper.load(options, printer);
             view.grid.load(options);
+            view.grid.load_view_settings(&document.objects);
             view.change_zoom(defaults, |zoom| zoom.load(options));
         } else {
             view.paper.fit(document.bbox.x1, document.bbox.y1, printer);
             view.keep_on_sheet();
         }
         view
+    }
+
+    /// Puts the settings in those to be saved (`0x1449c`).
+    pub fn store(&self, options: &mut OptionsObject) {
+        self.paper.store(options);
+        self.grid.store(options);
+        self.zoom.store(options);
     }
 
     pub fn zoom(&self) -> &Zoom {

@@ -5,14 +5,11 @@
 //! [`DrawDocument::parse`] convert to and from.
 
 use crate::arrange::{insert_selected, take};
-use crate::drawfile::{DRAW_MAJOR_VERSION, DrawDocument, DrawObject, FontEntry};
+use crate::drawfile::{DRAW_MAJOR_VERSION, DrawDocument, DrawObject, FontEntry, VIEW_SETTINGS};
 use crate::path_entry::Coord;
 use crate::selection::{Selection, selectable_bbox};
 use crate::transform::{TRANSFORMED_TEXT, field, translate, union};
 use std::collections::BTreeSet;
-
-/// View settings that `!Draw` 1.47 saves after the options.
-const VIEW_SETTINGS: u32 = 17;
 
 /// Copies the selection, for the clipboard (`0x15fa8`, `0x15e08`).
 ///
@@ -148,7 +145,7 @@ pub fn font_number(doc: &mut Vec<DrawObject>, selection: &mut Selection, name: &
 /// Visits the font number of each text object, including those in groups (`0x14008`).
 ///
 /// Tagged objects are left out, as in `!Draw`. A text area names its own fonts.
-fn for_each_font(objects: &mut [DrawObject], visit: &mut dyn FnMut(&mut u8)) {
+pub(crate) fn for_each_font(objects: &mut [DrawObject], visit: &mut dyn FnMut(&mut u8)) {
     for object in objects {
         match object {
             DrawObject::Text(text) => visit(&mut text.font_id),

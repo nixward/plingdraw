@@ -361,6 +361,13 @@ impl DrawingFonts {
         self.fonts.get(&font_id).map(|(name, _)| name.as_str())
     }
 
+    /// The numbers and RISC OS names of the fonts.
+    pub fn names(&self) -> impl Iterator<Item = (u8, &str)> {
+        self.fonts
+            .iter()
+            .map(|(&id, (name, _))| (id, name.as_str()))
+    }
+
     /// The number of a font, which is added if it is new (`0x19c6c`).
     ///
     /// As in `!Draw`, the fonts are kept apart from the objects, so undo does not remove

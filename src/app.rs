@@ -10,6 +10,7 @@ use crate::history::{History, Step, Tool};
 use crate::paper::{LimitCorner, PaperSize, Printer};
 use crate::path_entry::Coord;
 use crate::render::{render_grid, render_objects, render_paper_limits};
+use crate::save;
 use crate::select_tool::{Pointer, SelectTool};
 use crate::selection::{HANDLE_SIZE, HitScale, Selection, can_rotate, selectable_bbox};
 use crate::sprite::DESKTOP_COLOURS;
@@ -21,10 +22,12 @@ use crate::zoom::ZoomFactor;
 use egui::scroll_area::ScrollBarVisibility;
 use egui::style::ScrollStyle;
 use egui::{
-    Color32, ColorImage, Event, Key, Modifiers, Painter, PointerButton, Pos2, ScrollArea, Sense,
-    Shape, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
+    Color32, ColorImage, Event, Key, Modal, Modifiers, Painter, PointerButton, Pos2, ScrollArea,
+    Sense, Shape, TextureHandle, TextureOptions, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 use tiny_skia::Pixmap;
 
@@ -33,6 +36,8 @@ const OS_UNITS_PER_POINT: f32 = 2.0;
 /// Seconds between steps of the scrolling during a drag. `!Draw` has no fixed rate: it takes
 /// a step each time the Wimp has nothing else to do, so its speed depends on the computer.
 const EDGE_SCROLL_INTERVAL: f64 = 0.04;
+/// The name suggested for a new drawing, which is `DrawFile` in `!Draw`.
+const DEFAULT_NAME: &str = "DrawFile.aff";
 /// Width of the scroll bars, in points.
 const SCROLL_BAR_WIDTH: f32 = 12.0;
 const OUTSIDE_SHEET: Color32 = Color32::from_gray(160);
@@ -71,6 +76,17 @@ enum BoxDrag {
     InnerLimits,
 }
 
+/// Something that loses the drawing, so it must wait if there are changes that are not saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Leaving {
+    New,
+    Quit,
+}
+
+/// Asks where to save, starting from this file name or path. It can take as long as it needs,
+/// because it has a thread to itself. Returns `None` if the user cancels.
+type AskWhereToSave = dyn Fn(&Path) -> Option<PathBuf> + Send + Sync;
+
 /// Everything that the picture on the canvas depends on, except for the document.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct RenderKey {
@@ -84,6 +100,16 @@ pub struct PlingDrawApp {
     fonts: DrawingFonts,
     loaded_path: Option<PathBuf>,
     status_message: String,
+    /// The objects when the drawing was last saved or loaded.
+    saved: Vec<DrawObject>,
+    ask_where_to_save: Arc<AskWhereToSave>,
+    /// Gets the answer while the user is being asked where to save.
+    save_as: Option<Receiver<Option<PathBuf>>>,
+    /// What to do after saving.
+    after_saving: Option<Leaving>,
+    /// What to do once the user has said whether to save.
+    unsaved_prompt: Option<Leaving>,
+    quitting: bool,
     view: View,
     new_drawing: NewDrawing,
     printer: Printer,
@@ -112,6 +138,12 @@ impl Default for PlingDrawApp {
             fonts: DrawingFonts::default(),
             loaded_path: None,
             status_message: "Ready — open a RISC OS DrawFile (,aff / .aff)".to_owned(),
+            saved: Vec::new(),
+            ask_where_to_save: Arc::new(ask_where_to_save),
+            save_as: None,
+            after_saving: None,
+            unsaved_prompt: None,
+            quitting: false,
             view: View::new(&new_drawing, &printer),
             new_drawing,
             printer,
@@ -171,6 +203,11 @@ impl PlingDrawApp {
 
     /// Forgets what was being done to the last drawing.
     fn reset_tools(&mut self) {
+        self.saved = self.objects().to_vec();
+        // An answer that comes later was for the last drawing.
+        self.save_as = None;
+        self.after_saving = None;
+        self.unsaved_prompt = None;
         self.tool = Tool::default();
         self.select = SelectTool::default();
         self.text = TextEntry::default();
@@ -203,25 +240,154 @@ impl PlingDrawApp {
         }
     }
 
+    /// Replaces the window that asks where to save.
+    pub fn set_ask_where_to_save(
+        &mut self,
+        ask: impl Fn(&Path) -> Option<PathBuf> + Send + Sync + 'static,
+    ) {
+        self.ask_where_to_save = Arc::new(ask);
+    }
+
+    /// Whether anything would be lost without saving, which includes a line being typed.
+    pub fn is_modified(&self) -> bool {
+        let typed = self.text.preview(&self.fonts);
+        typed.is_some_and(|line| !line.text.is_empty()) || self.objects() != self.saved
+    }
+
+    /// Saves the drawing as a DrawFile. Returns whether it worked.
+    pub fn save_file(&mut self, path: &Path) -> bool {
+        // The line being typed is not one of the objects yet.
+        let line = self.text.finish(&self.fonts);
+        self.add_text(line);
+        let document = save::document(self.objects(), &self.fonts, &self.view, self.tool);
+        match save::write_file(path, &document.to_bytes()) {
+            Ok(()) => {
+                self.saved = self.objects().to_vec();
+                self.loaded_path = Some(path.to_path_buf());
+                self.status_message = format!("Saved {}", path.display());
+                true
+            }
+            Err(error) => {
+                self.status_message = format!("Cannot save {}: {error}", path.display());
+                false
+            }
+        }
+    }
+
+    /// Asks where to save (`F3`). The window goes on working until there is an answer.
+    fn save_as(&mut self, ctx: &egui::Context) {
+        if self.save_as.is_some() {
+            return;
+        }
+        let (sender, answer) = channel();
+        let ask = Arc::clone(&self.ask_where_to_save);
+        let start = self.loaded_path.clone();
+        let start = start.unwrap_or_else(|| PathBuf::from(DEFAULT_NAME));
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            // Nobody is waiting if the drawing was replaced.
+            let _ = sender.send(ask(&start));
+            ctx.request_repaint();
+        });
+        self.save_as = Some(answer);
+    }
+
+    /// Saves if the user has said where.
+    fn finish_save_as(&mut self, ctx: &egui::Context) {
+        let Some(answer) = &self.save_as else {
+            return;
+        };
+        let path = match answer.try_recv() {
+            Ok(path) => path,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                self.status_message = "Cannot ask where to save".to_owned();
+                None
+            }
+        };
+        self.save_as = None;
+        let leaving = self.after_saving.take();
+        if let Some(path) = path
+            && self.save_file(&path)
+            && let Some(leaving) = leaving
+        {
+            self.leave(ctx, leaving);
+        }
+    }
+
+    /// Leaves the drawing, or asks first if it has changes that are not saved.
+    fn ask_to_leave(&mut self, ctx: &egui::Context, leaving: Leaving) {
+        if self.is_modified() {
+            self.unsaved_prompt = Some(leaving);
+        } else {
+            self.leave(ctx, leaving);
+        }
+    }
+
+    fn leave(&mut self, ctx: &egui::Context, leaving: Leaving) {
+        match leaving {
+            Leaving::New => self.new_drawing(),
+            Leaving::Quit => {
+                self.quitting = true;
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+        }
+    }
+
+    /// `!Draw`'s `close` window.
+    fn unsaved_prompt(&mut self, ctx: &egui::Context) {
+        let Some(leaving) = self.unsaved_prompt else {
+            return;
+        };
+        let text = match self.loaded_path.as_deref().and_then(Path::file_name) {
+            Some(name) => format!("Drawing '{}' has been modified", name.to_string_lossy()),
+            None => "This drawing has been modified".to_owned(),
+        };
+        let prompt = Modal::new("unsaved".into()).show(ctx, |ui| {
+            ui.label(text);
+            ui.horizontal(|ui| {
+                if ui.button("Save").clicked() {
+                    self.unsaved_prompt = None;
+                    self.after_saving = Some(leaving);
+                    self.save_as(ui.ctx());
+                }
+                if ui.button("Discard").clicked() {
+                    self.unsaved_prompt = None;
+                    self.leave(ui.ctx(), leaving);
+                }
+                if ui.button("Cancel").clicked() {
+                    self.unsaved_prompt = None;
+                }
+            });
+        });
+        if prompt.should_close() {
+            self.unsaved_prompt = None;
+        }
+    }
+
     /// Draws one frame and handles its input.
     pub fn show(&mut self, ctx: &egui::Context) {
-        let pressed = |key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
-        if pressed(Key::F8) {
-            self.undo();
+        self.finish_save_as(ctx);
+        if ctx.input(|input| input.viewport().close_requested()) && !self.quitting {
+            if self.is_modified() {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            }
+            self.ask_to_leave(ctx, Leaving::Quit);
         }
-        if pressed(Key::F9) {
-            self.redo();
-        }
-        if let Some(command) = key_command(ctx) {
-            self.apply(command);
-        }
-        let tab = self.tool_keys(ctx);
+        // The prompt gets all the keys.
+        let tab = self.unsaved_prompt.is_none() && self.keys(ctx);
 
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
                 if ui.button("New").clicked() {
-                    self.new_drawing();
+                    self.ask_to_leave(ui.ctx(), Leaving::New);
                 }
+                ui.menu_button("Save", |ui| {
+                    if ui.button("File  F3").clicked() {
+                        self.save_as(ui.ctx());
+                        ui.close_menu();
+                    }
+                });
                 let mut command = None;
                 ui.menu_button("Misc", |ui| {
                     command = misc_menu(ui, &self.view);
@@ -258,9 +424,10 @@ impl PlingDrawApp {
                 if ui.selectable_label(selecting, "Select  F6").clicked() {
                     self.set_tool(Tool::Select);
                 }
+                let modified = if self.is_modified() { " *" } else { "" };
                 if let Some(path) = &self.loaded_path {
                     ui.separator();
-                    ui.label(path.display().to_string());
+                    ui.label(format!("{}{modified}", path.display()));
                 }
             });
         });
@@ -272,6 +439,7 @@ impl PlingDrawApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| self.canvas(ui));
+        self.unsaved_prompt(ctx);
 
         ctx.memory_mut(|memory| {
             // `egui` also takes Tab as a move to the first button.
@@ -280,6 +448,24 @@ impl PlingDrawApp {
             }
             self.keys_in_menu = memory.focused().is_some();
         });
+    }
+
+    /// Handles the keys. Returns whether one that went to a tool was Tab.
+    fn keys(&mut self, ctx: &egui::Context) -> bool {
+        let pressed = |key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        if pressed(Key::F3) {
+            self.save_as(ctx);
+        }
+        if pressed(Key::F8) {
+            self.undo();
+        }
+        if pressed(Key::F9) {
+            self.redo();
+        }
+        if let Some(command) = key_command(ctx) {
+            self.apply(command);
+        }
+        self.tool_keys(ctx)
     }
 
     /// Handles the keys that choose a tool, and those that go to it. Returns whether one of
@@ -895,6 +1081,21 @@ impl eframe::App for PlingDrawApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.show(ctx);
     }
+}
+
+/// Shows the desktop's own window for choosing a file.
+fn ask_where_to_save(start: &Path) -> Option<PathBuf> {
+    let mut dialog = rfd::FileDialog::new().set_title("Save as");
+    if let Some(name) = start.file_name() {
+        dialog = dialog.set_file_name(name.to_string_lossy());
+    }
+    // The path can be relative, as it can come from the command line.
+    if let Ok(start) = std::path::absolute(start)
+        && let Some(folder) = start.parent()
+    {
+        dialog = dialog.set_directory(folder);
+    }
+    dialog.save_file()
 }
 
 /// Where the pointer is in the drawing, if the window is at `rect` on the screen.

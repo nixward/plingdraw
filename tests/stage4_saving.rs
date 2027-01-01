@@ -1,0 +1,395 @@
+//! Stage 4 Verification Tests:
+//! - Saved files are the same as those of `!Draw` 1.47
+//! - Saving from the app, and the prompt before changes are lost
+
+use egui::{
+    Event, Key, Modifiers, PointerButton, Pos2, ViewportCommand, ViewportEvent, ViewportId,
+};
+use plingdraw::app::PlingDrawApp;
+use plingdraw::drawfile::{DrawDocument, DrawObject, FontEntry};
+use plingdraw::fonts::DrawingFonts;
+use plingdraw::grid::{GridAxes, GridAxis, GridUnit};
+use plingdraw::history::Tool;
+use plingdraw::paper::Printer;
+use plingdraw::save;
+use plingdraw::view::{NewDrawing, View, ViewCommand};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// A new folder, which is deleted at the end of the test.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(test: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("plingdraw-{test}-{}", std::process::id()));
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn files(&self) -> Vec<String> {
+        let files = fs::read_dir(&self.0).unwrap();
+        let mut names: Vec<_> = files
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Opens and saves without changing anything.
+fn resaved(document: &DrawDocument) -> DrawDocument {
+    let view = View::open(document, &mut NewDrawing::default(), &Printer::default());
+    let fonts = DrawingFonts::new(&document.objects);
+    save::document(&document.objects, &fonts, &view, Tool::Select)
+}
+
+#[test]
+fn stage4_files_saved_by_draw_are_saved_the_same() {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let mut compared = 0;
+    for file in fs::read_dir(data).unwrap() {
+        let path = file.unwrap().path();
+        let bytes = fs::read(&path).unwrap();
+        let mut document = DrawDocument::parse(&bytes).unwrap();
+        // The others were made for the tests, and have not been saved by `!Draw`.
+        let is_settings = |object: &DrawObject| {
+            matches!(
+                object,
+                DrawObject::Raw {
+                    object_type: 17,
+                    ..
+                }
+            )
+        };
+        if !document.objects.iter().any(is_settings) {
+            continue;
+        }
+        for object in &mut document.objects {
+            if let DrawObject::Options(options) = object {
+                // The tool is that of the session, which can be one that is not in the app.
+                options.entry_mode = 1 << 7;
+            }
+        }
+        let saved = resaved(&document);
+        assert_eq!(saved, document, "{}", path.display());
+        assert_eq!(saved.to_bytes(), document.to_bytes(), "{}", path.display());
+        compared += 1;
+    }
+    assert!(compared > 40, "{compared}");
+}
+
+#[test]
+fn stage4_only_fonts_that_are_used_are_saved() {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let bytes = fs::read(data.join("draw147_style_3.aff")).unwrap();
+    let mut document = DrawDocument::parse(&bytes).unwrap();
+    let DrawObject::FontTable(fonts) = &mut document.objects[0] else {
+        panic!("no fonts");
+    };
+    let used = fonts.clone();
+    fonts.push(FontEntry {
+        id: 9,
+        name: "Sidney".into(),
+    });
+    assert_eq!(resaved(&document).objects[0], DrawObject::FontTable(used));
+
+    // `!Draw` does not look in tagged objects, so their fonts would be lost.
+    let all = document.objects[0].clone();
+    document.objects.push(DrawObject::Raw {
+        object_type: 7,
+        bbox: None,
+        payload: vec![0; 44],
+    });
+    assert_eq!(resaved(&document).objects[0], all);
+}
+
+#[test]
+fn stage4_both_grid_axes_and_the_colour_are_saved() {
+    let (mut defaults, printer) = (NewDrawing::default(), Printer::default());
+    let mut view = View::new(&defaults, &printer);
+    let size = GridAxis {
+        unit: GridUnit::Inch,
+        spacing: 0.3,
+        divisions: 7,
+    };
+    for command in [
+        ViewCommand::SetGridSize(size, GridAxes::YOnly),
+        ViewCommand::SetGridColour(11),
+        ViewCommand::ToggleGridLock,
+        ViewCommand::ToggleLimitsShown,
+        ViewCommand::ZoomIn,
+    ] {
+        view.apply(command, &mut defaults, &printer);
+    }
+    let document = save::document(&[], &DrawingFonts::default(), &view, Tool::Text);
+    let document = DrawDocument::parse(&document.to_bytes()).unwrap();
+    let opened = View::open(&document, &mut NewDrawing::default(), &printer);
+    assert_eq!(opened.grid(), view.grid());
+    assert_eq!(opened.paper(), view.paper());
+    assert_eq!(opened.zoom().factor(), view.zoom().factor());
+}
+
+#[test]
+fn stage4_a_file_is_replaced_completely_or_not_at_all() {
+    let folder = Folder::new("replace");
+    let file = folder.0.join("a.aff");
+    save::write_file(&file, b"a long one").unwrap();
+    save::write_file(&file, b"short").unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"short");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        let link = folder.0.join("link.aff");
+        symlink(&file, &link).unwrap();
+        save::write_file(&link, b"by link").unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read(&file).unwrap(), b"by link");
+        let mode = fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        fs::remove_file(link).unwrap();
+    }
+
+    fs::create_dir(folder.0.join("b.aff")).unwrap();
+    assert!(save::write_file(&folder.0.join("b.aff"), b"x").is_err());
+    assert!(save::write_file(&folder.0.join("none/c.aff"), b"x").is_err());
+    assert_eq!(folder.files(), ["a.aff", "b.aff"], "nothing left behind");
+}
+
+/// Runs the app without a window.
+struct Driver {
+    app: PlingDrawApp,
+    ctx: egui::Context,
+    time: f64,
+    labels: Vec<(String, egui::Rect)>,
+    commands: Vec<ViewportCommand>,
+}
+
+const NONE: Modifiers = Modifiers::NONE;
+
+impl Driver {
+    /// The user always gives this answer when asked where to save.
+    fn new(answer: Option<PathBuf>) -> Self {
+        let mut app = PlingDrawApp::default();
+        app.set_ask_where_to_save(move |_| answer.clone());
+        let mut driver = Self {
+            app,
+            ctx: egui::Context::default(),
+            time: 0.0,
+            labels: Vec::new(),
+            commands: Vec::new(),
+        };
+        driver.frames();
+        driver
+    }
+
+    fn frame(&mut self, modifiers: Modifiers, events: Vec<Event>, close: bool) {
+        self.time += 0.05;
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                Pos2::ZERO,
+                egui::vec2(600.0, 500.0),
+            )),
+            time: Some(self.time),
+            modifiers,
+            events,
+            ..Default::default()
+        };
+        if close {
+            let window = input.viewports.entry(ViewportId::ROOT).or_default();
+            window.events.push(ViewportEvent::Close);
+        }
+        let output = self.ctx.run(input, |ctx| self.app.show(ctx));
+        let window = &output.viewport_output[&ViewportId::ROOT];
+        self.commands.extend(window.commands.iter().cloned());
+        let labels = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => {
+                    let rect = text.galley.rect.translate(text.pos.to_vec2());
+                    Some((text.galley.text().to_owned(), rect))
+                }
+                _ => None,
+            });
+        self.labels = labels.collect();
+    }
+
+    fn frames(&mut self) {
+        for _ in 0..3 {
+            self.frame(NONE, vec![], false);
+        }
+    }
+
+    fn key(&mut self, key: Key, modifiers: Modifiers) {
+        let event = Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        self.frame(modifiers, vec![event], false);
+    }
+
+    fn click(&mut self, at: Pos2) {
+        for pressed in [true, false] {
+            let event = Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: NONE,
+            };
+            self.frame(NONE, vec![Event::PointerMoved(at), event], false);
+        }
+        self.frames();
+    }
+
+    fn shows(&self, label: &str) -> bool {
+        self.labels.iter().any(|(text, _)| text == label)
+    }
+
+    /// Clicks on a label. The last one is used, as windows are drawn on top.
+    fn choose(&mut self, label: &str) {
+        let found = self.labels.iter().rev().find(|(text, _)| text == label);
+        let at = found.unwrap_or_else(|| panic!("no {label:?}: {:?}", self.labels));
+        self.click(at.1.center());
+    }
+
+    /// Starts a line of text, without completing it.
+    fn type_line(&mut self, text: &str) {
+        self.key(Key::F7, Modifiers::CTRL);
+        self.click(Pos2::new(150.0, 200.0));
+        self.frame(NONE, vec![Event::Text(text.into())], false);
+    }
+
+    /// Runs until something happens, as another thread asks where to save.
+    fn wait_for(&mut self, done: impl Fn(&Self) -> bool) {
+        let start = Instant::now();
+        while !done(self) {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "nothing happened"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+            self.frame(NONE, vec![], false);
+        }
+    }
+
+    /// Whether the window would be closed.
+    fn close(&mut self) -> bool {
+        self.commands.clear();
+        self.frame(NONE, vec![], true);
+        let closed = !self.commands.contains(&ViewportCommand::CancelClose);
+        self.frames();
+        closed
+    }
+}
+
+fn texts(path: &Path) -> Vec<String> {
+    let document = DrawDocument::parse(&fs::read(path).unwrap()).unwrap();
+    let objects = document.objects.into_iter();
+    objects
+        .filter_map(|object| match object {
+            DrawObject::Text(text) => Some(text.text),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn stage4_f3_saves_what_was_typed() {
+    let folder = Folder::new("f3");
+    let file = folder.0.join("typed.aff");
+    let mut driver = Driver::new(Some(file.clone()));
+    assert!(!driver.app.is_modified());
+    driver.type_line("unfinished");
+    assert!(driver.app.is_modified());
+    driver.key(Key::F3, NONE);
+    driver.wait_for(|driver| !driver.app.is_modified());
+    assert_eq!(texts(&file), ["unfinished"]);
+    assert_eq!(folder.files(), ["typed.aff"]);
+
+    // The file can be opened again.
+    let mut app = PlingDrawApp::new(Some(&file));
+    assert!(!app.is_modified());
+    assert_eq!(app.tool(), Tool::Select);
+    // Saving did not change the steps for undo, and undoing is a change.
+    driver.app.undo();
+    assert!(driver.app.is_modified());
+    driver.app.redo();
+    assert!(!driver.app.is_modified());
+    // Selecting is not.
+    app.new_drawing();
+    assert!(!app.is_modified() && app.objects().is_empty());
+}
+
+#[test]
+fn stage4_cancelling_or_failing_to_save_changes_nothing() {
+    let mut driver = Driver::new(None);
+    driver.type_line("still here");
+    driver.key(Key::F3, NONE);
+    std::thread::sleep(Duration::from_millis(50));
+    driver.frames();
+    assert!(!driver.app.text_entry().is_empty(), "still typing");
+    assert!(driver.app.is_modified());
+
+    let folder = Folder::new("fail");
+    assert!(!driver.app.save_file(&folder.0.join("none/a.aff")));
+    assert!(driver.app.is_modified());
+}
+
+#[test]
+fn stage4_closing_asks_before_changes_are_lost() {
+    let folder = Folder::new("close");
+    let file = folder.0.join("kept.aff");
+    let mut driver = Driver::new(Some(file.clone()));
+    assert!(driver.close(), "nothing to save");
+
+    let mut driver = Driver::new(Some(file.clone()));
+    driver.type_line("kept");
+    assert!(!driver.close());
+    assert!(driver.shows("This drawing has been modified"));
+    // Keys do not go to the drawing behind.
+    driver.frame(NONE, vec![Event::Text("x".into())], false);
+    driver.choose("Cancel");
+    assert!(!driver.shows("Discard"));
+    assert!(driver.app.is_modified() && !file.exists());
+
+    assert!(!driver.close());
+    driver.choose("Save");
+    driver.wait_for(|driver| driver.commands.contains(&ViewportCommand::Close));
+    assert_eq!(texts(&file), ["kept"]);
+    assert!(driver.close());
+}
+
+#[test]
+fn stage4_changes_can_be_discarded() {
+    let mut driver = Driver::new(None);
+    driver.type_line("gone");
+    driver.choose("New");
+    assert!(driver.app.is_modified(), "asks first");
+    driver.choose("Discard");
+    assert!(!driver.app.is_modified());
+
+    // If no place to save is chosen, the drawing stays.
+    driver.type_line("stays");
+    driver.choose("New");
+    driver.choose("Save");
+    std::thread::sleep(Duration::from_millis(50));
+    driver.frames();
+    assert!(driver.app.is_modified());
+
+    assert!(!driver.close());
+    driver.choose("Discard");
+    assert!(driver.commands.contains(&ViewportCommand::Close));
+    assert!(driver.close());
+}

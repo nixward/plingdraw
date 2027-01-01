@@ -16,6 +16,9 @@ pub const DRAW_UNITS_PER_OS_UNIT: f64 = 256.0;
 pub const DRAW_FILE_MAGIC: &[u8; 4] = b"Draw";
 pub const DRAW_MAJOR_VERSION: u32 = 201;
 
+/// Object type of the grid settings that `!Draw` 1.47 saves after the options.
+pub(crate) const VIEW_SETTINGS: u32 = 17;
+
 #[derive(Debug, Error)]
 pub enum DrawError {
     #[error("file too short ({0} bytes) for DrawFile header (40 bytes)")]
@@ -828,7 +831,7 @@ pub(crate) fn read_i32(bytes: &[u8], offset: usize) -> i32 {
 }
 
 /// ARM FPA doubles store the most significant word first.
-fn read_fpa_double(bytes: &[u8], offset: usize) -> f64 {
+pub(crate) fn read_fpa_double(bytes: &[u8], offset: usize) -> f64 {
     let high = u64::from(read_u32(bytes, offset));
     let low = u64::from(read_u32(bytes, offset + 4));
     f64::from_bits(high << 32 | low)
@@ -843,7 +846,7 @@ fn read_bbox(bytes: &[u8], offset: usize) -> DrawBBox {
     }
 }
 
-fn write_u32(out: &mut Vec<u8>, v: u32) {
+pub(crate) fn write_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
@@ -851,7 +854,7 @@ fn write_i32(out: &mut Vec<u8>, v: i32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
-fn write_fpa_double(out: &mut Vec<u8>, v: f64) {
+pub(crate) fn write_fpa_double(out: &mut Vec<u8>, v: f64) {
     let bits = v.to_bits();
     write_u32(out, (bits >> 32) as u32);
     write_u32(out, bits as u32);

@@ -907,6 +907,37 @@ live program.
 - Pixels are not smoothed when the sprite is larger or smaller than its natural size.
 - A sprite that cannot be drawn is an error, shown in its box as for [text](#drawing-text).
 
+## Saving
+
+Implemented in `src/save.rs`. **Verified**: every file in `tests/data` that `!Draw` 1.47 saved is opened and saved again
+with the same bytes, apart from the tool.
+
+`0x1594C` saves a drawing, and `0x157D0` writes what comes before the objects:
+
+1. The header: version 201.0, `Draw` and spaces, and the box around all objects (`0x1E760`).
+2. A font table with only the fonts used (`0x156B4`), if there are any. Text areas count if they name the font. Tagged
+   objects do not: see [fixes.md](fixes.md).
+3. The options (`0x1449C`). The tool is saved as a bit: 6 for Text and 7 for Select.
+4. An object of type 17 (`0x147C0`), which `0x146B4` loads. It is 44 bytes:
+
+| Offset | Contents |
+|---|---|
+| `+0x08` | Empty box |
+| `+0x18` | Spacing of the grid for Y, as a double in FPA order. The options only have that for X |
+| `+0x20` | Subdivisions for Y |
+| `+0x24` | Unit for Y: 0 for inches, 1 for centimetres |
+| `+0x28` | Colour of the grid |
+
+In the app, `F3` opens the desktop's own window for choosing a file, through `xdg-desktop-portal`. These are choices of
+the port:
+
+- A line of text being typed is completed and saved. What `!Draw` does with one has not been checked.
+- The file is written under another name first, so that an error does not damage the one that was there.
+- Closing the window or choosing New asks first if the objects have changed, like the `close` window of `!Draw`. The
+  objects are compared with those last saved, so undoing every change means there is nothing to save.
+
+Save in the menu has only File. Selection, Sprites, Text area, PostScript and JPEG are not ported.
+
 ## Undo and redo
 
 Implemented in `src/history.rs`, for the Select and Text tools and the Style menu so far. Tried in the live program: undoing a rotation,
@@ -964,7 +995,7 @@ box, and a check function. The function at `0xC880` uses it.
 | 12 Transformed text | 80 | – | yes | `0xC73C` |
 | 13 Transformed sprite | 48 | – | yes | `0xC7B0` |
 | 16 JPEG | 68 | – | yes | `0xC7D4` |
-| 17 Unknown | 44 | 44 | no | – |
+| 17 Grid settings for Y, see [Saving](#saving) | 44 | 44 | no | – |
 
 - Types not in the table, including 7 (tagged), are only checked for size.
 - JPEG objects hold the data length at `+0x40`, and the data starts at `+0x44`.
@@ -981,7 +1012,6 @@ box, and a check function. The function at `0xC880` uses it.
 
 - `0x3962C` is taken to be the C library's signed divide, from its position in the stub table
   and how it is called. The code behind it is not in the dump.
-- Type 17's purpose is not known.
 - `####` at the start of some errors is taken to be room for an error number.
 
 ## Open questions

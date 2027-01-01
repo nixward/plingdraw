@@ -128,6 +128,14 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
   `Underline` in `src/fonts.rs`.
 - **Test:** `stage3_large_text_is_underlined_like_small_text`.
 
+### Fonts of text in tagged objects
+
+- **`!Draw`:** saves only the fonts that are used, but does not look for them in tagged objects (`0x156B4`). If no other
+  text uses a font, it is missing from the saved file, so the tagged text loses its font.
+- **Known from:** the code only.
+- **Port:** saves all the fonts if there is a tagged object. `fonts_used` in `src/save.rs`.
+- **Test:** `stage4_only_fonts_that_are_used_are_saved`.
+
 ## Not covered here
 
 Some differences are limits of the port, not decisions: bounding boxes ignore dashes and triangle caps, and

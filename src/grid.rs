@@ -3,7 +3,10 @@
 //! The integer truncation is deliberate: it decides which point a click lands on.
 
 use crate::drawdefs::{GRID_PRESETS_CM, GRID_PRESETS_INCH, UNITS_PER_CM, UNITS_PER_INCH, ZOOM_MAX};
-use crate::drawfile::OptionsObject;
+use crate::drawfile::{
+    DrawObject, OptionsObject, VIEW_SETTINGS, read_fpa_double, read_u32, write_fpa_double,
+    write_u32,
+};
 
 /// sin 60° to the precision `!Draw` stores (`0x171fc`).
 pub(crate) const SIN_60: f64 = 0.866_025_404;
@@ -176,6 +179,8 @@ pub enum GridAxes {
 /// Largest spacing and number of subdivisions taken from a file. See `docs/fixes.md`.
 const MAX_FILE_SPACING: f64 = 1000.0;
 const MAX_FILE_DIVISIONS: u32 = 1000;
+/// Length of the object for the size of Y and the colour, without its type and size.
+const VIEW_SETTINGS_LEN: usize = 36;
 /// Dark blue, from the `gridcol` icon in `!Draw`'s `paper` window template.
 const GRID_COLOUR: u8 = 8;
 
@@ -274,20 +279,11 @@ impl DrawingGrid {
     ///
     /// Sizes that `!Draw` cannot save are brought into range: see `docs/fixes.md`.
     pub fn load(&mut self, options: &OptionsObject) {
-        let spacing = options.grid_spacing;
-        let size = GridAxis {
-            unit: if options.grid_centimetres & 1 != 0 {
-                GridUnit::Centimetre
-            } else {
-                GridUnit::Inch
-            },
-            spacing: if spacing > 0.0 {
-                spacing.min(MAX_FILE_SPACING)
-            } else {
-                1.0
-            },
-            divisions: options.grid_divisions.clamp(1, MAX_FILE_DIVISIONS) as i32,
-        };
+        let size = size_in_file(
+            options.grid_spacing,
+            options.grid_divisions,
+            options.grid_centimetres,
+        );
         self.set_size(size, GridAxes::Both);
         self.kind = if options.grid_isometric & 1 != 0 {
             GridKind::Isometric
@@ -299,7 +295,42 @@ impl DrawingGrid {
         self.locked = options.grid_locked & 1 != 0;
     }
 
-    /// Puts the settings in those to be saved (`0x1449c`). Files only hold the size of X.
+    /// Takes the size of Y and the colour, which are saved in an object of their own
+    /// (`0x146b4`). Older files do not have it, and use the size of X for both.
+    pub fn load_view_settings(&mut self, objects: &[DrawObject]) {
+        let payload = objects.iter().find_map(|object| match object {
+            DrawObject::Raw {
+                object_type: VIEW_SETTINGS,
+                payload,
+                ..
+            } if payload.len() == VIEW_SETTINGS_LEN => Some(payload),
+            _ => None,
+        });
+        if let Some(payload) = payload {
+            let word = |offset| read_u32(payload, offset);
+            let size = size_in_file(read_fpa_double(payload, 16), word(24), word(28));
+            self.set_size(size, GridAxes::YOnly);
+            self.colour = (word(32) & 15) as u8;
+        }
+    }
+
+    /// The object for the size of Y and the colour (`0x147c0`).
+    pub fn view_settings(&self) -> DrawObject {
+        let size = self.y.current();
+        let mut payload = vec![0; 16];
+        write_fpa_double(&mut payload, size.spacing);
+        write_u32(&mut payload, size.divisions as u32);
+        write_u32(&mut payload, u32::from(size.unit == GridUnit::Centimetre));
+        write_u32(&mut payload, self.colour.into());
+        DrawObject::Raw {
+            object_type: VIEW_SETTINGS,
+            bbox: Some(OptionsObject::default().bbox),
+            payload,
+        }
+    }
+
+    /// Puts the settings in those to be saved (`0x1449c`), except for the size of Y and the
+    /// colour: see [`Self::view_settings`].
     pub fn store(&self, options: &mut OptionsObject) {
         let size = self.x.current();
         options.grid_spacing = size.spacing;
@@ -309,6 +340,23 @@ impl DrawingGrid {
         options.grid_auto_adjust = u32::from(self.auto_adjust);
         options.grid_shown = u32::from(self.shown);
         options.grid_locked = u32::from(self.locked);
+    }
+}
+
+/// A size from a file, brought into range: see `docs/fixes.md`.
+fn size_in_file(spacing: f64, divisions: u32, centimetres: u32) -> GridAxis {
+    GridAxis {
+        unit: if centimetres & 1 != 0 {
+            GridUnit::Centimetre
+        } else {
+            GridUnit::Inch
+        },
+        spacing: if spacing > 0.0 {
+            spacing.min(MAX_FILE_SPACING)
+        } else {
+            1.0
+        },
+        divisions: divisions.clamp(1, MAX_FILE_DIVISIONS) as i32,
     }
 }
 
