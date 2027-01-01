@@ -2328,7 +2328,11 @@ impl PlingDrawApp {
             let top_right = self.on_screen(origin, bbox.x1.into(), bbox.y1.into());
             let bottom_right = pos2(top_right.x, bottom_left.y);
             let top_left = pos2(bottom_left.x, top_right.y);
-            let edges = [bottom_left, bottom_right, top_right, top_left, bottom_left];
+            // Every dash takes memory, and the box in a damaged file can be very large. Edges that
+            // cannot be seen are brought closer, but stay out of sight.
+            let near = painter.clip_rect().expand(8.0);
+            let edges = [bottom_left, bottom_right, top_right, top_left, bottom_left]
+                .map(|corner| near.clamp(corner));
             // 2 pixels on and 2 off (`0xfa00`).
             painter.extend(Shape::dashed_line(&edges, (1.0, SELECTION), 2.0, 2.0));
 

@@ -2039,3 +2039,25 @@ fn stage4_undo_does_not_change_the_style_of_new_text_back_like_draw() {
     driver.press_key(Key::F7, Modifiers::CTRL);
     assert_eq!(driver.app.text_entry().style().fill, RED);
 }
+
+/// Each dash of the outline takes memory, and a damaged file can have a box that is a million times
+/// as wide as the window.
+#[test]
+fn stage4_the_outline_of_a_very_large_box_has_only_the_dashes_that_can_be_seen() {
+    let dashes = |bbox: DrawBBox| {
+        let rect = kurbo::Rect::new(100_000.0, 300_000.0, 130_000.0, 330_000.0);
+        let mut driver = with_objects([path(bbox, kurbo::Shape::to_path(&rect, 1.0))]);
+        driver.press_key(Key::A, Modifiers::CTRL);
+        assert_eq!(driver.app.select_tool().selection().objects().len(), 1);
+        driver.frame(NONE, vec![]);
+        let lines = driver.shapes.iter();
+        lines
+            .filter(|shape| matches!(shape, egui::Shape::LineSegment { .. }))
+            .count()
+    };
+    let usual = dashes(LEFT);
+    assert!(usual > 20, "{usual}");
+    // The left edge can be seen. All four sides of the window have fewer than 1000 dashes.
+    let large = dashes(area(100_000, -1_000_000_000, 1_000_000_000, 1_000_000_000));
+    assert!((20..1000).contains(&large), "{large}");
+}
