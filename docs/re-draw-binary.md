@@ -788,6 +788,35 @@ the smaller of `(7339776 - x0) / width` and `(7339776 - y1) / height`, but at le
   implementation, which does not exist yet. Without one it uses `!Draw`'s own fallback for missing
   fonts, one font size per character.
 
+## Undo and redo
+
+Implemented in `src/history.rs`, for the Select tool so far. All of this is from the code only.
+
+Each drawing has a ring buffer at `+0x14`, whose size comes from the Choices when the drawing is made (`0x28F08`).
+`0x296BC` starts a step, and `0x291EC` adds an entry to it. `0x29D18` undoes the entries back to the start of the
+step, and `0x29E24` does them again. `0x29F38` says whether each is possible.
+
+| Entry | Contents | Undone by |
+|---:|---|---|
+| 0 | Tool | Changing back (`0x8668`) |
+| 1 | Offset of a move | Moving by the opposite offset |
+| 2 | Sine and cosine of a rotation | Turning the other way: see [fixes.md](fixes.md) |
+| 3 | Old contents of part of the drawing | Putting them back. Used for stretches, and for text and sprites converted by a rotation |
+| 4, 5 | Objects added or removed | Removing them or putting them back |
+| 6 | One object selected or deselected | The opposite |
+| 7, 8 | The whole selection | Putting it back |
+| 9 | An area to redraw | Redrawing it |
+| `0x7E` | End of an undo | |
+| `0x7F` | Start of a step | |
+
+- A step that adds nothing is not kept: `0x296BC` uses the mark that is already there.
+- `F8` and `F9` do nothing during a drag.
+- A box pulled out with SELECT belongs to the step of the click that started it. With ADJUST it is a step by
+  itself (`0x20E94`).
+- A click on a selected object, or with ADJUST on a handle or on nothing, is not a step.
+- A drag that ends where it started is still a step.
+- Any new step ends redo.
+
 ## RPCEmu floating point
 
 RPCEmu's FPA keeps extended precision when an instruction asks for double: (1 + 2⁻⁶⁰) − 1 with
@@ -835,4 +864,6 @@ box, and a check function. The function at `0xC880` uses it.
 
 ## Open questions
 
+- Whether an extra `F8` that seems to do nothing is needed after undoing, making a change and undoing that. Undo adds
+  entries to the step that it undoes, and nothing was found that removes them. The port does not do this.
 - Whether 1.46 in ROM differs from 1.47 in any of the above.

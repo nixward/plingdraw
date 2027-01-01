@@ -95,6 +95,26 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
   points closer than a pixel. `DrawingGrid::load` in `src/grid.rs`, `Marks::isometric` in `src/render.rs`.
 - **Test:** `stage4_grid_in_a_damaged_file_is_brought_into_range`.
 
+### Undoing a rotation
+
+- **`!Draw`:** records only the angle of a rotation, and undoes it by turning the objects back (`0x29A18`). It turns
+  them about the middle of their box as it is then (`0x27354`), which for most shapes is not the point they were
+  turned about, so they end up in a different place. A right-angled triangle turned by 45° should come back more than a
+  quarter of its width away. Paths also move another unit down and left. Redo turns the objects again.
+- **Known from:** the code only. It has not been tried in the live program.
+- **Port:** undo and redo put back the objects exactly. `Step::change` in `src/history.rs`.
+- **Test:** `stage4_undoing_a_rotation_or_stretch_is_exact`.
+
+### Size of the undo buffer
+
+- **`!Draw`:** keeps steps in a buffer of 8192 bytes, or the size in its Choices, and forgets the oldest when it is
+  full. A single step that does not fit, such as stretching a large path, cannot be undone, and every earlier step
+  is lost with it, with no warning (`0x291EC`).
+- **Known from:** the code only.
+- **Port:** there is no limit. The size in a file's options is kept but not used, as in `!Draw`. `History` in
+  `src/history.rs`.
+- **Test:** `stage4_large_changes_can_be_undone`.
+
 ## Not covered here
 
 Some differences are limits of the port, not decisions: bounding boxes ignore dashes and triangle caps, and

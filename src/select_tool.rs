@@ -1,9 +1,10 @@
 //! What the mouse does in select mode, ported from `!Draw` 1.47.
 //!
 //! [`crate::selection`] decides what is picked, and [`crate::transform`] changes the
-//! objects. This keeps track of the drag in between.
+//! objects. This keeps track of the drag in between, and returns the steps to record for undo.
 
 use crate::drawfile::{DrawBBox, DrawObject};
+use crate::history::Step;
 use crate::path_entry::Coord;
 use crate::selection::{self, BoxRule, HitScale, Part, Selection, selectable_bbox};
 use crate::transform::{
@@ -27,6 +28,8 @@ enum Drag {
     Stretch(StretchDrag, Stretch),
     /// From one corner to the other.
     Box(Coord, Coord, BoxRule),
+    /// The same with ADJUST.
+    AdjustBox(Coord, Coord),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -40,23 +43,50 @@ impl SelectTool {
         &self.selection
     }
 
+    /// For undo and redo, which change the selection too.
+    pub fn selection_mut(&mut self) -> &mut Selection {
+        &mut self.selection
+    }
+
     pub fn is_dragging(&self) -> bool {
         self.drag.is_some()
     }
 
     /// SELECT is pressed. `!Draw` does not wait for it to be released.
-    pub fn press(&mut self, objects: &[DrawObject], at: Coord, scale: HitScale) {
-        self.selection.click(objects, at, scale);
+    #[must_use]
+    pub fn press(&mut self, objects: &[DrawObject], at: Coord, scale: HitScale) -> Option<Step> {
+        let before = self.selection.clone();
+        self.selection
+            .click(objects, at, scale)
+            .then_some(Step::Select(before))
     }
 
     /// ADJUST is pressed.
-    pub fn press_adjust(&mut self, objects: &[DrawObject], at: Coord, scale: HitScale) {
-        self.selection.adjust_click(objects, at, scale);
+    #[must_use]
+    pub fn press_adjust(
+        &mut self,
+        objects: &[DrawObject],
+        at: Coord,
+        scale: HitScale,
+    ) -> Option<Step> {
+        let before = self.selection.clone();
+        self.selection
+            .adjust_click(objects, at, scale)
+            .then_some(Step::Select(before))
     }
 
     /// SELECT is pressed for the second time.
-    pub fn double_click(&mut self, objects: &[DrawObject], at: Coord, scale: HitScale) {
-        self.selection.double_click(objects, at, scale);
+    #[must_use]
+    pub fn double_click(
+        &mut self,
+        objects: &[DrawObject],
+        at: Coord,
+        scale: HitScale,
+    ) -> Option<Step> {
+        let before = self.selection.clone();
+        self.selection
+            .double_click(objects, at, scale)
+            .then_some(Step::Select(before))
     }
 
     /// Starts a drag with SELECT. `start` is where the button was pressed (`0x20b68`).
@@ -94,7 +124,7 @@ impl SelectTool {
     /// Starts a drag with ADJUST, which can only pull out a box (`0x20dec`).
     pub fn start_adjust_drag(&mut self, objects: &[DrawObject], at: Coord, scale: HitScale) {
         if self.selection.adjust_drag(objects, at, scale) {
-            self.drag = Some(Drag::Box(at, at, BoxRule::Touching));
+            self.drag = Some(Drag::AdjustBox(at, at));
         }
     }
 
@@ -104,7 +134,7 @@ impl SelectTool {
             Some(Drag::Move(drag, by)) => *by = drag.offset(pointer.snapped),
             Some(Drag::Rotate(drag, by)) => *by = drag.rotation(pointer.at).unwrap_or(*by),
             Some(Drag::Stretch(drag, by)) => *by = drag.stretch(pointer.snapped),
-            Some(Drag::Box(_, to, _)) => *to = pointer.at,
+            Some(Drag::Box(_, to, _) | Drag::AdjustBox(_, to)) => *to = pointer.at,
             None => {}
         }
     }
@@ -114,23 +144,40 @@ impl SelectTool {
         self.drag = None;
     }
 
-    /// Ends the drag (`0x1ef04`). Returns whether the objects were changed.
+    /// Ends the drag (`0x1ef04`). A drag that ends where it started is still a step.
     pub fn release(
         &mut self,
         objects: &mut [DrawObject],
         fonts: &dyn FontMetrics,
-    ) -> Result<bool, TooLarge> {
-        match self.drag.take() {
-            Some(Drag::Move(_, by)) => translate(objects, &self.selection, by),
-            Some(Drag::Rotate(_, by)) => rotate(objects, &self.selection, by, fonts),
-            Some(Drag::Stretch(_, by)) => stretch(objects, &self.selection, by, fonts)?,
-            Some(Drag::Box(from, to, rule)) => {
-                self.selection.add_in_box(objects, from, to, rule);
-                return Ok(false);
+    ) -> Result<Option<Step>, TooLarge> {
+        let selection = &mut self.selection;
+        Ok(Some(match self.drag.take() {
+            Some(Drag::Move(_, by)) => {
+                translate(objects, selection, by);
+                Step::Move(selection.clone(), by)
             }
-            None => return Ok(false),
-        }
-        Ok(true)
+            Some(Drag::Rotate(_, by)) => {
+                let step = Step::change(objects, selection);
+                rotate(objects, selection, by, fonts);
+                step
+            }
+            Some(Drag::Stretch(_, by)) => {
+                let step = Step::change(objects, selection);
+                stretch(objects, selection, by, fonts)?;
+                step
+            }
+            Some(Drag::Box(from, to, rule)) => {
+                let before = selection.clone();
+                selection.add_in_box(objects, from, to, rule);
+                Step::SelectMore(before)
+            }
+            Some(Drag::AdjustBox(from, to)) => {
+                let before = selection.clone();
+                selection.add_in_box(objects, from, to, BoxRule::Touching);
+                Step::Select(before)
+            }
+            None => return Ok(None),
+        }))
     }
 
     /// Corners of the boxes shown during a drag: the one pulled out, or one for each
@@ -139,7 +186,7 @@ impl SelectTool {
         let Some(drag) = self.drag else {
             return Vec::new();
         };
-        if let Drag::Box(from, to, _) = drag {
+        if let Drag::Box(from, to, _) | Drag::AdjustBox(from, to) = drag {
             return vec![corners(from, to)];
         }
         let boxes = self
@@ -162,7 +209,7 @@ impl SelectTool {
                         let from = corner - top_left;
                         top_left + (by.x * from.x, by.y * from.y)
                     }
-                    Drag::Box(..) => corner,
+                    Drag::Box(..) | Drag::AdjustBox(..) => corner,
                 })
             })
             .collect()

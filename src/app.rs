@@ -3,11 +3,12 @@
 use crate::drawdefs::ZOOM_MAX;
 use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject};
 use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUnit};
+use crate::history::{History, Step};
 use crate::paper::{LimitCorner, PaperSize, Printer};
 use crate::path_entry::Coord;
 use crate::render::{render_grid, render_objects, render_paper_limits};
 use crate::select_tool::{Pointer, SelectTool};
-use crate::selection::{HANDLE_SIZE, HitScale, can_rotate, selectable_bbox};
+use crate::selection::{HANDLE_SIZE, HitScale, Selection, can_rotate, selectable_bbox};
 use crate::sprite::DESKTOP_COLOURS;
 use crate::transform::NoFonts;
 use crate::view::{NewDrawing, View, ViewCommand};
@@ -68,6 +69,7 @@ pub struct PlingDrawApp {
     new_drawing: NewDrawing,
     printer: Printer,
     select: SelectTool,
+    history: History,
     drag: Option<Drag>,
     last_press: Option<Press>,
     canvas: Option<(RenderKey, TextureHandle)>,
@@ -84,6 +86,7 @@ impl Default for PlingDrawApp {
             new_drawing,
             printer,
             select: SelectTool::default(),
+            history: History::default(),
             drag: None,
             last_press: None,
             canvas: None,
@@ -118,6 +121,7 @@ impl PlingDrawApp {
         self.loaded_path = None;
         self.view = View::new(&self.new_drawing, &self.printer);
         self.select = SelectTool::default();
+        self.history = History::default();
         self.drag = None;
         self.canvas = None;
         self.status_message = "New drawing".to_owned();
@@ -132,6 +136,7 @@ impl PlingDrawApp {
                     self.document = Some(doc);
                     self.loaded_path = Some(path.to_path_buf());
                     self.select = SelectTool::default();
+                    self.history = History::default();
                     self.drag = None;
                     self.canvas = None;
                     self.status_message =
@@ -149,6 +154,13 @@ impl PlingDrawApp {
 
     /// Draws one frame and handles its input.
     pub fn show(&mut self, ctx: &egui::Context) {
+        let pressed = |key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+        if pressed(Key::F8) {
+            self.undo();
+        }
+        if pressed(Key::F9) {
+            self.redo();
+        }
         if let Some(command) = key_command(ctx) {
             self.apply(command);
         }
@@ -163,7 +175,22 @@ impl PlingDrawApp {
                     self.new_drawing();
                 }
                 let mut command = None;
-                ui.menu_button("Misc", |ui| command = misc_menu(ui, &self.view));
+                ui.menu_button("Misc", |ui| {
+                    command = misc_menu(ui, &self.view);
+                    let entry = |ui: &mut Ui, enabled: bool, text: &str| {
+                        let clicked = ui.add_enabled(enabled, egui::Button::new(text)).clicked();
+                        if clicked {
+                            ui.close_menu();
+                        }
+                        clicked
+                    };
+                    if entry(ui, self.can_undo(), "Undo  F8") {
+                        self.undo();
+                    }
+                    if entry(ui, self.can_redo(), "Redo  F9") {
+                        self.redo();
+                    }
+                });
                 if let Some(command) = command.take() {
                     self.apply(command);
                 }
@@ -191,6 +218,41 @@ impl PlingDrawApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| self.canvas(ui));
+    }
+
+    /// Like `!Draw`, nothing can be undone or redone during a drag (`0x29f38`).
+    pub fn can_undo(&self) -> bool {
+        !self.select.is_dragging() && self.history.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.select.is_dragging() && self.history.can_redo()
+    }
+
+    /// Reverses the last change to the objects or the selection.
+    pub fn undo(&mut self) {
+        if self.can_undo() {
+            self.step_history(History::undo);
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if self.can_redo() {
+            self.step_history(History::redo);
+        }
+    }
+
+    fn step_history(
+        &mut self,
+        step: impl FnOnce(&mut History, &mut Vec<DrawObject>, &mut Selection),
+    ) {
+        // Without a document there are no objects, but clicks are still steps.
+        let mut none = Vec::new();
+        let objects = self.document.as_mut().map_or(&mut none, |d| &mut d.objects);
+        step(&mut self.history, objects, self.select.selection_mut());
+        // The next press is not the second half of a double-click on what was there before.
+        self.last_press = None;
+        self.canvas = None;
     }
 
     fn apply(&mut self, command: ViewCommand) {
@@ -401,16 +463,19 @@ impl PlingDrawApp {
 
         let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
         let at = to_drawing(press.at);
-        match (press.button, double) {
+        let step = match (press.button, double) {
             // `!Draw` does not look at Shift or Ctrl here (`0x92c4`).
             (PointerButton::Primary, true) => self.select.double_click(objects, at, scale),
             (PointerButton::Primary, false) if !modifiers.ctrl => {
-                self.select.press(objects, at, scale);
+                self.select.press(objects, at, scale)
             }
             (PointerButton::Secondary, false) if !modifiers.ctrl && !modifiers.shift => {
-                self.select.press_adjust(objects, at, scale);
+                self.select.press_adjust(objects, at, scale)
             }
-            _ => {}
+            _ => None,
+        };
+        if let Some(step) = step {
+            self.history.push(step);
         }
     }
 
@@ -422,8 +487,13 @@ impl PlingDrawApp {
             .map_or(&mut [][..], |doc| &mut doc.objects);
         // Text is not drawn yet, so there are no fonts to measure it with.
         match self.select.release(objects, &NoFonts) {
-            Ok(true) => self.canvas = None,
-            Ok(false) => {}
+            Ok(Some(step)) => {
+                if matches!(step, Step::Move(..) | Step::Change(_)) {
+                    self.canvas = None;
+                }
+                self.history.push(step);
+            }
+            Ok(None) => {}
             Err(error) => self.status_message = error.to_string(),
         }
     }

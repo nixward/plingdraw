@@ -109,40 +109,47 @@ impl Selection {
     ///
     /// A click on something already selected changes nothing, so that a drag
     /// starting there can act on the whole selection.
-    pub fn click(&mut self, doc: &[DrawObject], at: Coord, scale: HitScale) {
-        if self.hit(doc, at, scale).is_none() {
-            self.clear();
-            if let Some(object) = topmost_at(doc, at, scale) {
-                self.add(object);
-            }
+    ///
+    /// Like the other clicks, this returns whether `!Draw` starts an undo step. Here it
+    /// does so even if nothing was selected before or after.
+    pub fn click(&mut self, doc: &[DrawObject], at: Coord, scale: HitScale) -> bool {
+        if self.hit(doc, at, scale).is_some() {
+            return false;
         }
+        self.clear();
+        if let Some(object) = topmost_at(doc, at, scale) {
+            self.add(object);
+        }
+        true
     }
 
     /// ADJUST click: adds an object, or removes one already selected (`0x20d44`).
-    pub fn adjust_click(&mut self, doc: &[DrawObject], at: Coord, scale: HitScale) {
+    pub fn adjust_click(&mut self, doc: &[DrawObject], at: Coord, scale: HitScale) -> bool {
         match self.hit(doc, at, scale) {
             Some((object, Part::Body)) => self.remove(object),
-            Some((_, Part::Rotate | Part::Stretch)) => {}
-            None => {
-                if let Some(object) = topmost_at(doc, at, scale) {
-                    self.add(object);
-                }
-            }
+            Some((_, Part::Rotate | Part::Stretch)) => return false,
+            None => match topmost_at(doc, at, scale) {
+                Some(object) => self.add(object),
+                None => return false,
+            },
         }
+        true
     }
 
     /// SELECT double-click: moves on to the next object down (`0x20ad4`).
     ///
     /// The Wimp reports a click first, so the object under the pointer is
     /// normally selected by now. Other selected objects are left alone.
-    pub fn double_click(&mut self, doc: &[DrawObject], at: Coord, scale: HitScale) {
+    pub fn double_click(&mut self, doc: &[DrawObject], at: Coord, scale: HitScale) -> bool {
         if let Some((object, _)) = self.hit(doc, at, scale)
             && let Some(below) = next_below(doc, object, at, scale)
             && below != object
         {
             self.remove(object);
             self.add(below);
+            return true;
         }
+        false
     }
 
     /// Decides what a SELECT drag from `at` does (`0x20b68`).

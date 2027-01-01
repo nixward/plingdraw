@@ -2,6 +2,7 @@
 //! - Zoom, paper and scrolling of a drawing, and what new drawings take from the last one
 //! - Drawing the paper limits
 //! - The grid, and the Select tool
+//! - Undo and redo
 //! - Menu keys and mouse gestures of the app
 //!
 //! The expected results were worked out from the code of `!Draw` 1.47, not from a session.
@@ -589,17 +590,26 @@ const RIGHT: DrawBBox = area(160_000, 300_000, 190_000, 330_000);
 fn with_squares() -> Driver {
     let square = |b: DrawBBox| {
         let rect = kurbo::Rect::new(b.x0.into(), b.y0.into(), b.x1.into(), b.y1.into());
-        DrawObject::Path(PathObject {
-            bbox: b,
-            fill: DrawColor::BLACK,
-            outline: DrawColor::TRANSPARENT,
-            outline_width: 0,
-            style: PathStyle::default(),
-            path: kurbo::Shape::to_path(&rect, 1.0),
-        })
+        path(b, kurbo::Shape::to_path(&rect, 1.0))
     };
+    with_objects([square(LEFT), square(RIGHT)])
+}
+
+fn path(bbox: DrawBBox, path: kurbo::BezPath) -> DrawObject {
+    DrawObject::Path(PathObject {
+        bbox,
+        fill: DrawColor::BLACK,
+        outline: DrawColor::TRANSPARENT,
+        outline_width: 0,
+        style: PathStyle::default(),
+        path,
+    })
+}
+
+/// Opens a drawing with options at index 0 and these objects after them.
+fn with_objects(objects: impl IntoIterator<Item = DrawObject>) -> Driver {
     let mut doc = document(area(0, 0, 200_000, 400_000), Some(OptionsObject::default()));
-    doc.objects.extend([square(LEFT), square(RIGHT)]);
+    doc.objects.extend(objects);
     let file = std::env::temp_dir().join(format!(
         "plingdraw-{}-{:?}.aff",
         std::process::id(),
@@ -760,4 +770,175 @@ fn stage4_rotation_ignores_a_locked_grid_like_draw() {
     };
     assert_ne!(turned(false), LEFT);
     assert_eq!(turned(false), turned(true));
+}
+
+fn undo(driver: &mut Driver) {
+    driver.press_key(Key::F8, Modifiers::NONE);
+}
+
+fn redo(driver: &mut Driver) {
+    driver.press_key(Key::F9, Modifiers::NONE);
+}
+
+#[test]
+fn stage4_undo_and_redo_go_through_clicks_and_moves_like_draw() {
+    let mut driver = with_squares();
+    let (none, select) = (Modifiers::NONE, PointerButton::Primary);
+    let original = driver.app.objects().to_vec();
+    assert!(!driver.app.can_undo() && !driver.app.can_redo());
+
+    // Selecting and moving are separate steps, although this is one drag.
+    let from = middle(&driver, LEFT);
+    driver.drag(from, from + egui::vec2(50.0, -30.0), select, none);
+    let moved = driver.app.objects().to_vec();
+    assert_ne!(moved, original);
+
+    undo(&mut driver);
+    assert_eq!(driver.app.objects(), original);
+    assert_eq!(picked(&driver), [1]);
+    undo(&mut driver);
+    assert!(picked(&driver).is_empty() && !driver.app.can_undo());
+    undo(&mut driver);
+    assert_eq!(driver.app.objects(), original);
+
+    redo(&mut driver);
+    assert_eq!(picked(&driver), [1]);
+    assert_eq!(driver.app.objects(), original);
+    redo(&mut driver);
+    assert_eq!(driver.app.objects(), moved);
+    assert!(!driver.app.can_redo());
+    undo(&mut driver);
+    assert_eq!(driver.app.objects(), original);
+}
+
+/// `!Draw` turns objects back about the middle of their new box, which is somewhere else
+/// for a triangle.
+#[test]
+fn stage4_undoing_a_rotation_or_stretch_is_exact() {
+    let mut triangle = kurbo::BezPath::new();
+    triangle.move_to((f64::from(LEFT.x0), f64::from(LEFT.y0)));
+    triangle.line_to((f64::from(LEFT.x1), f64::from(LEFT.y0)));
+    triangle.line_to((f64::from(LEFT.x0), f64::from(LEFT.y1)));
+    triangle.close_path();
+    for (corner, out, by) in [
+        ((LEFT.x1, LEFT.y1), (4.0, -4.0), (0.0, 40.0)),
+        // To the left of the object's left edge, which mirrors it.
+        ((LEFT.x1, LEFT.y0), (4.0, 4.0), (-90.0, 10.0)),
+    ] {
+        let mut driver = with_objects([path(LEFT, triangle.clone())]);
+        let original = driver.app.objects().to_vec();
+        let select = PointerButton::Primary;
+        driver.click(
+            on_screen(&driver, LEFT.x0 + 5000, LEFT.y0 + 5000),
+            select,
+            Modifiers::NONE,
+        );
+        let handle = on_screen(&driver, corner.0, corner.1) + egui::Vec2::from(out);
+        driver.drag(
+            handle,
+            handle + egui::Vec2::from(by),
+            select,
+            Modifiers::NONE,
+        );
+        let changed = driver.app.objects().to_vec();
+        assert_ne!(changed, original);
+        for _ in 0..3 {
+            undo(&mut driver);
+            assert_eq!(driver.app.objects(), original);
+            redo(&mut driver);
+            assert_eq!(driver.app.objects(), changed);
+        }
+    }
+}
+
+#[test]
+fn stage4_a_box_is_undone_together_with_the_click_that_started_it() {
+    let mut driver = with_squares();
+    let none = Modifiers::NONE;
+    let (left, right) = (middle(&driver, LEFT), middle(&driver, RIGHT));
+    let select = PointerButton::Primary;
+    let adjust = PointerButton::Secondary;
+    let from = on_screen(&driver, LEFT.x0 - 10_000, LEFT.y0 - 10_000);
+    driver.click(right, select, none);
+    driver.drag(from, left, select, none);
+    assert_eq!(picked(&driver), [1]);
+    undo(&mut driver);
+    assert_eq!(picked(&driver), [2]);
+    redo(&mut driver);
+    assert_eq!(picked(&driver), [1]);
+    undo(&mut driver);
+
+    // With Adjust the click does nothing, so the box is a step by itself.
+    driver.drag(from, left, adjust, none);
+    assert_eq!(picked(&driver), [1, 2]);
+    undo(&mut driver);
+    assert_eq!(picked(&driver), [2]);
+    undo(&mut driver);
+    assert!(picked(&driver).is_empty() && !driver.app.can_undo());
+}
+
+/// `0x20a3c` starts a step before it looks for an object.
+#[test]
+fn stage4_clicks_on_nothing_are_undo_steps_like_draw() {
+    let mut driver = with_squares();
+    let nothing = middle(&driver, LEFT) + egui::vec2(0.0, 100.0);
+    driver.click(nothing, PointerButton::Secondary, Modifiers::NONE);
+    assert!(!driver.app.can_undo());
+    driver.click(nothing, PointerButton::Primary, Modifiers::NONE);
+    assert!(driver.app.can_undo());
+}
+
+#[test]
+fn stage4_a_change_after_undo_ends_redo() {
+    let mut driver = with_squares();
+    let (none, select) = (Modifiers::NONE, PointerButton::Primary);
+    let from = middle(&driver, LEFT);
+    driver.drag(from, from + egui::vec2(50.0, 0.0), select, none);
+    undo(&mut driver);
+    assert!(driver.app.can_redo());
+    driver.click(middle(&driver, RIGHT), select, none);
+    assert!(!driver.app.can_redo());
+    undo(&mut driver);
+    assert_eq!(picked(&driver), [1]);
+}
+
+#[test]
+fn stage4_undo_does_nothing_during_a_drag_or_in_another_drawing() {
+    let mut driver = with_squares();
+    let (none, select) = (Modifiers::NONE, PointerButton::Primary);
+    let from = middle(&driver, LEFT);
+    let to = from + egui::vec2(50.0, 0.0);
+    driver.button(from, select, true, none);
+    driver.frame(none, vec![Event::PointerMoved(to)]);
+    undo(&mut driver);
+    assert!(driver.app.select_tool().is_dragging());
+    assert_eq!(picked(&driver), [1]);
+    driver.button(to, select, false, none);
+    assert_ne!(box_of(&driver, 1), LEFT);
+
+    driver.app.new_drawing();
+    assert!(!driver.app.can_undo());
+    undo(&mut driver);
+    assert!(driver.app.objects().is_empty());
+}
+
+/// `!Draw` has 8192 bytes for undo, so this stretch could not be undone there.
+#[test]
+fn stage4_large_changes_can_be_undone() {
+    let mut zigzag = kurbo::BezPath::new();
+    zigzag.move_to((f64::from(LEFT.x0), f64::from(LEFT.y0)));
+    for i in 1..=3000 {
+        let y = if i % 2 == 0 { LEFT.y0 } else { LEFT.y1 };
+        zigzag.line_to((f64::from(LEFT.x0 + i * 10), f64::from(y)));
+    }
+    let mut driver = with_objects([path(LEFT, zigzag)]);
+    let original = driver.app.objects().to_vec();
+    let select = PointerButton::Primary;
+    driver.click(middle(&driver, LEFT), select, Modifiers::NONE);
+    let handle = on_screen(&driver, LEFT.x1, LEFT.y0) + egui::vec2(4.0, 4.0);
+    let to = handle + egui::vec2(20.0, 20.0);
+    driver.drag(handle, to, select, Modifiers::NONE);
+    assert_ne!(driver.app.objects(), original);
+    undo(&mut driver);
+    assert_eq!(driver.app.objects(), original);
 }

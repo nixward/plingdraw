@@ -7,6 +7,7 @@ pub mod clipboard;
 pub mod drawdefs;
 pub mod drawfile;
 pub mod grid;
+pub mod history;
 pub mod messages;
 pub mod paper;
 pub mod path_edit;

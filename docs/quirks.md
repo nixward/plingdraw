@@ -63,6 +63,8 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | New drawings: Zoom lock is kept for them if chosen in the menu, but not with `^L` | `0x1CBF4` | `View::apply` in `src/view.rs` | Code | `stage4_zoom_lock_by_key_is_not_kept_for_new_drawings_like_draw` |
 | New drawings: portrait A4 opens part of the way down, at the height of landscape A4 | `0x3A254` | `NEW_WINDOW` in `src/view.rs` | Code | `stage4_the_window_stays_on_the_sheet` |
 | Paper limits without margins: the top and right lines can be just off the sheet, so they cannot be seen | `0xE600` | `render_paper_limits` in `src/render.rs`, `View::sheet_size` in `src/view.rs` | Code | None |
+| Undo: each click that changes the selection is a step, so undoing a drag of an unselected object takes two: the move, then the selection | `0x20A3C` | `SelectTool::press` in `src/select_tool.rs` | Code | `stage4_undo_and_redo_go_through_clicks_and_moves_like_draw` |
+| Undo: clicking on nothing with Select is a step, even if nothing was selected | `0x20A3C` | `Selection::click` in `src/selection.rs` | Code | `stage4_clicks_on_nothing_are_undo_steps_like_draw` |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
 when the part is ported.
