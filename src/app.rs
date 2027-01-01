@@ -1,15 +1,20 @@
 //! Native Xubuntu desktop shell (`eframe` + `egui`) displaying `tiny-skia` rendered DrawFiles.
 
 use crate::drawdefs::ZOOM_MAX;
-use crate::drawfile::{DrawBBox, DrawDocument};
+use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject};
+use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUnit};
 use crate::paper::{LimitCorner, PaperSize, Printer};
 use crate::path_entry::Coord;
-use crate::render::{render_objects, render_paper_limits};
+use crate::render::{render_grid, render_objects, render_paper_limits};
+use crate::select_tool::{Pointer, SelectTool};
+use crate::selection::{HANDLE_SIZE, HitScale, can_rotate, selectable_bbox};
+use crate::sprite::DESKTOP_COLOURS;
+use crate::transform::NoFonts;
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
 use egui::{
-    Color32, ColorImage, Key, Modifiers, PointerButton, Pos2, Sense, TextureHandle, TextureOptions,
-    Ui, Vec2,
+    Color32, ColorImage, Key, Modifiers, Painter, PointerButton, Pos2, Sense, Shape, TextureHandle,
+    TextureOptions, Ui, Vec2, pos2, vec2,
 };
 use std::path::{Path, PathBuf};
 use tiny_skia::Pixmap;
@@ -20,13 +25,24 @@ const OUTSIDE_SHEET: Color32 = Color32::from_gray(160);
 /// Colour of the `skeletoncol` icon in `!Draw`'s `paper` window template.
 const SKELETON: Color32 = Color32::from_gray(0xbb);
 
+/// Colour of the `bboxcol` icon in the same template.
+const SELECTION: Color32 = Color32::from_rgb(0xdd, 0, 0);
+
 /// What a drag with the mouse will do.
 #[derive(Debug, Clone, Copy)]
 enum Drag {
-    /// Used until the Select tool and scroll bars are connected.
-    Pan,
+    /// Whatever the Select tool started.
+    Select,
     /// The box from here to the pointer.
     Box(BoxDrag, Coord),
+}
+
+/// A button that was pressed, which may become a double-click.
+#[derive(Debug, Clone, Copy)]
+struct Press {
+    button: PointerButton,
+    time: f64,
+    at: Pos2,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -51,7 +67,9 @@ pub struct PlingDrawApp {
     view: View,
     new_drawing: NewDrawing,
     printer: Printer,
+    select: SelectTool,
     drag: Option<Drag>,
+    last_press: Option<Press>,
     canvas: Option<(RenderKey, TextureHandle)>,
 }
 
@@ -65,7 +83,9 @@ impl Default for PlingDrawApp {
             view: View::new(&new_drawing, &printer),
             new_drawing,
             printer,
+            select: SelectTool::default(),
             drag: None,
+            last_press: None,
             canvas: None,
         }
     }
@@ -84,11 +104,20 @@ impl PlingDrawApp {
         &self.view
     }
 
+    pub fn select_tool(&self) -> &SelectTool {
+        &self.select
+    }
+
+    pub fn objects(&self) -> &[DrawObject] {
+        self.document.as_ref().map_or(&[], |doc| &doc.objects)
+    }
+
     /// Starts an empty drawing with the last zoom and paper settings.
     pub fn new_drawing(&mut self) {
         self.document = None;
         self.loaded_path = None;
         self.view = View::new(&self.new_drawing, &self.printer);
+        self.select = SelectTool::default();
         self.drag = None;
         self.canvas = None;
         self.status_message = "New drawing".to_owned();
@@ -102,6 +131,7 @@ impl PlingDrawApp {
                     self.view = View::open(&doc, &mut self.new_drawing, &self.printer);
                     self.document = Some(doc);
                     self.loaded_path = Some(path.to_path_buf());
+                    self.select = SelectTool::default();
                     self.drag = None;
                     self.canvas = None;
                     self.status_message =
@@ -122,6 +152,10 @@ impl PlingDrawApp {
         if let Some(command) = key_command(ctx) {
             self.apply(command);
         }
+        if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.select.cancel();
+            self.drag = None;
+        }
 
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
@@ -130,6 +164,10 @@ impl PlingDrawApp {
                 }
                 let mut command = None;
                 ui.menu_button("Misc", |ui| command = misc_menu(ui, &self.view));
+                if let Some(command) = command.take() {
+                    self.apply(command);
+                }
+                ui.menu_button("Grid", |ui| command = grid_menu(ui, self.view.grid()));
                 if let Some(command) = command.take() {
                     self.apply(command);
                 }
@@ -186,16 +224,56 @@ impl PlingDrawApp {
             );
         }
 
+        self.overlay(&painter.with_clip_rect(sheet), rect.min);
         if let (Some(Drag::Box(_, from)), Some(to)) = (self.drag, response.interact_pointer_pos()) {
-            let pixels = self.view.transform(1.0 / f64::from(OS_UNITS_PER_POINT));
-            let from = pixels.map_point((f64::from(from.0), f64::from(from.1)).into());
-            let from = rect.min + Vec2::new(from.x as f32, from.y as f32);
+            let from = self.on_screen(rect.min, f64::from(from.0), f64::from(from.1));
             painter.rect_stroke(
                 egui::Rect::from_two_pos(from, to),
                 0.0,
                 (1.0, SKELETON),
                 egui::StrokeKind::Middle,
             );
+        }
+    }
+
+    /// Where a point in the drawing is, if the top left of the window is at `origin`.
+    fn on_screen(&self, origin: Pos2, x: f64, y: f64) -> Pos2 {
+        let pixels = self.view.transform(1.0 / f64::from(OS_UNITS_PER_POINT));
+        let point = pixels.map_point((x, y).into());
+        origin + vec2(point.x as f32, point.y as f32)
+    }
+
+    /// Draws the boxes and handles of selected objects, and the boxes of a drag.
+    fn overlay(&self, painter: &Painter, origin: Pos2) {
+        let handle = HANDLE_SIZE as f32 / OS_UNITS_PER_POINT;
+        for &index in self.select.selection().objects() {
+            let Some(object) = self.objects().get(index) else {
+                continue;
+            };
+            let Some(bbox) = selectable_bbox(object) else {
+                continue;
+            };
+            let bottom_left = self.on_screen(origin, bbox.x0.into(), bbox.y0.into());
+            let top_right = self.on_screen(origin, bbox.x1.into(), bbox.y1.into());
+            let bottom_right = pos2(top_right.x, bottom_left.y);
+            let top_left = pos2(bottom_left.x, top_right.y);
+            let edges = [bottom_left, bottom_right, top_right, top_left, bottom_left];
+            // 2 pixels on and 2 off (`0xfa00`).
+            painter.extend(Shape::dashed_line(&edges, (1.0, SELECTION), 2.0, 2.0));
+
+            let square = |from: Pos2, to: Vec2| {
+                let square = egui::Rect::from_two_pos(from, from + to);
+                let kind = egui::StrokeKind::Middle;
+                painter.rect_stroke(square, 0.0, (1.0, SELECTION), kind);
+            };
+            square(bottom_right, vec2(handle, handle));
+            if can_rotate(object) {
+                square(top_right, vec2(handle, -handle));
+            }
+        }
+        for corners in self.select.outlines(self.objects()) {
+            let corners = corners.map(|corner| self.on_screen(origin, corner.x, corner.y));
+            painter.add(Shape::closed_line(corners.to_vec(), (1.0, SKELETON)));
         }
     }
 
@@ -216,45 +294,55 @@ impl PlingDrawApp {
             self.scroll(scroll);
         }
 
+        let pointer = |position: Pos2| {
+            let at = to_drawing(position);
+            Pointer {
+                at,
+                snapped: view.snap(at),
+            }
+        };
+        let scale = HitScale::new(view.zoom().factor().value());
         let select = PointerButton::Primary;
         let adjust = PointerButton::Secondary;
+        if self.drag.is_none() && response.contains_pointer() {
+            self.press(ui, modifiers, scale, to_drawing);
+        }
+
         if response.drag_started()
             && let Some(origin) = origin
         {
-            let start = |kind| Some(Drag::Box(kind, to_drawing(origin)));
+            self.last_press = None;
+            let start = pointer(origin);
             self.drag = if response.drag_started_by(adjust) && modifiers.shift {
-                start(BoxDrag::Zoom)
+                Some(Drag::Box(BoxDrag::Zoom, start.at))
             } else if response.drag_started_by(select) && modifiers.ctrl {
-                start(BoxDrag::OuterLimits)
+                Some(Drag::Box(BoxDrag::OuterLimits, start.snapped))
             } else if response.drag_started_by(adjust) && modifiers.ctrl {
-                start(BoxDrag::InnerLimits)
-            } else if response.drag_started_by(select) {
-                Some(Drag::Pan)
+                Some(Drag::Box(BoxDrag::InnerLimits, start.snapped))
             } else {
-                None
+                let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
+                if response.drag_started_by(select) {
+                    self.select
+                        .start_drag(objects, start, scale, modifiers.shift);
+                } else if response.drag_started_by(adjust) {
+                    self.select.start_adjust_drag(objects, start.at, scale);
+                }
+                self.select.is_dragging().then_some(Drag::Select)
             };
         }
-        if matches!(self.drag, Some(Drag::Pan)) {
-            self.scroll(response.drag_delta());
-        }
-        if response.drag_stopped()
-            && let Some(Drag::Box(kind, from)) = self.drag.take()
-            && let Some(to) = response.interact_pointer_pos().map(to_drawing)
+        if matches!(self.drag, Some(Drag::Select))
+            && let Some(to) = response.interact_pointer_pos()
         {
-            let area = DrawBBox {
-                x0: from.0,
-                y0: from.1,
-                x1: to.0,
-                y1: to.1,
-            };
-            self.apply(match kind {
-                BoxDrag::Zoom => ViewCommand::ZoomToBox(area),
-                BoxDrag::OuterLimits => ViewCommand::SetOuterLimits(area),
-                BoxDrag::InnerLimits => ViewCommand::SetInnerLimits(area),
-            });
+            self.select.drag_to(pointer(to));
         }
         if response.drag_stopped() {
-            self.drag = None;
+            match (self.drag.take(), response.interact_pointer_pos()) {
+                (Some(Drag::Select), _) => self.release(),
+                (Some(Drag::Box(kind, from)), Some(to)) => {
+                    self.release_box(kind, from, pointer(to));
+                }
+                _ => {}
+            }
         }
 
         if modifiers.shift {
@@ -262,14 +350,97 @@ impl PlingDrawApp {
                 self.apply(ViewCommand::ZoomOut);
             }
         } else if modifiers.ctrl
-            && let Some(to) = response.interact_pointer_pos().map(to_drawing)
+            && let Some(to) = response.interact_pointer_pos().map(pointer)
         {
+            let to = to.snapped;
             if response.clicked_by(select) {
                 self.apply(ViewCommand::MoveLimits(LimitCorner::BottomLeft, to));
             } else if response.clicked_by(adjust) {
                 self.apply(ViewCommand::MoveLimits(LimitCorner::TopRight, to));
             }
         }
+    }
+
+    /// Handles a button that was just pressed.
+    ///
+    /// The Wimp reports clicks then, not when the button is released, so a drag can start
+    /// on an object that was not selected before.
+    fn press(
+        &mut self,
+        ui: &Ui,
+        modifiers: Modifiers,
+        scale: HitScale,
+        to_drawing: impl Fn(Pos2) -> Coord,
+    ) {
+        let press = ui.input(|input| {
+            [PointerButton::Primary, PointerButton::Secondary]
+                .into_iter()
+                .find(|&button| input.pointer.button_pressed(button))
+                .zip(input.pointer.press_origin())
+                .map(|(button, at)| Press {
+                    button,
+                    time: input.time,
+                    at,
+                })
+        });
+        let Some(press) = press else {
+            return;
+        };
+        let (delay, distance) = ui.ctx().options(|options| {
+            let input = &options.input_options;
+            (input.max_double_click_delay, input.max_click_dist)
+        });
+        let double = self.last_press.take().is_some_and(|last| {
+            last.button == press.button
+                && press.time - last.time <= delay
+                && last.at.distance(press.at) <= distance
+        });
+        if !double {
+            self.last_press = Some(press);
+        }
+
+        let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
+        let at = to_drawing(press.at);
+        match (press.button, double) {
+            // `!Draw` does not look at Shift or Ctrl here (`0x92c4`).
+            (PointerButton::Primary, true) => self.select.double_click(objects, at, scale),
+            (PointerButton::Primary, false) if !modifiers.ctrl => {
+                self.select.press(objects, at, scale);
+            }
+            (PointerButton::Secondary, false) if !modifiers.ctrl && !modifiers.shift => {
+                self.select.press_adjust(objects, at, scale);
+            }
+            _ => {}
+        }
+    }
+
+    /// Ends a drag of the Select tool.
+    fn release(&mut self) {
+        let objects = self
+            .document
+            .as_mut()
+            .map_or(&mut [][..], |doc| &mut doc.objects);
+        // Text is not drawn yet, so there are no fonts to measure it with.
+        match self.select.release(objects, &NoFonts) {
+            Ok(true) => self.canvas = None,
+            Ok(false) => {}
+            Err(error) => self.status_message = error.to_string(),
+        }
+    }
+
+    /// Ends a drag that zooms, or that sets the limits, which follow the grid.
+    fn release_box(&mut self, kind: BoxDrag, from: Coord, to: Pointer) {
+        let area = |to: Coord| DrawBBox {
+            x0: from.0,
+            y0: from.1,
+            x1: to.0,
+            y1: to.1,
+        };
+        self.apply(match kind {
+            BoxDrag::Zoom => ViewCommand::ZoomToBox(area(to.at)),
+            BoxDrag::OuterLimits => ViewCommand::SetOuterLimits(area(to.snapped)),
+            BoxDrag::InnerLimits => ViewCommand::SetInnerLimits(area(to.snapped)),
+        });
     }
 
     /// Moves the drawing right and down, in points.
@@ -318,6 +489,17 @@ impl PlingDrawApp {
         if let Some(document) = &self.document {
             render_objects(&mut pixmap.as_mut(), &document.objects, transform);
         }
+        let grid = key.view.grid();
+        if grid.shown {
+            render_grid(
+                &mut pixmap.as_mut(),
+                &key.view.resolved_grid(),
+                DESKTOP_COLOURS[usize::from(grid.colour) % DESKTOP_COLOURS.len()],
+                paper.sheet(),
+                key.pixels_per_point.round() as u32,
+                transform,
+            );
+        }
         Some(pixmap)
     }
 }
@@ -337,6 +519,13 @@ fn key_command(ctx: &egui::Context) -> Option<ViewCommand> {
         (Key::L, ViewCommand::ToggleZoomLockByKey),
     ];
     ctx.input_mut(|input| {
+        // Shift comes first, because the other key would match with Shift held too.
+        if input.consume_key(Modifiers::SHIFT, Key::F1) {
+            return Some(ViewCommand::ToggleGridLock);
+        }
+        if input.consume_key(Modifiers::NONE, Key::F1) {
+            return Some(ViewCommand::ToggleGridShown);
+        }
         keys.into_iter()
             .find(|&(key, _)| input.consume_key(Modifiers::CTRL, key))
             .map(|(_, command)| command)
@@ -370,6 +559,126 @@ fn misc_menu(ui: &mut Ui, view: &View) -> Option<ViewCommand> {
     });
     let locked = view.zoom().locked;
     entry(ui, locked, "Zoom lock  ^L", ViewCommand::ToggleZoomLock);
+    chosen
+}
+
+/// `!Draw`'s Grid menu.
+fn grid_menu(ui: &mut Ui, grid: &DrawingGrid) -> Option<ViewCommand> {
+    let mut chosen = None;
+    let mut entry = |ui: &mut Ui, ticked: bool, text: &str, command: ViewCommand| {
+        if ui.selectable_label(ticked, text).clicked() {
+            chosen = Some(command);
+            ui.close_menu();
+        }
+    };
+    entry(ui, grid.shown, "Show  F1", ViewCommand::ToggleGridShown);
+    entry(ui, grid.locked, "Lock  ⇧F1", ViewCommand::ToggleGridLock);
+    let auto = ViewCommand::ToggleGridAutoAdjust;
+    entry(ui, grid.auto_adjust, "Auto adjust", auto);
+    ui.separator();
+    ui.menu_button("Colour", |ui| {
+        ui.horizontal(|ui| {
+            for (number, [r, g, b]) in (0..).zip(DESKTOP_COLOURS) {
+                let button = egui::Button::new(if number == grid.colour { "•" } else { " " })
+                    .fill(Color32::from_rgb(r, g, b));
+                if ui.add(button).clicked() {
+                    chosen = Some(ViewCommand::SetGridColour(number));
+                    ui.close_menu();
+                }
+            }
+        });
+    });
+    ui.separator();
+    let settings = grid.settings();
+    for (text, unit, axes) in [
+        ("Inch", GridUnit::Inch, GridAxes::Both),
+        ("cm", GridUnit::Centimetre, GridAxes::Both),
+        ("Inch (y only)", GridUnit::Inch, GridAxes::YOnly),
+        ("cm (y only)", GridUnit::Centimetre, GridAxes::YOnly),
+    ] {
+        let size = match axes {
+            GridAxes::Both => settings.x,
+            GridAxes::YOnly => settings.y,
+        };
+        ui.menu_button(text, |ui| {
+            if let Some(command) = grid_size_menu(ui, unit, axes, size) {
+                chosen = Some(command);
+            }
+        });
+    }
+    ui.separator();
+    for (text, kind) in [
+        ("Rectangular", GridKind::Rectangular),
+        ("Isometric", GridKind::Isometric),
+    ] {
+        if ui.selectable_label(grid.kind == kind, text).clicked() {
+            chosen = Some(ViewCommand::SetGridKind(kind));
+            ui.close_menu();
+        }
+    }
+    chosen
+}
+
+/// The menu for one unit: the ready-made grids, and boxes for other sizes.
+fn grid_size_menu(
+    ui: &mut Ui,
+    unit: GridUnit,
+    axes: GridAxes,
+    size: GridAxis,
+) -> Option<ViewCommand> {
+    let mut chosen = None;
+    let in_use = size.unit == unit;
+    if ui.selectable_label(in_use, "Use this unit").clicked() {
+        chosen = Some(ViewCommand::SetGridUnit(unit, axes));
+    }
+    ui.separator();
+    for preset in (0..).map_while(|index| GridAxis::preset(unit, index)) {
+        let text = format!("{} × {}", preset.spacing, preset.divisions);
+        if ui.selectable_label(size == preset, text).clicked() {
+            chosen = Some(ViewCommand::SetGridSize(preset, axes));
+        }
+    }
+    ui.separator();
+    let (mut spacing, mut divisions) = if in_use {
+        (size.spacing, size.divisions)
+    } else {
+        (1.0, 1)
+    };
+    let mut changed = false;
+    for (text, value) in [
+        (
+            "Spacing",
+            egui::DragValue::new(&mut spacing)
+                .speed(0.05)
+                .max_decimals(3),
+        ),
+        (
+            "Subdivision",
+            egui::DragValue::new(&mut divisions).speed(0.1),
+        ),
+    ] {
+        ui.horizontal(|ui| {
+            ui.label(text);
+            // Otherwise half a number would be used while typing.
+            changed |= ui.add(value.update_while_editing(false)).changed();
+        });
+    }
+    if changed {
+        let screen = ui
+            .input(|input| input.viewport().monitor_size)
+            .unwrap_or_else(|| ui.ctx().screen_rect().size());
+        let units =
+            |points: f32| (f64::from(points * OS_UNITS_PER_POINT) * DRAW_UNITS_PER_OS_UNIT) as i32;
+        let screen = GridScreen {
+            pixel_height: units(1.0),
+            height: units(screen.y),
+        };
+        let size = GridAxis::typed(unit, spacing, divisions.clamp(0, 99), screen);
+        return Some(ViewCommand::SetGridSize(size, axes));
+    }
+    if chosen.is_some() {
+        ui.close_menu();
+    }
     chosen
 }
 

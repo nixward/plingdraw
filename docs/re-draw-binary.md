@@ -63,7 +63,7 @@ zoom 1:1, unlocked; toolbox shown; entry mode bit 1 (closed lines); undo buffer 
 
 ## Grid
 
-Implemented in `src/grid.rs`.
+Implemented in `src/grid.rs`, and drawn by `render_grid` in `src/render.rs`.
 
 ### View fields
 
@@ -119,6 +119,21 @@ subdivisions in inches in the live program; centimetres and the presets are from
 - **Isometric:** columns are `trunc(step * 0.866025404)` apart, and alternate columns are offset
   vertically by `(step + 1) / 2`. One candidate in each of the two neighbouring columns is
   compared, and the closer wins; ties go to the right. Only the Y settings are used.
+
+- During a rotate drag `0x17210` returns at once, so rotation never follows the grid, even if it is locked.
+
+### Drawing (`0x175D4`)
+
+**From the code only**, like the keys and the colour. The grid goes above the objects and the selection boxes
+(`0x8EB8`), in exclusive or, so a pixel plotted twice is clear.
+
+- **Rectangular:** a dot at every minor point and a cross at every major one. The cross is character 142, 7 pixels
+  wide and 5 high. Its middle is clear, because there is a dot there too. Minor points closer than a pixel are
+  drawn a pixel apart, which fills the window. Crosses closer than a pixel are left out.
+- **Isometric:** a cross at each major point, with dots from it straight up and along both diagonals. It uses the
+  settings for **X**, although snapping uses those for Y.
+- F1 (`0x1C864`) is Show and Shift-F1 (`0x1C8A8`) is Lock. The colour, at view `+0x90`, starts as that of the
+  `gridcol` icon.
 
 ### Displacement (`0x17160`)
 
@@ -201,14 +216,17 @@ The settings for new diagrams are at `0x3BA80`, in the layout of the Options obj
 | `^L` | `0x1CBF4` | Nothing |
 | Paper size | `0x1BD08` | The size |
 | Show, Portrait, Landscape | `0x1BD90` | That option |
+| Grid: Show, Lock, Auto adjust, Rectangular, Isometric | `0x1C328` | That option |
+| Grid: a size or unit for both axes | `0x1B214` | The unit, and the size of Y for both axes |
+| Grid: `(y only)` entries, Colour | `0x1B214`, `0x1C400` | Nothing |
 | Reset | `0x1BD90` | Stored, but new diagrams always start with it set (`0xAE18`) |
 
 - A new window takes its zoom and lock from there, and its previous zoom is 1:1 (`0xB25C`).
 - It opens 500 by 400 OS units in size, scrolled to (0, 1488) (`0x3A254`). That is the top of landscape A4 at 1:1. The
   Wimp keeps it on the sheet, whose size is rounded out to whole pixels (`0x81F4`).
-- The grid, toolbox and entry mode are kept in the same way, but that is not ported yet.
-- Clicks and drags that move the limits snap to the grid if it is locked. The app does not do this yet,
-  because the grid is not connected to it.
+- The unit that is not in use starts as 1 × 4 inch or 1 × 2 cm (`0xB358`).
+- The toolbox and entry mode are kept in the same way, but that is not ported yet.
+- Clicks and drags that move the limits snap to the grid if it is locked (`0x8AD8`, `0x8CC8`).
 
 ## Rectangle and ellipse entry
 
@@ -369,6 +387,12 @@ capacity, then object offsets in ascending order.
 | ADJUST drag | `0x20DEC` | Pull out a box, only if something is selected and the pointer is not on it |
 | End of box | `0x20E94` | Add every object the box touches, or with Shift, only those inside it |
 
+- The Wimp reports a click when the button is pressed, so a drag can start on an object that was not selected.
+  `src/select_tool.rs` has the drags, and `src/app.rs` the buttons.
+- Selection and zoom boxes do not snap to a locked grid (`0x8CAC`, `0x8A44`).
+- Each selected object has a dashed box, with handles drawn in solid lines (`0xFA00`).
+- Escape drops a drag (`0x1C660`).
+- **Not ported:** the window does not scroll when a drag reaches its edge (`0x886C`).
 - A box never removes objects. A SELECT box starts empty because the click before it cleared the
   selection.
 - **Verified** live: box picking, topmost first, double-click, ADJUST adding, both kinds of box
@@ -694,8 +718,8 @@ The handle's object only sets the angle or the scale; both then apply to every s
 | Rotate | `0x20C68` | `0x1ED88` | `0x3B7AC`: centre, start sine and cosine, current sine and cosine |
 | Stretch | `0x20C04` | `0x1EE3C` | `0x3B79C`: original width and height, current width and height |
 
-- The centre is the middle of the bounding box, truncated. The starting angle uses the pointer
-  before it is snapped to the grid; everything else uses it after.
+- The centre is the middle of the bounding box, truncated. Rotation never
+  snaps to the grid, even if it is locked (`0x17234`). Stretching does.
 - Stretching adds the pointer's X movement to the width and takes its Y movement from the height.
   A size of zero gives a scale of 1.
 - Release is handled at `0x1EF04` and cancelling at `0x8518`. The [Transform menu](#transform-menu)

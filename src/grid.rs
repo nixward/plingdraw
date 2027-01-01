@@ -3,9 +3,10 @@
 //! The integer truncation is deliberate: it decides which point a click lands on.
 
 use crate::drawdefs::{GRID_PRESETS_CM, GRID_PRESETS_INCH, UNITS_PER_CM, UNITS_PER_INCH, ZOOM_MAX};
+use crate::drawfile::OptionsObject;
 
 /// sin 60° to the precision `!Draw` stores (`0x171fc`).
-const SIN_60: f64 = 0.866_025_404;
+pub(crate) const SIN_60: f64 = 0.866_025_404;
 
 /// Smallest spacing auto-adjust works with, in Draw units (`0x175a0`).
 const MIN_SPACING: f64 = 0.01;
@@ -161,6 +162,153 @@ impl GridSettings {
             x: self.x.resolve(self.auto_adjust, zoom),
             y: self.y.resolve(self.auto_adjust, zoom),
         }
+    }
+}
+
+/// Which axes an entry in the grid menu changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GridAxes {
+    Both,
+    /// The `(y only)` entries.
+    YOnly,
+}
+
+/// Largest spacing and number of subdivisions taken from a file. See `docs/fixes.md`.
+const MAX_FILE_SPACING: f64 = 1000.0;
+const MAX_FILE_DIVISIONS: u32 = 1000;
+/// Dark blue, from the `gridcol` icon in `!Draw`'s `paper` window template.
+const GRID_COLOUR: u8 = 8;
+
+/// The grid of one drawing, as set in the Grid menu.
+///
+/// Each axis remembers a size in inches and another in centimetres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DrawingGrid {
+    pub shown: bool,
+    pub locked: bool,
+    pub auto_adjust: bool,
+    pub kind: GridKind,
+    /// Number of a colour in the desktop palette.
+    pub colour: u8,
+    x: AxisSizes,
+    y: AxisSizes,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct AxisSizes {
+    unit: GridUnit,
+    inch: GridAxis,
+    centimetre: GridAxis,
+}
+
+impl AxisSizes {
+    fn current(self) -> GridAxis {
+        match self.unit {
+            GridUnit::Inch => self.inch,
+            GridUnit::Centimetre => self.centimetre,
+        }
+    }
+
+    fn set(&mut self, size: GridAxis) {
+        self.unit = size.unit;
+        match size.unit {
+            GridUnit::Inch => self.inch = size,
+            GridUnit::Centimetre => self.centimetre = size,
+        }
+    }
+}
+
+impl DrawingGrid {
+    /// The grid of a new drawing (`0xb25c`). The unit not in use starts with its first preset.
+    pub fn new(settings: &GridSettings, shown: bool, locked: bool) -> Self {
+        let first = |unit, (spacing, divisions)| GridAxis {
+            unit,
+            spacing,
+            divisions,
+        };
+        let sizes = |size: GridAxis| {
+            let mut sizes = AxisSizes {
+                unit: size.unit,
+                inch: first(GridUnit::Inch, GRID_PRESETS_INCH[0]),
+                centimetre: first(GridUnit::Centimetre, GRID_PRESETS_CM[0]),
+            };
+            sizes.set(size);
+            sizes
+        };
+        Self {
+            shown,
+            locked,
+            auto_adjust: settings.auto_adjust,
+            kind: settings.kind,
+            colour: GRID_COLOUR,
+            x: sizes(settings.x),
+            y: sizes(settings.y),
+        }
+    }
+
+    pub fn settings(&self) -> GridSettings {
+        GridSettings {
+            kind: self.kind,
+            x: self.x.current(),
+            y: self.y.current(),
+            auto_adjust: self.auto_adjust,
+        }
+    }
+
+    /// Changes the unit, going back to the size last used with it.
+    pub fn set_unit(&mut self, unit: GridUnit, axes: GridAxes) {
+        if axes == GridAxes::Both {
+            self.x.unit = unit;
+        }
+        self.y.unit = unit;
+    }
+
+    pub fn set_size(&mut self, size: GridAxis, axes: GridAxes) {
+        if axes == GridAxes::Both {
+            self.x.set(size);
+        }
+        self.y.set(size);
+    }
+
+    /// Takes the settings saved in a drawing (`0x14194`).
+    ///
+    /// Sizes that `!Draw` cannot save are brought into range: see `docs/fixes.md`.
+    pub fn load(&mut self, options: &OptionsObject) {
+        let spacing = options.grid_spacing;
+        let size = GridAxis {
+            unit: if options.grid_centimetres & 1 != 0 {
+                GridUnit::Centimetre
+            } else {
+                GridUnit::Inch
+            },
+            spacing: if spacing > 0.0 {
+                spacing.min(MAX_FILE_SPACING)
+            } else {
+                1.0
+            },
+            divisions: options.grid_divisions.clamp(1, MAX_FILE_DIVISIONS) as i32,
+        };
+        self.set_size(size, GridAxes::Both);
+        self.kind = if options.grid_isometric & 1 != 0 {
+            GridKind::Isometric
+        } else {
+            GridKind::Rectangular
+        };
+        self.auto_adjust = options.grid_auto_adjust & 1 != 0;
+        self.shown = options.grid_shown & 1 != 0;
+        self.locked = options.grid_locked & 1 != 0;
+    }
+
+    /// Puts the settings in those to be saved (`0x1449c`). Files only hold the size of X.
+    pub fn store(&self, options: &mut OptionsObject) {
+        let size = self.x.current();
+        options.grid_spacing = size.spacing;
+        options.grid_divisions = size.divisions as u32;
+        options.grid_centimetres = u32::from(size.unit == GridUnit::Centimetre);
+        options.grid_isometric = u32::from(self.kind == GridKind::Isometric);
+        options.grid_auto_adjust = u32::from(self.auto_adjust);
+        options.grid_shown = u32::from(self.shown);
+        options.grid_locked = u32::from(self.locked);
     }
 }
 

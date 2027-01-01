@@ -85,6 +85,16 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 - **Port:** brings both numbers into the range 1 to 8. `Zoom::load` in `src/zoom.rs`.
 - **Test:** `stage3_zoom_in_a_damaged_file_is_brought_into_range`.
 
+### Grid size out of range in a file
+
+- **`!Draw`:** uses the spacing and subdivisions in a file as they are (`0x14194`). Zero subdivisions is a division
+  by zero, and a tiny isometric grid takes very long to draw. `!Draw` never saves such a grid, so this needs a
+  damaged file.
+- **Known from:** the code only.
+- **Port:** brings the spacing and subdivisions into a safe range, and does not draw an isometric grid with major
+  points closer than a pixel. `DrawingGrid::load` in `src/grid.rs`, `Marks::isometric` in `src/render.rs`.
+- **Test:** `stage4_grid_in_a_damaged_file_is_brought_into_range`.
+
 ## Not covered here
 
 Some differences are limits of the port, not decisions: bounding boxes ignore dashes and triangle caps, and

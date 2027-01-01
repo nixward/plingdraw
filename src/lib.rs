@@ -13,6 +13,7 @@ pub mod path_edit;
 pub mod path_entry;
 pub mod path_menu;
 pub mod render;
+pub mod select_tool;
 pub mod selection;
 pub mod shape_entry;
 pub mod shapes;

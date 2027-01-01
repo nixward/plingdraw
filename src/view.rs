@@ -3,6 +3,7 @@
 //! Most changes are also kept in [`NewDrawing`], for drawings started later.
 
 use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject};
+use crate::grid::{DrawingGrid, Grid, GridAxes, GridAxis, GridKind, GridSettings, GridUnit};
 use crate::paper::{LimitCorner, Paper, PaperSize, Printer};
 use crate::path_entry::Coord;
 use crate::render::ViewTransform;
@@ -18,11 +19,14 @@ const NEW_WINDOW: Viewport = Viewport {
 };
 
 /// The settings a new drawing starts with (`0x3ba80`). They last until the program ends.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NewDrawing {
     pub paper_size: PaperSize,
     pub landscape: bool,
     pub limits_shown: bool,
+    pub grid: GridSettings,
+    pub grid_shown: bool,
+    pub grid_locked: bool,
     pub zoom: ZoomFactor,
     pub zoom_locked: bool,
 }
@@ -33,6 +37,9 @@ impl Default for NewDrawing {
             paper_size: PaperSize::A4,
             landscape: false,
             limits_shown: false,
+            grid: GridSettings::default(),
+            grid_shown: false,
+            grid_locked: false,
             zoom: ZoomFactor::ONE,
             zoom_locked: false,
         }
@@ -40,7 +47,7 @@ impl Default for NewDrawing {
 }
 
 /// Something chosen from a menu, or with a key or the mouse. Areas are in Draw units.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ViewCommand {
     ZoomIn,
     ZoomOut,
@@ -60,12 +67,21 @@ pub enum ViewCommand {
     MoveLimits(LimitCorner, Coord),
     SetOuterLimits(DrawBBox),
     SetInnerLimits(DrawBBox),
+    ToggleGridShown,
+    ToggleGridLock,
+    ToggleGridAutoAdjust,
+    SetGridKind(GridKind),
+    SetGridUnit(GridUnit, GridAxes),
+    /// A preset, or the result of [`GridAxis::typed`].
+    SetGridSize(GridAxis, GridAxes),
+    SetGridColour(u8),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
     zoom: Zoom,
     paper: Paper,
+    grid: DrawingGrid,
     window: Viewport,
 }
 
@@ -83,6 +99,7 @@ impl View {
                 defaults.limits_shown,
                 printer,
             ),
+            grid: DrawingGrid::new(&defaults.grid, defaults.grid_shown, defaults.grid_locked),
             window: NEW_WINDOW,
         };
         view.keep_on_sheet();
@@ -91,8 +108,8 @@ impl View {
 
     /// A window on a drawing that was loaded (`0x164a8`).
     ///
-    /// The zoom saved in the drawing is also used for new drawings, but not its paper
-    /// or Zoom lock. Without saved settings, the paper is chosen to fit.
+    /// The zoom saved in the drawing is also used for new drawings, but not its paper,
+    /// grid or Zoom lock. Without saved settings, the paper is chosen to fit.
     pub fn open(document: &DrawDocument, defaults: &mut NewDrawing, printer: &Printer) -> Self {
         let mut view = Self::new(defaults, printer);
         let options = document.objects.iter().find_map(|object| match object {
@@ -101,6 +118,7 @@ impl View {
         });
         if let Some(options) = options {
             view.paper.load(options, printer);
+            view.grid.load(options);
             view.change_zoom(defaults, |zoom| zoom.load(options));
         } else {
             view.paper.fit(document.bbox.x1, document.bbox.y1, printer);
@@ -115,6 +133,24 @@ impl View {
 
     pub fn paper(&self) -> &Paper {
         &self.paper
+    }
+
+    pub fn grid(&self) -> &DrawingGrid {
+        &self.grid
+    }
+
+    /// The grid drawn and snapped to at this zoom.
+    pub fn resolved_grid(&self) -> Grid {
+        self.grid.settings().resolve(self.zoom.factor().value())
+    }
+
+    /// Moves a point to the grid, if it is locked (`0x173c4`).
+    pub fn snap(&self, at: Coord) -> Coord {
+        if self.grid.locked {
+            self.resolved_grid().snap(at.0, at.1)
+        } else {
+            at
+        }
     }
 
     pub fn window(&self) -> Viewport {
@@ -154,8 +190,44 @@ impl View {
             ViewCommand::MoveLimits(corner, to) => self.paper.move_limits(corner, to),
             ViewCommand::SetOuterLimits(limits) => self.paper.set_outer_limits(limits),
             ViewCommand::SetInnerLimits(limits) => self.paper.set_inner_limits(limits, printer),
+            ViewCommand::ToggleGridShown => {
+                self.grid.shown = !self.grid.shown;
+                defaults.grid_shown = self.grid.shown;
+            }
+            ViewCommand::ToggleGridLock => {
+                self.grid.locked = !self.grid.locked;
+                defaults.grid_locked = self.grid.locked;
+            }
+            ViewCommand::ToggleGridAutoAdjust => {
+                self.grid.auto_adjust = !self.grid.auto_adjust;
+                defaults.grid.auto_adjust = self.grid.auto_adjust;
+            }
+            ViewCommand::SetGridKind(kind) => {
+                self.grid.kind = kind;
+                defaults.grid.kind = kind;
+            }
+            ViewCommand::SetGridUnit(unit, axes) => {
+                self.grid.set_unit(unit, axes);
+                self.keep_grid_size(axes, defaults);
+            }
+            ViewCommand::SetGridSize(size, axes) => {
+                self.grid.set_size(size, axes);
+                self.keep_grid_size(axes, defaults);
+            }
+            // New drawings always start with the standard colour.
+            ViewCommand::SetGridColour(colour) => self.grid.colour = colour,
         }
         self.keep_on_sheet();
+    }
+
+    /// Keeps the size for new drawings, which have the same one on both axes (`0x1b214`).
+    ///
+    /// The `(y only)` entries are not kept. After the others, the size of Y is.
+    fn keep_grid_size(&self, axes: GridAxes, defaults: &mut NewDrawing) {
+        if axes == GridAxes::Both {
+            let size = self.grid.settings().y;
+            (defaults.grid.x, defaults.grid.y) = (size, size);
+        }
     }
 
     /// Changes the size of the window, in OS units. The top left stays in place.

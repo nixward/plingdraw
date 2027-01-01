@@ -47,6 +47,9 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Style menu: System Font has no effect on rotated text, although other selected text changes | `0x22014` | `change_transformed_text` in `src/style.rs` | Live | `stage3_style_changes_match_draw` |
 | A scale that is too large: the maximum in the message is worked out from the top of the selection, although the bottom is what moves | `0x28610` | `check_size` in `src/transform.rs` | Code | `stage3_a_stretch_that_is_too_large_changes_nothing` |
 | Typed grid settings: the limits for X use the height of a pixel and of the screen, not the width | `0x1AFF0` | `GridAxis::typed` in `src/grid.rs` | Code | `stage3_typed_grid_spacing_is_limited_by_the_screen` |
+| Isometric grid: drawn from the settings for X, but snapped to with those for Y, so after a `(y only)` change points do not go where the grid is | `0x175D4`, `0x17210` | `Marks::isometric` in `src/render.rs`, `snap_isometric` in `src/grid.rs` | Code | `stage4_isometric_grid_is_drawn_from_x_but_snaps_with_y_like_draw` |
+| Grid without Auto adjust: points closer than a pixel fill the window with the grid colour | `0x17B30` | `Marks::rectangular` in `src/render.rs` | Code | None |
+| Rotating by hand ignores a locked grid, although moving and stretching follow it | `0x17234` | `SelectTool::drag_to` in `src/select_tool.rs` | Code | `stage4_rotation_ignores_a_locked_grid_like_draw` |
 | Zoom: fractions are not simplified, so zooming in from 2:3 gives 3:3, and zooming out gives 1:3 | `0xB9F4` | `stepped_in` in `src/zoom.rs` | Code | `stage3_zoom_steps_only_change_the_multiplier_of_a_fraction_like_draw` |
 | Zoom dialog: Zoom lock has no effect on it | `0x1C2DC` | `Zoom::set` in `src/zoom.rs` | Code | `stage3_zoom_dialog_limits_numbers_and_ignores_the_lock_like_draw` |
 | Zoom to a box: a factor that fits exactly is not used, only a smaller one | `0xB8D0` | `ZoomFactor::fitting` in `src/zoom.rs` | Code | `stage3_zoom_to_box_never_fits_exactly_like_draw` |
@@ -56,7 +59,7 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Paper limits: limits that were moved are not saved | `0x1449C` | `Paper::store` in `src/paper.rs` | Code | None |
 | Paper limits: landscape paper with a landscape page in the printer gives portrait limits | `0xBC38` | `use_printer_limits` in `src/paper.rs` | Code | None |
 | Paper: an unknown size in a file counts as A4, with no size ticked in the menu | `0xBC7C` | `Paper::sheet` in `src/paper.rs` | Code | `stage3_unknown_paper_size_is_a4_like_draw` |
-| New drawings: opening a file changes the zoom of new drawings, but not their paper or Zoom lock | `0xB72C` | `View::open` in `src/view.rs` | Code | `stage4_opening_a_drawing_keeps_only_its_zoom_for_new_ones_like_draw` |
+| New drawings: opening a file changes the zoom of new drawings, but not their paper, grid or Zoom lock | `0xB72C` | `View::open` in `src/view.rs` | Code | `stage4_opening_a_drawing_keeps_only_its_zoom_for_new_ones_like_draw` |
 | New drawings: Zoom lock is kept for them if chosen in the menu, but not with `^L` | `0x1CBF4` | `View::apply` in `src/view.rs` | Code | `stage4_zoom_lock_by_key_is_not_kept_for_new_drawings_like_draw` |
 | New drawings: portrait A4 opens part of the way down, at the height of landscape A4 | `0x3A254` | `NEW_WINDOW` in `src/view.rs` | Code | `stage4_the_window_stays_on_the_sheet` |
 | Paper limits without margins: the top and right lines can be just off the sheet, so they cannot be seen | `0xE600` | `render_paper_limits` in `src/render.rs`, `View::sheet_size` in `src/view.rs` | Code | None |

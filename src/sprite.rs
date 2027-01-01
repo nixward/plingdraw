@@ -239,8 +239,8 @@ impl Sprite {
     }
 }
 
-/// Desktop colours for 16-colour sprites without a palette.
-const WIMP_16: [[u8; 3]; 16] = [
+/// The desktop palette, also used for 16-colour sprites without their own.
+pub const DESKTOP_COLOURS: [[u8; 3]; 16] = [
     [0xFF, 0xFF, 0xFF],
     [0xDD, 0xDD, 0xDD],
     [0xBB, 0xBB, 0xBB],
@@ -260,7 +260,12 @@ const WIMP_16: [[u8; 3]; 16] = [
 ];
 
 /// Desktop greys for 4-colour sprites without a palette.
-const WIMP_4: [[u8; 3]; 4] = [WIMP_16[0], WIMP_16[2], WIMP_16[4], WIMP_16[7]];
+const WIMP_4: [[u8; 3]; 4] = [
+    DESKTOP_COLOURS[0],
+    DESKTOP_COLOURS[2],
+    DESKTOP_COLOURS[4],
+    DESKTOP_COLOURS[7],
+];
 
 /// Colours for every pixel value of a sprite with 8 bits per pixel or fewer.
 ///
@@ -270,9 +275,9 @@ fn colour_table(bits_per_pixel: usize, palette: &[[u8; 3]]) -> Vec<[u8; 3]> {
         return palette.to_vec();
     }
     match bits_per_pixel {
-        1 => vec![WIMP_16[0], WIMP_16[7]],
+        1 => vec![DESKTOP_COLOURS[0], DESKTOP_COLOURS[7]],
         2 => WIMP_4.to_vec(),
-        4 => WIMP_16.to_vec(),
+        4 => DESKTOP_COLOURS.to_vec(),
         _ => (0..=255)
             .map(|value| vidc1_colour(value, palette))
             .collect(),

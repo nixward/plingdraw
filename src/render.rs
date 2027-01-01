@@ -3,6 +3,7 @@
 use crate::drawfile::{
     CapStyle, DrawBBox, DrawDocument, DrawObject, JoinStyle, PathObject, WindingRule,
 };
+use crate::grid::{Grid, GridKind, SIN_60};
 use kurbo::{Affine, PathEl, Point, Rect};
 use tiny_skia::{
     FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapMut, Stroke, StrokeDash,
@@ -49,6 +50,15 @@ impl ViewTransform {
     pub fn map_point(&self, pt: Point) -> Point {
         self.affine * pt
     }
+
+    /// The pixel that holds a point. The allowance is for rounding in the transform.
+    fn pixel(&self, x: f64, y: f64) -> (i32, i32) {
+        let point = self.map_point(Point::new(x, y));
+        (
+            (point.x + 1e-6).floor() as i32,
+            (point.y - 1e-6).ceil() as i32 - 1,
+        )
+    }
 }
 
 /// Renders a `DrawDocument` to an RGBA `tiny_skia::Pixmap`.
@@ -80,14 +90,7 @@ pub fn render_paper_limits(
     inner: DrawBBox,
     view: ViewTransform,
 ) {
-    // The pixel that holds each corner. The allowance is for rounding in the transform.
-    let pixel = |x: i32, y: i32| {
-        let point = view.map_point(Point::new(f64::from(x), f64::from(y)));
-        (
-            (point.x + 1e-6).floor() as i32,
-            (point.y - 1e-6).ceil() as i32 - 1,
-        )
-    };
+    let pixel = |x: i32, y: i32| view.pixel(f64::from(x), f64::from(y));
     let (outer_left, outer_bottom) = pixel(outer.x0, outer.y0);
     let (outer_right, outer_top) = pixel(outer.x1, outer.y1);
     let (inner_left, inner_bottom) = pixel(inner.x0, inner.y0);
@@ -115,6 +118,161 @@ pub fn render_paper_limits(
     strip(inner_right, outer_bottom, outer_right, outer_top);
     strip(outer_left, outer_top, outer_right, inner_top);
     strip(outer_left, outer_bottom, inner_left, outer_top);
+}
+
+/// Draws the grid, which goes above the objects (`0x175d4`).
+///
+/// There is a cross at each major point and a dot at each minor one. `dot` is the size of a
+/// RISC OS pixel in pixels, and `sheet` is the part of the drawing that can be seen.
+pub fn render_grid(
+    pixmap: &mut PixmapMut<'_>,
+    grid: &Grid,
+    colour: [u8; 3],
+    sheet: DrawBBox,
+    dot: u32,
+    view: ViewTransform,
+) {
+    let (width, height) = (pixmap.width() as i32, pixmap.height() as i32);
+    let seen = view
+        .affine
+        .inverse()
+        .transform_rect_bbox(Rect::new(0.0, 0.0, width.into(), height.into()))
+        .intersect(sheet_rect(sheet));
+    if seen.is_zero_area() {
+        return;
+    }
+    let mut marks = Marks {
+        on: vec![false; (width * height) as usize],
+        size: (width, height),
+        dot: dot.max(1) as i32,
+        view,
+    };
+    match grid.kind {
+        GridKind::Rectangular => marks.rectangular(grid, seen),
+        GridKind::Isometric => marks.isometric(grid, seen),
+    }
+    let [r, g, b] = colour;
+    let colour = tiny_skia::ColorU8::from_rgba(r, g, b, 255).premultiply();
+    for (pixel, on) in pixmap.pixels_mut().iter_mut().zip(marks.on) {
+        if on {
+            *pixel = colour;
+        }
+    }
+}
+
+fn sheet_rect(sheet: DrawBBox) -> Rect {
+    Rect::new(
+        sheet.x0.into(),
+        sheet.y0.into(),
+        sheet.x1.into(),
+        sheet.y1.into(),
+    )
+}
+
+/// Pixels of the grid. `!Draw` plots with exclusive or, so a pixel plotted twice is clear.
+struct Marks {
+    on: Vec<bool>,
+    size: (i32, i32),
+    dot: i32,
+    view: ViewTransform,
+}
+
+impl Marks {
+    /// Size of a RISC OS pixel in Draw units.
+    fn pixel_size(&self) -> f64 {
+        f64::from(self.dot) / f64::from(self.view.scale)
+    }
+
+    fn plot(&mut self, (x, y): (i32, i32)) {
+        for y in y.max(0)..(y + self.dot).min(self.size.1) {
+            for x in x.max(0)..(x + self.dot).min(self.size.0) {
+                let on = &mut self.on[(y * self.size.0 + x) as usize];
+                *on = !*on;
+            }
+        }
+    }
+
+    fn point(&mut self, x: f64, y: f64) {
+        self.plot(self.view.pixel(x, y));
+    }
+
+    /// 7 pixels wide and 5 high.
+    fn cross(&mut self, x: f64, y: f64) {
+        let (x, y) = self.view.pixel(x, y);
+        for along in -3..=3 {
+            self.plot((x + along * self.dot, y));
+        }
+        for up in [-2, -1, 1, 2] {
+            self.plot((x, y + up * self.dot));
+        }
+    }
+
+    /// Grid numbers of the points on one axis, with room for crosses that are partly seen.
+    fn range(&self, from: f64, to: f64, step: f64) -> std::ops::RangeInclusive<i64> {
+        let margin = 8.0 * self.pixel_size();
+        ((from - margin) / step).floor() as i64..=((to + margin) / step).ceil() as i64
+    }
+
+    fn rectangular(&mut self, grid: &Grid, seen: Rect) {
+        let pixel = self.pixel_size();
+        let (major_x, major_y) = (grid.x.spacing, grid.y.spacing);
+        // Points closer than a pixel fill the window.
+        let minor_x = (major_x / f64::from(grid.x.divisions)).max(pixel);
+        let minor_y = (major_y / f64::from(grid.y.divisions)).max(pixel);
+        for row in self.range(seen.y0, seen.y1, minor_y) {
+            for column in self.range(seen.x0, seen.x1, minor_x) {
+                self.point(column as f64 * minor_x, row as f64 * minor_y);
+            }
+        }
+        if major_x < pixel || major_y < pixel {
+            return;
+        }
+        for row in self.range(seen.y0, seen.y1, major_y) {
+            for column in self.range(seen.x0, seen.x1, major_x) {
+                self.cross(column as f64 * major_x, row as f64 * major_y);
+            }
+        }
+    }
+
+    /// Uses the settings for X, although snapping uses those for Y: see `docs/quirks.md`.
+    fn isometric(&mut self, grid: &Grid, seen: Rect) {
+        let (major, divisions) = (grid.x.spacing as i32, grid.x.divisions);
+        // `!Draw` has no limit, and takes very long over such a grid: see `docs/fixes.md`.
+        if f64::from(major) < self.pixel_size() || major < 2 {
+            return;
+        }
+        let (minor, row_height) = (major / divisions, major / 2);
+        let half_minor = row_height / divisions;
+        let minor_width = (f64::from(minor) * SIN_60) as i32;
+        // Two columns, because every other one is half a step higher.
+        let width = (f64::from(major) * SIN_60 * 2.0) as i32;
+        let minor_seen = f64::from(minor) * 64.0 >= self.pixel_size();
+
+        // Lines go up from each cross, so start one step lower.
+        let rows = self.range(seen.y0 - f64::from(major), seen.y1, row_height.into());
+        for row in rows {
+            let y = row * i64::from(row_height);
+            let offset = if row & 1 == 0 { 0 } else { width / 2 };
+            for column in self.range(
+                seen.x0 - f64::from(width),
+                seen.x1 + f64::from(width),
+                width.into(),
+            ) {
+                let x = column * i64::from(width) + i64::from(offset);
+                self.cross(x as f64, y as f64);
+                if !minor_seen {
+                    continue;
+                }
+                for step in 1..i64::from(divisions) {
+                    let up = (y + step * i64::from(half_minor)) as f64;
+                    let across = step * i64::from(minor_width);
+                    self.point(x as f64, (y + step * i64::from(minor)) as f64);
+                    self.point((x + across) as f64, up);
+                    self.point((x - across) as f64, up);
+                }
+            }
+        }
+    }
 }
 
 pub fn render_objects(pixmap: &mut PixmapMut<'_>, objects: &[DrawObject], view: ViewTransform) {

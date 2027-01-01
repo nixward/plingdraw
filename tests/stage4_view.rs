@@ -1,15 +1,19 @@
 //! Stage 4 Verification Tests:
 //! - Zoom, paper and scrolling of a drawing, and what new drawings take from the last one
 //! - Drawing the paper limits
+//! - The grid, and the Select tool
 //! - Menu keys and mouse gestures of the app
 //!
 //! The expected results were worked out from the code of `!Draw` 1.47, not from a session.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2};
 use plingdraw::app::PlingDrawApp;
-use plingdraw::drawfile::{DrawBBox, DrawDocument, DrawObject, OptionsObject};
+use plingdraw::drawfile::{
+    DrawBBox, DrawColor, DrawDocument, DrawObject, OptionsObject, PathObject, PathStyle,
+};
+use plingdraw::grid::{Grid, GridAxes, GridAxis, GridKind, GridUnit, ResolvedAxis};
 use plingdraw::paper::{PaperSize, Printer};
-use plingdraw::render::{ViewTransform, render_paper_limits};
+use plingdraw::render::{ViewTransform, render_grid, render_paper_limits};
 use plingdraw::view::{NewDrawing, View, ViewCommand};
 use plingdraw::zoom::ZoomFactor;
 use tiny_skia::{Color, Pixmap};
@@ -208,6 +212,8 @@ struct Driver {
     app: PlingDrawApp,
     ctx: egui::Context,
     time: f64,
+    /// The top left of the canvas.
+    origin: Pos2,
 }
 
 impl Driver {
@@ -216,10 +222,13 @@ impl Driver {
             app: PlingDrawApp::default(),
             ctx: egui::Context::default(),
             time: 0.0,
+            origin: Pos2::ZERO,
         };
         for _ in 0..2 {
             driver.frame(Modifiers::NONE, vec![]);
         }
+        let bar = egui::containers::panel::PanelState::load(&driver.ctx, "top_bar".into());
+        driver.origin = bar.unwrap().rect.left_bottom();
         driver
     }
 
@@ -239,14 +248,18 @@ impl Driver {
     }
 
     fn key(&mut self, key: Key) {
+        self.press_key(key, Modifiers::CTRL);
+    }
+
+    fn press_key(&mut self, key: Key, modifiers: Modifiers) {
         let event = Event::Key {
             key,
             physical_key: None,
             pressed: true,
             repeat: false,
-            modifiers: Modifiers::CTRL,
+            modifiers,
         };
-        self.frame(Modifiers::CTRL, vec![event]);
+        self.frame(modifiers, vec![event]);
     }
 
     fn button(&mut self, at: Pos2, button: PointerButton, pressed: bool, modifiers: Modifiers) {
@@ -331,12 +344,420 @@ fn stage4_ctrl_moves_the_limits() {
     }
 }
 
+/// The pointer position for a point in the drawing.
+fn on_screen(driver: &Driver, x: i32, y: i32) -> Pos2 {
+    let point = driver.app.view().transform(0.5);
+    let point = point.map_point((f64::from(x), f64::from(y)).into());
+    driver.origin + egui::vec2(point.x as f32, point.y as f32)
+}
+
 #[test]
-fn stage4_a_plain_drag_scrolls() {
+fn stage4_moved_limits_snap_to_a_locked_grid() {
     let mut driver = Driver::new();
+    driver.press_key(Key::F1, Modifiers::SHIFT);
+    assert!(driver.app.view().grid().locked && !driver.app.view().grid().shown);
+    // Half a centimetre.
+    let step = 9072;
+    let on_grid = |b: DrawBBox| [b.x0, b.y0, b.x1, b.y1].map(|v| v % step) == [0; 4];
+
+    let (from, to) = (pos2(151.0, 253.0), pos2(247.0, 359.0));
+    driver.click(from, PointerButton::Primary, Modifiers::CTRL);
+    let limits = driver.app.view().paper().outer_limits();
+    assert_eq!((limits.x0 % step, limits.y0 % step), (0, 0));
+    driver.click(to, PointerButton::Secondary, Modifiers::CTRL);
+    let limits = driver.app.view().paper().outer_limits();
+    assert_eq!((limits.x1 % step, limits.y1 % step), (0, 0));
+    for button in [PointerButton::Primary, PointerButton::Secondary] {
+        driver.drag(from, to, button, Modifiers::CTRL);
+        let limits = driver.app.view().paper().outer_limits();
+        assert!(on_grid(limits), "{limits:?}");
+        assert!(limits.x0 < limits.x1 && limits.y0 < limits.y1);
+    }
+
+    driver.press_key(Key::F1, Modifiers::SHIFT);
+    driver.drag(from, to, PointerButton::Primary, Modifiers::CTRL);
+    assert!(!on_grid(driver.app.view().paper().outer_limits()));
+}
+
+#[test]
+fn stage4_f1_shows_the_grid() {
+    let mut driver = Driver::new();
+    driver.press_key(Key::F1, Modifiers::NONE);
+    assert!(driver.app.view().grid().shown && !driver.app.view().grid().locked);
+    driver.app.new_drawing();
+    assert!(driver.app.view().grid().shown);
+}
+
+const fn axis(unit: GridUnit, spacing: f64, divisions: i32) -> GridAxis {
+    GridAxis {
+        unit,
+        spacing,
+        divisions,
+    }
+}
+
+#[test]
+fn stage4_each_grid_axis_remembers_a_size_for_each_unit() {
+    let (mut defaults, printer) = (NewDrawing::default(), Printer::default());
+    let mut view = View::new(&defaults, &printer);
+    let both = axis(GridUnit::Centimetre, 2.0, 5);
+    let y_only = axis(GridUnit::Inch, 1.0, 10);
+    view.apply(
+        ViewCommand::SetGridSize(both, GridAxes::Both),
+        &mut defaults,
+        &printer,
+    );
+    view.apply(
+        ViewCommand::SetGridSize(y_only, GridAxes::YOnly),
+        &mut defaults,
+        &printer,
+    );
+    let settings = view.grid().settings();
+    assert_eq!((settings.x, settings.y), (both, y_only));
+    // Only changes to both axes are kept for new drawings.
+    let next = View::new(&defaults, &printer).grid().settings();
+    assert_eq!((next.x, next.y), (both, both));
+
+    let inches = ViewCommand::SetGridUnit(GridUnit::Inch, GridAxes::Both);
+    view.apply(inches, &mut defaults, &printer);
+    let settings = view.grid().settings();
+    assert_eq!(settings.x, axis(GridUnit::Inch, 1.0, 4));
+    assert_eq!(settings.y, y_only);
+    let centimetres = ViewCommand::SetGridUnit(GridUnit::Centimetre, GridAxes::Both);
+    view.apply(centimetres, &mut defaults, &printer);
+    assert_eq!(view.grid().settings().x, both);
+}
+
+#[test]
+fn stage4_the_grid_is_loaded_and_stored() {
+    let (mut defaults, printer) = (NewDrawing::default(), Printer::default());
+    let options = OptionsObject {
+        grid_spacing: 0.5,
+        grid_divisions: 8,
+        grid_isometric: 1,
+        grid_auto_adjust: 1,
+        grid_shown: 1,
+        grid_locked: 1,
+        grid_centimetres: 0,
+        ..OptionsObject::default()
+    };
+    let saved = document(area(0, 0, 1, 1), Some(options.clone()));
+    let view = View::open(&saved, &mut defaults, &printer);
+    assert_eq!(view.grid().settings().y, axis(GridUnit::Inch, 0.5, 8));
+    let mut stored = OptionsObject::default();
+    view.grid().store(&mut stored);
+    assert_eq!(stored, options);
+    // Like the paper, it is not kept for new drawings.
+    assert_eq!(defaults, NewDrawing::default());
+}
+
+#[test]
+fn stage4_grid_in_a_damaged_file_is_brought_into_range() {
+    let printer = Printer::default();
+    for (spacing, divisions) in [
+        (0.0, 0),
+        (-1.0, u32::MAX),
+        (f64::NAN, 1),
+        (f64::INFINITY, 2),
+        (1e-300, 2),
+    ] {
+        for grid_isometric in [0, 1] {
+            let options = OptionsObject {
+                grid_spacing: spacing,
+                grid_divisions: divisions,
+                grid_isometric,
+                grid_auto_adjust: 1,
+                grid_locked: 1,
+                ..OptionsObject::default()
+            };
+            let saved = document(area(0, 0, 1, 1), Some(options));
+            let view = View::open(&saved, &mut NewDrawing::default(), &printer);
+            let (x, y) = view.snap((100_000, 100_000));
+            assert!(x >= 0 && y >= 0);
+            grid_rows(&view.resolved_grid(), 24);
+        }
+    }
+}
+
+/// Draws a grid at 512 Draw units to a pixel, from the top down.
+fn grid_rows(grid: &Grid, size: u32) -> Vec<String> {
+    let mut pixmap = Pixmap::new(size, size).unwrap();
+    pixmap.fill(Color::WHITE);
+    let view = ViewTransform {
+        affine: kurbo::Affine::new([1.0 / 512.0, 0.0, 0.0, -1.0 / 512.0, 0.0, size.into()]),
+        scale: 1.0 / 512.0,
+    };
+    let sheet = area(0, 0, 1 << 20, 1 << 20);
+    render_grid(&mut pixmap.as_mut(), grid, [0, 0, 0], sheet, 1, view);
+    let row = |row: &[tiny_skia::PremultipliedColorU8]| {
+        row.iter()
+            .map(|p| if p.red() == 0 { '#' } else { '.' })
+            .collect()
+    };
+    pixmap.pixels().chunks(size as usize).map(row).collect()
+}
+
+#[test]
+fn stage4_rectangular_grid_has_crosses_and_dots() {
+    let resolved = ResolvedAxis {
+        spacing: 12.0 * 512.0,
+        divisions: 2,
+    };
+    let grid = Grid {
+        kind: GridKind::Rectangular,
+        x: resolved,
+        y: resolved,
+    };
+    // The dot in the middle of a cross is plotted twice, which clears it.
+    assert_eq!(
+        grid_rows(&grid, 16),
+        [
+            "................",
+            "#...........#...",
+            "#...........#...",
+            ".###..#..###.###",
+            "#...........#...",
+            "#...........#...",
+            "................",
+            "................",
+            "................",
+            "#.....#.....#...",
+            "................",
+            "................",
+            "................",
+            "#...........#...",
+            "#...........#...",
+            ".###..#..###.###",
+        ]
+    );
+}
+
+#[test]
+fn stage4_isometric_grid_is_drawn_from_x_but_snaps_with_y_like_draw() {
+    let resolved = |pixels: f64| ResolvedAxis {
+        spacing: pixels * 512.0,
+        divisions: 1,
+    };
+    let grid = |x, y| Grid {
+        kind: GridKind::Isometric,
+        x: resolved(x),
+        y: resolved(y),
+    };
+    assert_eq!(
+        grid_rows(&grid(20.0, 20.0), 48),
+        grid_rows(&grid(20.0, 9.0), 48)
+    );
+    assert_ne!(
+        grid_rows(&grid(20.0, 20.0), 48),
+        grid_rows(&grid(9.0, 20.0), 48)
+    );
+    let at = (30_000, 30_000);
+    assert_eq!(
+        grid(20.0, 9.0).snap(at.0, at.1),
+        grid(5.0, 9.0).snap(at.0, at.1)
+    );
+    assert_ne!(
+        grid(20.0, 9.0).snap(at.0, at.1),
+        grid(20.0, 20.0).snap(at.0, at.1)
+    );
+}
+
+#[test]
+fn stage4_isometric_crosses_are_where_points_snap_to() {
+    let resolved = ResolvedAxis {
+        spacing: 20.0 * 512.0,
+        divisions: 1,
+    };
+    let grid = Grid {
+        kind: GridKind::Isometric,
+        x: resolved,
+        y: resolved,
+    };
+    let rows = grid_rows(&grid, 64);
+    for at in [(6000, 9000), (15_000, 15_000), (22_000, 12_000)] {
+        let (x, y) = grid.snap(at.0, at.1);
+        let (column, row) = (x / 512, 63 - y / 512);
+        let row = &rows[row as usize][(column.max(3) - 3) as usize..=(column + 3) as usize];
+        assert!(!row.contains('.'), "{at:?} -> {x}, {y}: {row}");
+    }
+}
+
+/// Two squares a third of the way up the window, with a gap between them.
+const LEFT: DrawBBox = area(100_000, 300_000, 130_000, 330_000);
+const RIGHT: DrawBBox = area(160_000, 300_000, 190_000, 330_000);
+
+fn with_squares() -> Driver {
+    let square = |b: DrawBBox| {
+        let rect = kurbo::Rect::new(b.x0.into(), b.y0.into(), b.x1.into(), b.y1.into());
+        DrawObject::Path(PathObject {
+            bbox: b,
+            fill: DrawColor::BLACK,
+            outline: DrawColor::TRANSPARENT,
+            outline_width: 0,
+            style: PathStyle::default(),
+            path: kurbo::Shape::to_path(&rect, 1.0),
+        })
+    };
+    let mut doc = document(area(0, 0, 200_000, 400_000), Some(OptionsObject::default()));
+    doc.objects.extend([square(LEFT), square(RIGHT)]);
+    let file = std::env::temp_dir().join(format!(
+        "plingdraw-{}-{:?}.aff",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    std::fs::write(&file, doc.to_bytes()).unwrap();
+    let mut driver = Driver::new();
+    driver.app.load_file(&file);
+    std::fs::remove_file(&file).unwrap();
+    driver.frame(Modifiers::NONE, vec![]);
+    driver
+}
+
+fn middle(driver: &Driver, b: DrawBBox) -> Pos2 {
+    on_screen(driver, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2)
+}
+
+fn box_of(driver: &Driver, index: usize) -> DrawBBox {
+    match &driver.app.objects()[index] {
+        DrawObject::Path(path) => path.bbox,
+        other => panic!("not a path: {other:?}"),
+    }
+}
+
+fn picked(driver: &Driver) -> Vec<usize> {
+    driver.app.select_tool().selection().objects().to_vec()
+}
+
+#[test]
+fn stage4_clicks_select_when_the_button_is_pressed() {
+    let mut driver = with_squares();
+    let (left, right) = (middle(&driver, LEFT), middle(&driver, RIGHT));
+    let none = Modifiers::NONE;
+    driver.button(left, PointerButton::Primary, true, none);
+    assert_eq!(picked(&driver), [1]);
+    driver.button(left, PointerButton::Primary, false, none);
+    driver.click(right, PointerButton::Secondary, none);
+    assert_eq!(picked(&driver), [1, 2]);
+    // The second click of a double-click with Adjust does nothing.
+    driver.click(right, PointerButton::Secondary, none);
+    assert_eq!(picked(&driver), [1, 2]);
+    driver.click(left + egui::vec2(0.0, 100.0), PointerButton::Primary, none);
+    assert!(picked(&driver).is_empty());
+}
+
+#[test]
+fn stage4_a_plain_drag_moves_objects_and_does_not_scroll() {
+    let mut driver = with_squares();
     let before = scroll(driver.app.view());
-    let (from, to) = (pos2(300.0, 300.0), pos2(250.0, 340.0));
+    let from = middle(&driver, LEFT);
+    driver.drag(
+        from,
+        from + egui::vec2(50.0, -30.0),
+        PointerButton::Primary,
+        Modifiers::NONE,
+    );
+    assert_eq!(scroll(driver.app.view()), before);
+    // One point is 512 Draw units.
+    let moved = box_of(&driver, 1);
+    assert_eq!((moved.x0, moved.y0), (LEFT.x0 + 25_600, LEFT.y0 + 15_360));
+    assert_eq!(box_of(&driver, 2), RIGHT);
+}
+
+#[test]
+fn stage4_a_move_with_the_grid_locked_is_in_whole_steps() {
+    let mut driver = with_squares();
+    driver.press_key(Key::F1, Modifiers::SHIFT);
+    let from = middle(&driver, LEFT);
+    driver.drag(
+        from,
+        from + egui::vec2(50.0, -30.0),
+        PointerButton::Primary,
+        Modifiers::NONE,
+    );
+    let moved = box_of(&driver, 1);
+    let by = (moved.x0 - LEFT.x0, moved.y0 - LEFT.y0);
+    assert_eq!((by.0 % 9072, by.1 % 9072), (0, 0));
+    assert_ne!(by, (0, 0));
+}
+
+#[test]
+fn stage4_escape_cancels_a_move() {
+    let mut driver = with_squares();
+    let from = middle(&driver, LEFT);
+    let (to, none) = (from + egui::vec2(50.0, 0.0), Modifiers::NONE);
+    driver.button(from, PointerButton::Primary, true, none);
+    driver.frame(none, vec![Event::PointerMoved(to)]);
+    assert!(driver.app.select_tool().is_dragging());
+    driver.press_key(Key::Escape, none);
+    assert!(!driver.app.select_tool().is_dragging());
+    driver.button(to, PointerButton::Primary, false, none);
+    assert_eq!(box_of(&driver, 1), LEFT);
+}
+
+#[test]
+fn stage4_a_box_selects_what_it_touches_or_with_shift_what_is_inside() {
+    let mut driver = with_squares();
+    // Around the left square, and across part of the right one.
+    let from = on_screen(&driver, LEFT.x0 - 10_000, LEFT.y0 - 10_000);
+    let to = on_screen(&driver, RIGHT.x0 + 10_000, RIGHT.y1 + 10_000);
     driver.drag(from, to, PointerButton::Primary, Modifiers::NONE);
-    let after = scroll(driver.app.view());
-    assert_eq!((after.0 - before.0, after.1 - before.1), (100, 80));
+    assert_eq!(picked(&driver), [1, 2]);
+    driver.frame(Modifiers::NONE, vec![]);
+    driver.drag(from, to, PointerButton::Primary, Modifiers::SHIFT);
+    assert_eq!(picked(&driver), [1]);
+    driver.app.new_drawing();
+    assert!(picked(&driver).is_empty());
+}
+
+#[test]
+fn stage4_handles_stretch_and_rotate() {
+    let mut driver = with_squares();
+    driver.click(
+        middle(&driver, LEFT),
+        PointerButton::Primary,
+        Modifiers::NONE,
+    );
+    let handle = on_screen(&driver, LEFT.x1, LEFT.y0) + egui::vec2(4.0, 4.0);
+    driver.drag(
+        handle,
+        handle + egui::vec2(20.0, 0.0),
+        PointerButton::Primary,
+        Modifiers::NONE,
+    );
+    let stretched = box_of(&driver, 1);
+    // Coordinates are truncated, so the corner that stays can be a unit out.
+    assert!((stretched.x0 - LEFT.x0).abs() <= 1 && (stretched.y1 - LEFT.y1).abs() <= 1);
+    assert!(
+        (stretched.x1 - LEFT.x1 - 10_240).abs() <= 1,
+        "{stretched:?}"
+    );
+
+    let handle = on_screen(&driver, stretched.x1, stretched.y1) + egui::vec2(4.0, -4.0);
+    driver.drag(
+        handle,
+        handle + egui::vec2(0.0, 40.0),
+        PointerButton::Primary,
+        Modifiers::NONE,
+    );
+    let turned = box_of(&driver, 1);
+    assert!(turned.y1 > stretched.y1 && turned.y0 < stretched.y0);
+}
+
+/// `0x17210` leaves the pointer alone during a rotation, even if the grid is locked.
+#[test]
+fn stage4_rotation_ignores_a_locked_grid_like_draw() {
+    let turned = |locked: bool| {
+        let mut driver = with_squares();
+        if locked {
+            driver.press_key(Key::F1, Modifiers::SHIFT);
+        }
+        let at = middle(&driver, LEFT);
+        driver.click(at, PointerButton::Primary, Modifiers::NONE);
+        let handle = on_screen(&driver, LEFT.x1, LEFT.y1) + egui::vec2(4.0, -4.0);
+        let to = handle + egui::vec2(3.0, 23.0);
+        driver.drag(handle, to, PointerButton::Primary, Modifiers::NONE);
+        box_of(&driver, 1)
+    };
+    assert_ne!(turned(false), LEFT);
+    assert_eq!(turned(false), turned(true));
 }

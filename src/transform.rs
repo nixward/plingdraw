@@ -217,7 +217,8 @@ pub struct RotateDrag {
 }
 
 impl RotateDrag {
-    /// Starts a drag. `pointer` must not be snapped to the grid, unlike later positions.
+    /// Starts a drag. Neither `pointer` nor any later position is snapped to the grid,
+    /// even if it is locked (`0x17210`).
     ///
     /// Returns `None` if the object has no bounding box or its centre is at `pointer`.
     pub fn new(object: &DrawObject, pointer: Coord) -> Option<Self> {

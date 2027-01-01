@@ -7,7 +7,10 @@ use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawObject};
 use crate::path_entry::Coord;
 
 /// Width and height of the rotate and stretch handles, in OS units (`0x2033c`).
-const HANDLE_SIZE: f64 = 16.0;
+pub(crate) const HANDLE_SIZE: f64 = 16.0;
+
+/// A RISC OS pixel is 2 OS units wide and high, which is 512 Draw units at 1:1.
+const PIXEL: i32 = 512;
 
 /// Screen properties that affect what a click hits.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,6 +21,14 @@ pub struct HitScale {
 }
 
 impl HitScale {
+    /// For a screen with square pixels.
+    pub fn new(zoom: f64) -> Self {
+        Self {
+            zoom,
+            pixel: (PIXEL, PIXEL),
+        }
+    }
+
     /// Handles stay the same size on screen, so they shrink in Draw units when zoomed in.
     pub(crate) fn handle_size(self) -> i32 {
         (HANDLE_SIZE * DRAW_UNITS_PER_OS_UNIT / self.zoom) as i32
@@ -240,7 +251,7 @@ pub(crate) fn selectable_bbox(object: &DrawObject) -> Option<DrawBBox> {
 }
 
 /// Whether an object has a rotate handle (`0x1f360`).
-fn can_rotate(object: &DrawObject) -> bool {
+pub(crate) fn can_rotate(object: &DrawObject) -> bool {
     match object {
         // Font 0 is the system font, which has no rotated form.
         DrawObject::Text(text) => text.font_id != 0,
