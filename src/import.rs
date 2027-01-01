@@ -12,7 +12,7 @@ use crate::selection::{HitScale, selectable_bbox, topmost_at};
 use crate::sprite::{Sprite, SpriteError, first_sprite};
 use crate::text_entry::TextStyle;
 use crate::transform::{
-    FontMetrics, JPEG, SPRITE, TEXT_AREA, TEXT_COLUMN, columns, natural_size, read_box,
+    FontMetrics, JPEG, SPRITE, TEXT_AREA, TEXT_COLUMN, area_box, columns, natural_size, read_box,
     text_area_colours, text_bbox, translate_object, union,
 };
 use image::ImageDecoder;
@@ -34,8 +34,6 @@ const AREA_HEADER: &[u8] =
 const COLUMN_SIZE: i32 = 69120;
 /// Between two columns.
 const COLUMN_GAP: i32 = 11520;
-/// Around several columns.
-const COLUMNS_MARGIN: i32 = 9216;
 
 #[derive(Debug, Error)]
 pub enum ImportError {
@@ -279,13 +277,7 @@ pub(crate) fn text_area(text: &[u8], count: usize, replaced: Option<&DrawObject>
             ..*last
         });
     }
-    let mut bbox = union(boxes.iter().copied()).unwrap_or(EMPTY);
-    if boxes.len() > 1 {
-        bbox.x0 = bbox.x0.saturating_sub(COLUMNS_MARGIN);
-        bbox.y0 = bbox.y0.saturating_sub(COLUMNS_MARGIN);
-        bbox.x1 = bbox.x1.saturating_add(COLUMNS_MARGIN);
-        bbox.y1 = bbox.y1.saturating_add(COLUMNS_MARGIN);
-    }
+    let bbox = area_box(boxes.iter().copied()).unwrap_or(EMPTY);
 
     let mut payload = box_bytes(bbox);
     for column in boxes {

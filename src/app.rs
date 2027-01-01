@@ -1564,9 +1564,14 @@ impl PlingDrawApp {
     /// Shows the style of the selection, or that of new objects, beside the drawing.
     fn style_panel(&mut self, ctx: &egui::Context) {
         let shown = self.shown_style();
-        let title = match (self.tool, self.select.selection().objects().len()) {
+        let selection = self.select.selection();
+        let has_column = |&index: &usize| selection.column_of(index).is_some();
+        let title = match (self.tool, selection.objects().len()) {
             _ if self.points.is_some() => "Editing points".to_owned(),
             (Tool::Select, 0) => "Nothing selected".to_owned(),
+            (Tool::Select, 1) if selection.objects().iter().any(has_column) => {
+                "1 column of text selected".to_owned()
+            }
             (Tool::Select, 1) => "1 object selected".to_owned(),
             (Tool::Select, count) => format!("{count} objects selected"),
             _ => "New objects".to_owned(),
@@ -1910,7 +1915,8 @@ impl PlingDrawApp {
             let Some(object) = self.objects().get(index) else {
                 continue;
             };
-            let Some(bbox) = selectable_bbox(object) else {
+            let selection = self.select.selection();
+            let Some(bbox) = selection.bbox_of(self.objects(), index) else {
                 continue;
             };
             let bottom_left = self.on_screen(origin, bbox.x0.into(), bbox.y0.into());

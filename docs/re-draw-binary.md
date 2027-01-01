@@ -427,7 +427,21 @@ capacity, then object offsets in ascending order.
   selection.
 - **Verified** live: box picking, topmost first, double-click, ADJUST adding, both kinds of box
   without Shift. The rest, including Shift, handle sizes and widening, is from the code only.
-- **Not ported:** double-clicking a text area with several columns selects a column (`0x26C1C`).
+
+### Columns of text areas
+
+**From the code only.** A double-click on a selected text area with several columns replaces it in the selection with the
+column at the pointer (`0x26C1C`), which is an object of type 10 inside it.
+
+- A column can be moved (`0x27014`) and stretched from its own top left (`0x28158`). Turning it has no effect (`0x277B4`),
+  and it has no handle for that. If its text area is selected too, only the area changes (`0x26BD4`).
+- The box of the area is then worked out again (`0x26B80`): the box round all the columns, 9216 units larger on each side if
+  there are several (`0x26AAC`).
+- Another double-click goes back to the area: see [fixes.md](fixes.md#double-clicking-a-column-of-a-text-area).
+
+In the app, `Selection` in `src/selection.rs` holds the area and the number of the column. Other commands, such as Delete and
+Copy, act on the whole area. What `!Draw` does with them has not been checked. The text says how many columns there are, so one
+could not be deleted by itself without changing it.
 
 ## Path edit
 

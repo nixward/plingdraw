@@ -6,7 +6,7 @@
 use crate::drawfile::{DrawBBox, DrawObject};
 use crate::history::Step;
 use crate::path_entry::Coord;
-use crate::selection::{self, BoxRule, HitScale, Part, Selection, selectable_bbox};
+use crate::selection::{self, BoxRule, HitScale, Part, Selection};
 use crate::transform::{
     FontMetrics, MoveDrag, RotateDrag, Rotation, Stretch, StretchDrag, TooLarge, rotate, stretch,
     translate,
@@ -125,12 +125,14 @@ impl SelectTool {
                 Some(Drag::Box(start.at, start.at, rule))
             }
             selection::Drag::Transform { object, part } => {
+                let bbox = self.selection.bbox_of(objects, object);
                 let object = &objects[object];
                 match part {
                     Part::Body => Some(Drag::Move(MoveDrag::new(start.snapped), (0, 0))),
                     Part::Rotate => RotateDrag::new(object, start.at)
                         .map(|drag| Drag::Rotate(drag, Rotation::NONE)),
-                    Part::Stretch => StretchDrag::new(object, start.snapped)
+                    Part::Stretch => bbox
+                        .map(|bbox| StretchDrag::of_box(bbox, start.snapped))
                         .map(|drag| Drag::Stretch(drag, Stretch { x: 1.0, y: 1.0 })),
                 }
             }
@@ -220,7 +222,7 @@ impl SelectTool {
             .selection
             .objects()
             .iter()
-            .filter_map(|&index| selectable_bbox(objects.get(index)?));
+            .filter_map(|&index| self.selection.bbox_of(objects, index));
         boxes
             .map(|DrawBBox { x0, y0, x1, y1 }| {
                 let corners = corners((x0, y0), (x1, y1));

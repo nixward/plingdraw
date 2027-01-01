@@ -27,6 +27,8 @@ const MIN_FONT_SIZE: i32 = 40;
 /// `!Draw` takes this from rotated path coordinates before truncating them (`0x27608`),
 /// which looks like a mistake: see `docs/quirks.md`.
 const PATH_BIAS: Vec2 = Vec2::new(1.0, 1.0);
+/// Around several columns of a text area.
+const COLUMNS_MARGIN: i32 = 9216;
 /// Flattening tolerance for measuring outlines, in Draw units.
 const BOUNDS_TOLERANCE: f64 = 1.0;
 
@@ -298,10 +300,15 @@ impl StretchDrag {
     ///
     /// Returns `None` if the object has no bounding box.
     pub fn new(object: &DrawObject, pointer: Coord) -> Option<Self> {
-        Some(Self {
-            size: size(selectable_bbox(object)?),
+        selectable_bbox(object).map(|bbox| Self::of_box(bbox, pointer))
+    }
+
+    /// The same for something with this box, such as a column of a text area.
+    pub(crate) fn of_box(bbox: DrawBBox, pointer: Coord) -> Self {
+        Self {
+            size: size(bbox),
             start: pointer,
-        })
+        }
     }
 
     pub fn stretch(&self, pointer: Coord) -> Stretch {
@@ -412,7 +419,10 @@ pub fn transform(
 pub fn translate(objects: &mut [DrawObject], selection: &Selection, by: Coord) {
     for &index in selection.objects() {
         if let Some(object) = objects.get_mut(index) {
-            translate_object(object, by);
+            match selection.column_of(index) {
+                Some(column) => edit_column(object, column, |bbox| shift_box(bbox, by)),
+                None => translate_object(object, by),
+            }
         }
     }
 }
@@ -428,7 +438,10 @@ pub fn rotate(
     fonts: &dyn FontMetrics,
 ) {
     for &index in selection.objects() {
-        if let Some(object) = objects.get_mut(index) {
+        // A column would turn about its own middle and stay upright (`0x277b4`), so nothing changes.
+        if let Some(object) = objects.get_mut(index)
+            && selection.column_of(index).is_none()
+        {
             make_transformable(object);
             rotate_object(object, rotation, None);
             update_bbox(object, fonts);
@@ -448,6 +461,12 @@ pub fn stretch(
     check_size(objects, selection, stretch)?;
     for &index in selection.objects() {
         if let Some(object) = objects.get_mut(index) {
+            if let Some(column) = selection.column_of(index) {
+                edit_column(object, column, |bbox| {
+                    stretch_box(bbox, stretch, (bbox.x0, bbox.y1))
+                });
+                continue;
+            }
             if stretch.mirrors() {
                 make_transformable(object);
             }
@@ -467,8 +486,8 @@ fn check_size(
     if stretch.x.max(stretch.y).abs() <= 1.0 {
         return Ok(());
     }
-    let boxes = selection.objects().iter().filter_map(|&i| objects.get(i));
-    let Some(bounds) = union(boxes.filter_map(selectable_bbox)) else {
+    let boxes = selection.objects().iter();
+    let Some(bounds) = union(boxes.filter_map(|&i| selection.bbox_of(objects, i))) else {
         return Ok(());
     };
     let origin = (bounds.x0, bounds.y1);
@@ -875,18 +894,54 @@ fn stretch_text_area(
     let [column] = columns(payload)[..] else {
         return;
     };
-    let bbox = read_box(payload, column);
+    let bbox = stretch_box(read_box(payload, column), stretch, origin);
+    write_box(payload, column, bbox);
+    set_bbox(payload, stored, bbox);
+}
+
+/// Stretches the box of a column (`0x28034`).
+fn stretch_box(bbox: DrawBBox, stretch: Stretch, origin: Coord) -> DrawBBox {
     let size = size(bbox);
     let (x, y) = stretch.scale_coord(origin, (bbox.x0, bbox.y0));
     let (width, height) = ((size.x * stretch.x) as i32, (size.y * stretch.y) as i32);
-    let bbox = DrawBBox {
+    DrawBBox {
         x0: x.min(x + width),
         y0: y.min(y + height),
         x1: x.max(x + width),
         y1: y.max(y + height),
+    }
+}
+
+/// Changes the box of one column of a text area, then that of the area (`0x27014`, `0x28158`).
+fn edit_column(object: &mut DrawObject, column: usize, edit: impl FnOnce(DrawBBox) -> DrawBBox) {
+    let DrawObject::Raw {
+        object_type: TEXT_AREA,
+        bbox,
+        payload,
+    } = object
+    else {
+        return;
     };
-    write_box(payload, column, bbox);
-    set_bbox(payload, stored, bbox);
+    let columns = columns(payload);
+    if let Some(&at) = columns.get(column) {
+        let edited = edit(read_box(payload, at));
+        write_box(payload, at, edited);
+        let boxes = columns.iter().map(|&at| read_box(payload, at));
+        if let Some(around) = area_box(boxes) {
+            set_bbox(payload, bbox, around);
+        }
+    }
+}
+
+/// The box of a text area with these columns, which is larger if there are several (`0x26aac`).
+pub(crate) fn area_box(columns: impl ExactSizeIterator<Item = DrawBBox>) -> Option<DrawBBox> {
+    let margin = if columns.len() > 1 { COLUMNS_MARGIN } else { 0 };
+    union(columns).map(|bbox| DrawBBox {
+        x0: bbox.x0.saturating_sub(margin),
+        y0: bbox.y0.saturating_sub(margin),
+        x1: bbox.x1.saturating_add(margin),
+        y1: bbox.y1.saturating_add(margin),
+    })
 }
 
 /// Offset of a text area's text colour, which its background colour follows (`0x24350`).

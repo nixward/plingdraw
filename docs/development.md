@@ -256,7 +256,6 @@ double-clicking a DrawFile, and a package on a real desktop. The tests use stand
 
 - There is one window, and no printing. Objects cannot be copied to another window or program.
 - Save has only whole drawings. `!Draw` can also save the selection, sprites, text areas, PostScript and JPEGs.
-- Double-clicking a text area with several columns does not select a column.
 - It is not known whether `!Draw` 1.46, in the ROM of RISC OS 5.30, differs from 1.47.
 
 ## Sources

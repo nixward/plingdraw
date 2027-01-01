@@ -5,6 +5,7 @@
 
 use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawObject, TAGGED, tagged_contents};
 use crate::path_entry::Coord;
+use crate::transform::{TEXT_AREA, columns, read_box};
 
 /// Width and height of the rotate and stretch handles, in OS units (`0x2033c`).
 pub(crate) const HANDLE_SIZE: f64 = 16.0;
@@ -66,6 +67,9 @@ pub enum BoxRule {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Selection {
     objects: Vec<usize>,
+    /// One of the objects, which is a text area, and the number of the column in it that is
+    /// selected instead of all of it.
+    column: Option<(usize, usize)>,
 }
 
 impl Selection {
@@ -83,15 +87,41 @@ impl Selection {
 
     pub fn clear(&mut self) {
         self.objects.clear();
+        self.column = None;
     }
 
+    /// The column that is selected if only part of this object is.
+    ///
+    /// Moving and stretching change only the column. Everything else is done to the text area.
+    pub fn column_of(&self, object: usize) -> Option<usize> {
+        let (area, column) = self.column?;
+        (area == object).then_some(column)
+    }
+
+    /// The box round what is selected of this object.
+    pub(crate) fn bbox_of(&self, doc: &[DrawObject], index: usize) -> Option<DrawBBox> {
+        let object = doc.get(index)?;
+        match self.column_of(index) {
+            Some(column) => column_boxes(object).get(column).copied(),
+            None => selectable_bbox(object),
+        }
+    }
+
+    /// Selects all of an object.
     pub fn add(&mut self, object: usize) {
+        self.column.take_if(|(area, _)| *area == object);
         if let Err(at) = self.objects.binary_search(&object) {
             self.objects.insert(at, object);
         }
     }
 
+    /// Selects one column of a text area that is selected.
+    fn narrow(&mut self, object: usize, column: usize) {
+        self.column = Some((object, column));
+    }
+
     pub fn remove(&mut self, object: usize) {
+        self.column.take_if(|(area, _)| *area == object);
         if let Ok(at) = self.objects.binary_search(&object) {
             self.objects.remove(at);
         }
@@ -100,8 +130,8 @@ impl Selection {
     /// Finds the topmost selected object with its box or a handle at `at` (`0x2033c`).
     pub fn hit(&self, doc: &[DrawObject], at: Coord, scale: HitScale) -> Option<(usize, Part)> {
         self.objects.iter().rev().find_map(|&index| {
-            let object = doc.get(index)?;
-            part_at(object, at, scale).map(|part| (index, part))
+            let rotates = self.column_of(index).is_none() && can_rotate(doc.get(index)?);
+            part_at(self.bbox_of(doc, index)?, rotates, at, scale).map(|part| (index, part))
         })
     }
 
@@ -142,16 +172,31 @@ impl Selection {
     ///
     /// The Wimp reports a click first, so the object under the pointer is
     /// normally selected by now. Other selected objects are left alone.
+    ///
+    /// In a text area with several columns, the one at `at` comes first (`0x26c1c`). `!Draw` then
+    /// goes back to the area and not to what is below it: see `docs/fixes.md`.
     pub fn double_click(&mut self, doc: &[DrawObject], at: Coord, scale: HitScale) -> bool {
-        if let Some((object, _)) = self.hit(doc, at, scale)
-            && let Some(below) = next_below(doc, object, at, scale)
-            && below != object
-        {
-            self.remove(object);
-            self.add(below);
-            return true;
+        let Some((object, _)) = self.hit(doc, at, scale) else {
+            return false;
+        };
+        let was_column = self.column_of(object).is_some();
+        if !was_column {
+            let boxes = column_boxes(&doc[object]);
+            if boxes.len() > 1
+                && let Some(column) = boxes.iter().position(|&bbox| contains(bbox, at))
+            {
+                self.narrow(object, column);
+                return true;
+            }
         }
-        false
+        match next_below(doc, object, at, scale) {
+            Some(below) if below != object || was_column => {
+                self.remove(object);
+                self.add(below);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Decides what a SELECT drag from `at` does (`0x20b68`).
@@ -207,9 +252,24 @@ fn body_contains(object: &DrawObject, at: Coord, scale: HitScale) -> bool {
     selectable_bbox(object).is_some_and(|bbox| contains(widen(bbox, scale.pixel), at))
 }
 
-/// Tests the box, then the handles, of one selected object.
-fn part_at(object: &DrawObject, at: Coord, scale: HitScale) -> Option<Part> {
-    let bbox = widen(selectable_bbox(object)?, scale.pixel);
+/// The boxes of the columns of a text area. Other objects have none.
+fn column_boxes(object: &DrawObject) -> Vec<DrawBBox> {
+    match object {
+        DrawObject::Raw {
+            object_type: TEXT_AREA,
+            payload,
+            ..
+        } => {
+            let columns = columns(payload).into_iter();
+            columns.map(|at| read_box(payload, at)).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Tests the box, then the handles, of something that is selected.
+fn part_at(bbox: DrawBBox, rotates: bool, at: Coord, scale: HitScale) -> Option<Part> {
+    let bbox = widen(bbox, scale.pixel);
     if contains(bbox, at) {
         return Some(Part::Body);
     }
@@ -218,7 +278,7 @@ fn part_at(object: &DrawObject, at: Coord, scale: HitScale) -> Option<Part> {
     if !(bbox.x1..=bbox.x1 + size).contains(&x) {
         return None;
     }
-    if (bbox.y1..=bbox.y1 + size).contains(&y) && can_rotate(object) {
+    if (bbox.y1..=bbox.y1 + size).contains(&y) && rotates {
         return Some(Part::Rotate);
     }
     (bbox.y0 - size..=bbox.y0)

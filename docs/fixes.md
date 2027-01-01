@@ -206,6 +206,15 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
   `PathEdit::adjust_double_click` in `src/path_edit.rs`.
 - **Test:** `stage3_double_click_goes_through_all_the_paths`.
 
+### Double-clicking a column of a text area
+
+- **`!Draw`:** a double-click on a selected column selects the text area again (`0x1F2D8`), so objects below the area cannot be
+  reached there by double-clicking.
+- **Cause:** it looks for the next object from the position of the column in the file, which is inside the area.
+- **Known from:** the code only.
+- **Port:** goes on to the next object below the area. `Selection::double_click` in `src/selection.rs`.
+- **Test:** `stage4_double_clicks_go_through_the_column_to_what_is_below`.
+
 ### Picking one of several points that are close together
 
 - **`!Draw`:** picks the last point of the path within 16 OS units of the pointer, not the nearest (`0x10884`), so a
