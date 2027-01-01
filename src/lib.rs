@@ -8,6 +8,7 @@ pub mod drawdefs;
 pub mod drawfile;
 pub mod grid;
 pub mod messages;
+pub mod paper;
 pub mod path_edit;
 pub mod path_entry;
 pub mod path_menu;

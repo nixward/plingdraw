@@ -151,6 +151,41 @@ simplified. The previous pair is at `+0x3C` and `+0x40`, and starts at 1:1.
 - **Scrolling (`0xBB48`):** the middle of the window stays in place. Positions are truncated.
 - Each change is also kept for new diagrams (`0xB72C`). This is not ported yet.
 
+## Paper limits
+
+Implemented in `src/paper.rs`, except for drawing them. **From the code only**: none of it has been tried in
+the live program.
+
+| Document offset | Contents |
+|---|---|
+| `+0x24`, `+0x28` | Size and options, as in the Options object |
+| `+0x2C` | The sheet: the chosen size and orientation, from 0, 0. Sets how far windows scroll (`0x81F4`) |
+| `+0x3C` | Outer limits: the edges of the page to be printed |
+
+Option bit 0 is Show, bit 4 is Landscape, and bit 8 is Reset, which means that the limits are the printer's.
+
+- **Printer (`0x1F42C`):** the page is at `0x3BEE4` and the printable area at `0x3BEF4`. Without a printer, both are
+  portrait A4 (`0x3ABBC`).
+- **Any change in the menu (`0xBC7C`):** sets the sheet. If bit 8 is set, the outer limits become the printer's page,
+  with its width and height swapped for landscape. If not, they stay as they are.
+- **Inner limits (`0x1FCB4`):** the printer's margins, scaled by the size of the outer limits over that of the
+  page. If the drawing and the printer differ in orientation, the margins turn a quarter anticlockwise.
+- **Moving the limits:** each of these clears bit 8.
+
+| Mouse, with Ctrl | Address | Effect |
+|---|---|---|
+| Click Select | `0x8AA0` | Moves the bottom left of the outer limits to the pointer |
+| Click Adjust | `0x8AA0` | Moves the top right |
+| Drag Select | `0x8B78` | Sets the outer limits |
+| Drag Adjust | `0x8BD4` | Sets the inner limits; the margins keep their size |
+
+- **Files:** hold the size and options, but not the limits. New diagrams always start with bit 8 set (`0xAE18`).
+- **Opening a file with no Options object in a new window (`0x16330`):** picks the smallest sheet of each
+  orientation that holds the top right of the drawing, then the one whose corner is nearer. If equal, landscape.
+- **Drawing (`0xE600`):** four filled strips between the outer and inner limits, each at least a pixel
+  wide, in the colour of the `papermargin` icon.
+- Changes in the menu are also kept for new diagrams (`0x1BD08`, `0x1BD90`). This is not ported yet.
+
 ## Rectangle and ellipse entry
 
 Implemented in `src/shape_entry.rs`, with the paths in `src/shapes.rs`. **Verified** against six
