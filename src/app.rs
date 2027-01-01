@@ -19,7 +19,7 @@ use crate::path_edit::PointKind;
 use crate::path_entry::{Coord, PathTool};
 use crate::path_menu::{MenuEntry, entered_units};
 use crate::point_tool::{PointTool, selected_path};
-use crate::print::{self, Job};
+use crate::print::{self, Job, PrintError};
 use crate::recovery::{self, Recovery};
 use crate::render::{render_grid, render_objects, render_paper_limits};
 use crate::save;
@@ -170,7 +170,7 @@ enum Exporting {
 }
 
 /// Asks the user how to print a page, then prints it. Returns false if the user cancels.
-type Print = dyn Fn(&Job) -> Result<bool, String> + Send + Sync;
+type Print = dyn Fn(&Job) -> Result<bool, PrintError> + Send + Sync;
 
 /// Opens an empty window.
 type OpenWindow = dyn Fn() -> std::io::Result<()>;
@@ -306,7 +306,7 @@ pub struct PlingDrawApp {
     export: Option<(Exporting, Answer)>,
     print: Arc<Print>,
     /// Gets the result while the user is being asked how to print.
-    printing: Option<Receiver<Result<bool, String>>>,
+    printing: Option<Receiver<Result<bool, PrintError>>>,
     ask_what_to_open: Arc<AskForFile>,
     ask_what_to_insert: Arc<AskForFile>,
     open: Option<(Loading, Answer)>,
@@ -854,7 +854,7 @@ impl PlingDrawApp {
     /// Replaces the desktop's print window.
     pub fn set_print(
         &mut self,
-        print: impl Fn(&Job) -> Result<bool, String> + Send + Sync + 'static,
+        print: impl Fn(&Job) -> Result<bool, PrintError> + Send + Sync + 'static,
     ) {
         self.print = Arc::new(print);
     }
@@ -1147,7 +1147,7 @@ impl PlingDrawApp {
                 None
             }
             Ok(Err(error)) => Some(error),
-            Err(TryRecvError::Disconnected) => Some("no answer".to_owned()),
+            Err(TryRecvError::Disconnected) => Some(PrintError::NoAnswer),
         };
         if let Some(error) = error {
             self.status_message = format!("Cannot print: {error}");

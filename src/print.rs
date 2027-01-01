@@ -9,6 +9,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Seek, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::atomic::{AtomicU32, Ordering};
+use thiserror::Error;
 use zbus::{Connection, DynamicType, Fd, OwnedObjectPath, OwnedVariant, Proxy, Variant};
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
@@ -16,6 +17,19 @@ const OBJECT: &str = "/org/freedesktop/portal/desktop";
 
 /// Named values, as the portal takes and gives them.
 type Values<'a> = HashMap<&'static str, Variant<'a>>;
+
+/// Why a page was not printed.
+#[derive(Debug, Error)]
+pub enum PrintError {
+    /// The page could not be written for the printer.
+    #[error("{0}")]
+    File(#[from] io::Error),
+    #[error("{0}")]
+    Desktop(#[from] zbus::Error),
+    /// The program that asks the user stopped.
+    #[error("no answer")]
+    NoAnswer,
+}
 
 /// A page to print.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,12 +63,12 @@ impl Job {
 }
 
 /// Asks the user how to print, then prints. Returns false if the user cancels.
-pub fn print(job: &Job) -> Result<bool, String> {
-    zbus::block_on(send(job)).map_err(|error| error.to_string())
+pub fn print(job: &Job) -> Result<bool, PrintError> {
+    zbus::block_on(send(job))
 }
 
-async fn send(job: &Job) -> zbus::Result<bool> {
-    let file = unnamed_file(&job.pdf).map_err(|error| zbus::Error::Failure(error.to_string()))?;
+async fn send(job: &Job) -> Result<bool, PrintError> {
+    let file = unnamed_file(&job.pdf)?;
     let connection = Connection::session().await?;
     let (parent, title) = ("", job.title.as_str());
 

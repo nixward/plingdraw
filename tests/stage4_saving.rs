@@ -12,6 +12,7 @@ use plingdraw::fonts::DrawingFonts;
 use plingdraw::grid::{GridAxes, GridAxis, GridUnit};
 use plingdraw::history::Tool;
 use plingdraw::paper::Printer;
+use plingdraw::print::PrintError;
 use plingdraw::save;
 use plingdraw::view::{NewDrawing, View, ViewCommand};
 use std::fs;
@@ -678,7 +679,11 @@ fn stage4_ctrl_n_q_and_w_ask_before_changes_are_lost() {
 fn stage4_the_page_inside_the_paper_limits_is_printed() {
     let mut driver = Driver::new(None);
     let (sent, jobs) = channel();
-    let answers = Mutex::new(vec![Err("no paper".to_owned()), Ok(false), Ok(true)]);
+    let answers = Mutex::new(vec![
+        Err(PrintError::File(std::io::Error::other("no paper"))),
+        Ok(false),
+        Ok(true),
+    ]);
     driver.app.set_print(move |job| {
         sent.send(job.clone()).unwrap();
         answers.lock().unwrap().pop().unwrap()
