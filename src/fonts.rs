@@ -9,8 +9,14 @@
 use crate::drawfile::DrawObject;
 use crate::transform::{FontMetrics, TextFlags};
 use cosmic_text::fontdb::{Database, Family, Query, Style, Weight};
-use cosmic_text::ttf_parser::{Face, GlyphId, OutlineBuilder};
-use harfrust::{Direction, Feature, FontRef, ShapePlan, ShaperData, Tag, UnicodeBuffer, script};
+use cosmic_text::harfrust::{
+    Direction, Feature, ShapePlan, ShaperData, Tag, UnicodeBuffer, script,
+};
+use cosmic_text::skrifa::charmap::Charmap;
+use cosmic_text::skrifa::instance::{LocationRef, Size};
+use cosmic_text::skrifa::metrics::GlyphMetrics;
+use cosmic_text::skrifa::outline::{DrawSettings, OutlinePen};
+use cosmic_text::skrifa::{FontRef, GlyphId, MetadataProvider};
 use kurbo::{Affine, BezPath, Point, Rect, Shape};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -188,8 +194,8 @@ struct Character {
 }
 
 impl FontFile {
-    fn face(&self) -> Option<Face<'_>> {
-        Face::parse(&self.data, self.index).ok()
+    fn font(&self) -> Option<FontRef<'_>> {
+        FontRef::from_index(&self.data, self.index).ok()
     }
 
     /// Finds characters. Those that are not in the font are `None`.
@@ -202,14 +208,14 @@ impl FontFile {
             .characters
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let mut face = None;
+        let mut font = None;
         let characters = text.into_iter().map(|c| {
             let character = known.entry((encoding, c)).or_insert_with(|| {
-                let face = face.get_or_insert_with(|| self.face()).as_ref()?;
-                let glyph = glyph(face, encoding, c)?;
+                let font = font.get_or_insert_with(|| self.font()).as_ref()?;
+                let glyph = glyph(&font.charmap(), encoding, c)?;
                 Some(Character {
-                    outline: Arc::new(outline(face, glyph)),
-                    advance: face.glyph_hor_advance(glyph).unwrap_or(0).into(),
+                    outline: Arc::new(outline(font, glyph)),
+                    advance: metrics(font).advance_width(glyph).unwrap_or(0.0).into(),
                 })
             });
             character.clone()
@@ -244,7 +250,9 @@ fn installed(families: &[&'static str], bold: bool, italic: bool) -> Option<Arc<
                 })?;
                 let (data, index) =
                     INSTALLED.with_face_data(id, |data, index| (data.to_vec(), index))?;
-                let units_per_em = Face::parse(&data, index).ok()?.units_per_em().into();
+                let font = FontRef::from_index(&data, index).ok()?;
+                let metrics = font.metrics(Size::unscaled(), LocationRef::default());
+                let units_per_em = metrics.units_per_em.into();
                 Some(Arc::new(FontFile {
                     data,
                     index,
@@ -334,10 +342,10 @@ impl Font {
         if !self.kerned {
             return kerning;
         }
-        let font = FontRef::from_index(&self.file.data, self.file.index);
-        let (Ok(font), Some(face)) = (font, self.file.face()) else {
+        let Some(font) = self.file.font() else {
             return kerning;
         };
+        let metrics = metrics(&font);
         let data = ShaperData::new(&font);
         let shaper = data.shaper(&font).build();
         let off = |tag| Feature::new(Tag::new(tag), 0, ..);
@@ -351,11 +359,10 @@ impl Font {
             buffer.set_direction(direction);
             buffer.set_script(script);
             let shaped = shaper.shape_with_plan(&plan, buffer, &features);
-            if let ([first, _], [glyph, _]) = (shaped.glyph_positions(), shaped.glyph_infos())
-                && let Ok(id) = u16::try_from(glyph.glyph_id)
-            {
-                let advance = face.glyph_hor_advance(GlyphId(id)).unwrap_or(0);
-                *kerning = f64::from(first.x_advance - i32::from(advance)) / em;
+            if let ([first, _], [glyph, _]) = (shaped.glyph_positions(), shaped.glyph_infos()) {
+                let advance = metrics.advance_width(GlyphId::new(glyph.glyph_id));
+                let advance = f64::from(advance.unwrap_or(0.0));
+                *kerning = (f64::from(first.x_advance) - advance) / em;
             }
             buffer = shaped.clear();
         }
@@ -591,13 +598,18 @@ fn map_points(path: &BezPath, map: impl Fn(Point) -> Point) -> BezPath {
         .collect()
 }
 
-fn glyph(face: &Face<'_>, encoding: Encoding, c: char) -> Option<GlyphId> {
+/// The widths of characters, in the font's own units.
+fn metrics<'a>(font: &FontRef<'a>) -> GlyphMetrics<'a> {
+    font.glyph_metrics(Size::unscaled(), LocationRef::default())
+}
+
+fn glyph(characters: &Charmap<'_>, encoding: Encoding, c: char) -> Option<GlyphId> {
     match encoding {
-        Encoding::Latin1 => face.glyph_index(riscos_latin1(c)),
+        Encoding::Latin1 => characters.map(riscos_latin1(c)),
         // Symbol fonts can have their codes in a private area.
-        Encoding::Symbol => face
-            .glyph_index(c)
-            .or_else(|| face.glyph_index(char::from_u32(0xf000 + u32::from(c))?)),
+        Encoding::Symbol => characters
+            .map(c)
+            .or_else(|| characters.map(0xf000 + u32::from(c))),
     }
 }
 
@@ -624,9 +636,9 @@ pub(crate) fn riscos_byte(c: char) -> Option<u8> {
 }
 
 /// The outline of a character, in the font's own units.
-fn outline(face: &Face<'_>, glyph: GlyphId) -> BezPath {
+fn outline(font: &FontRef<'_>, glyph: GlyphId) -> BezPath {
     struct Builder(BezPath);
-    impl OutlineBuilder for Builder {
+    impl OutlinePen for Builder {
         fn move_to(&mut self, x: f32, y: f32) {
             self.0.move_to((x, y));
         }
@@ -644,7 +656,10 @@ fn outline(face: &Face<'_>, glyph: GlyphId) -> BezPath {
         }
     }
     let mut builder = Builder(BezPath::new());
-    // A space has no outline.
-    let _ = face.outline_glyph(glyph, &mut builder);
+    if let Some(outline) = font.outline_glyphs().get(glyph) {
+        let settings = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
+        // A damaged one is drawn as far as it goes.
+        let _ = outline.draw(settings, &mut builder);
+    }
     builder.0
 }
