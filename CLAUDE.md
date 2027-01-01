@@ -11,7 +11,7 @@
    - **Desktop GUI & Windowing:** `eframe` + `egui` (X11/OpenGL backend on Xubuntu; provides menus, toolbars, floating RISC OS-style tool/style palettes, canvas viewport, keyboard/mouse events, clipboard).
    - **2D Vector Geometry & Bézier Math:** `kurbo` (`BezPath`, `Affine`, `Point`, `Rect`, cubic Béziers, arc conversion, stroke expansion, tight bounding boxes, point-to-path hit-testing & nearest-point math). Never write custom cubic Bézier subdivision, flattening, or bounding-box math by hand.
    - **2D Anti-Aliased Vector Rasterization:** `tiny-skia` (CPU SIMD 2D rasterizer supporting both Even-Odd and Non-Zero winding rules, butt/round/square/triangle stroke caps, miter/round/bevel joins, dash patterns, RGBA sprite compositing, and deterministic offscreen PNG export for automated visual regression tests).
-   - **Text Shaping & System Fonts:** `cosmic-text` (pure-Rust system font discovery via `fontdb`, shaping via `rustybuzz`, layout, and glyph rendering).
+   - **Text Shaping & System Fonts:** `cosmic-text` (pure-Rust system font discovery via `fontdb`, layout, and glyph rendering), and `harfrust` for kerning.
    - **Undo / Redo History:** `undo` crate (`Record` / `Edit` command history; do not invent custom undo stacks).
    - **Native File Dialogs & Image Codecs:** `rfd` (`xdg-portal` feature on Xubuntu so no GTK `-dev` C headers are required) and `png` / `image`.
    - **What WE own and write:** RISC OS DrawFile (`,aff`) & Sprite/Template/Messages parsers and serializers, `!Draw` coordinate/unit fidelity (1 Draw unit = 1/640 pt = 1/46080 inch), `!Draw` editing tool state machines, and the `egui` desktop UX.

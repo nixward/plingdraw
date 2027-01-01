@@ -10,6 +10,7 @@ use crate::drawfile::DrawObject;
 use crate::transform::{FontMetrics, TextFlags};
 use cosmic_text::fontdb::{Database, Family, Query, Style, Weight};
 use cosmic_text::ttf_parser::{Face, GlyphId, OutlineBuilder};
+use harfrust::{Direction, Feature, FontRef, ShapePlan, ShaperData, Tag, UnicodeBuffer, script};
 use kurbo::{Affine, BezPath, Point, Rect, Shape};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -330,27 +331,33 @@ impl Font {
     fn kerning(&self, text: &str) -> Vec<f64> {
         let characters: Vec<char> = text.chars().map(riscos_latin1).collect();
         let mut kerning = vec![0.0; characters.len()];
-        let face = rustybuzz::Face::from_slice(&self.file.data, self.file.index);
-        let Some(face) = face.filter(|_| self.kerned) else {
+        if !self.kerned {
+            return kerning;
+        }
+        let font = FontRef::from_index(&self.file.data, self.file.index);
+        let (Ok(font), Some(face)) = (font, self.file.face()) else {
             return kerning;
         };
-        let off = |tag: &[u8; 4]| {
-            rustybuzz::Feature::new(rustybuzz::ttf_parser::Tag::from_bytes(tag), 0, ..)
-        };
+        let data = ShaperData::new(&font);
+        let shaper = data.shaper(&font).build();
+        let off = |tag| Feature::new(Tag::new(tag), 0, ..);
         let features = [off(b"liga"), off(b"clig"), off(b"calt"), off(b"ccmp")];
-        let em = f64::from(face.units_per_em());
+        let (direction, script) = (Direction::LeftToRight, script::LATIN);
+        let plan = ShapePlan::new(&shaper, direction, Some(script), None, &features);
+        let em = self.file.units_per_em;
+        let mut buffer = UnicodeBuffer::new();
         for (pair, kerning) in characters.windows(2).zip(&mut kerning) {
-            let mut buffer = rustybuzz::UnicodeBuffer::new();
             pair.iter().for_each(|&c| buffer.add(c, 0));
-            buffer.set_direction(rustybuzz::Direction::LeftToRight);
-            buffer.set_script(rustybuzz::script::LATIN);
-            let shaped = rustybuzz::shape(&face, &features, buffer);
+            buffer.set_direction(direction);
+            buffer.set_script(script);
+            let shaped = shaper.shape_with_plan(&plan, buffer, &features);
             if let ([first, _], [glyph, _]) = (shaped.glyph_positions(), shaped.glyph_infos())
                 && let Ok(id) = u16::try_from(glyph.glyph_id)
             {
                 let advance = face.glyph_hor_advance(GlyphId(id)).unwrap_or(0);
                 *kerning = f64::from(first.x_advance - i32::from(advance)) / em;
             }
+            buffer = shaped.clear();
         }
         kerning
     }

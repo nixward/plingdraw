@@ -13,7 +13,7 @@ egui = "0.35"
 kurbo = "0.11"
 tiny-skia = "0.11"
 cosmic-text = "0.12"
-rustybuzz = "0.14"
+harfrust = "0.7"
 undo = "0.51"
 png = "0.17"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
