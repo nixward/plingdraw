@@ -562,3 +562,49 @@ fn stage4_damaged_files_are_refused_or_shown() {
     assert_eq!(driver.app.objects().len(), 1);
     driver.frames();
 }
+
+/// Keys that other programs have, which `!Draw` does not or uses for something else.
+#[test]
+fn stage4_ctrl_s_saves_to_the_same_file_and_only_asks_if_there_is_none() {
+    let folder = Folder::new("ctrl-s");
+    let (first, second) = (folder.0.join("first.aff"), folder.0.join("second.aff"));
+    let mut driver = Driver::new(Some(first.clone()));
+    driver.type_line("one");
+    driver.key(Key::S, Modifiers::CTRL);
+    driver.wait_for(|driver| !driver.app.is_modified());
+    assert_eq!(texts(&first), ["one"]);
+
+    let answer = second.clone();
+    driver
+        .app
+        .set_ask_where_to_save(move |_| Some(answer.clone()));
+    driver.type_line("two");
+    driver.key(Key::S, Modifiers::CTRL);
+    assert!(!driver.app.is_modified(), "saved without asking");
+    assert_eq!(texts(&first), ["one", "two"]);
+    assert!(!second.exists());
+
+    driver.key(Key::S, Modifiers::CTRL | Modifiers::SHIFT);
+    driver.wait_for(|_| second.exists());
+}
+
+#[test]
+fn stage4_ctrl_n_q_and_w_ask_before_changes_are_lost() {
+    for key in [Key::N, Key::Q, Key::W] {
+        let mut driver = Driver::new(None);
+        driver.type_line("old");
+        driver.commands.clear();
+        driver.key(key, Modifiers::CTRL);
+        driver.frames();
+        assert!(driver.shows(PROMPT), "{key:?}");
+        assert!(!driver.commands.contains(&ViewportCommand::Close));
+        driver.choose("Discard");
+        let closes = driver.commands.contains(&ViewportCommand::Close);
+        assert_eq!(closes, key != Key::N);
+        assert_eq!(driver.app.is_modified(), key != Key::N);
+    }
+    // Without changes there is nothing to ask.
+    let mut driver = Driver::new(None);
+    driver.key(Key::Q, Modifiers::CTRL);
+    assert!(driver.commands.contains(&ViewportCommand::Close));
+}

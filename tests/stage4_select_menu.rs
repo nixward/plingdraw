@@ -259,12 +259,7 @@ fn stage4_duplicate_moves_the_copy_and_is_a_zoom_key_without_a_selection() {
     driver.app.redo();
     let count = driver.app.objects().len();
     driver.choose("Zoom 1:1");
-    let zoom_in = driver
-        .labels
-        .iter()
-        .find(|(text, _)| text.starts_with("Zoom in"));
-    let zoom_in = zoom_in.unwrap().0.clone();
-    driver.choose(&zoom_in);
+    driver.choose("Zoom in  Ctrl+Plus");
     assert_ne!(driver.app.view().zoom().factor().value(), 1.0);
     driver.key(NONE, Key::Escape);
     driver.frames();
@@ -490,4 +485,86 @@ fn stage4_pasting_objects_abandons_the_line_being_typed_like_draw() {
     assert!(driver.app.text_entry().is_empty());
     assert_eq!(driver.corners().len(), 4);
     assert_eq!(driver.app.tool(), Tool::Text);
+}
+
+fn typed(driver: &Driver) -> Option<String> {
+    let line = driver.app.text_entry();
+    line.preview(&plingdraw::transform::NoFonts)
+        .map(|line| line.text)
+}
+
+#[test]
+fn stage4_ctrl_z_and_ctrl_y_undo_and_redo() {
+    let mut driver = Driver::with_squares();
+    for (modifiers, key) in [(CTRL, Key::Y), (CTRL | SHIFT, Key::Z)] {
+        driver.key(CTRL, Key::A);
+        driver.key(NONE, Key::Delete);
+        assert!(driver.corners().is_empty());
+        driver.key(CTRL, Key::Z);
+        assert_eq!(driver.corners(), BOXES);
+        driver.key(modifiers, key);
+        assert!(driver.corners().is_empty());
+        driver.key(CTRL, Key::Z);
+    }
+}
+
+/// `!Draw` undoes nothing while there is a caret, and `F8` still does not.
+#[test]
+fn stage4_ctrl_z_removes_letters_while_typing() {
+    let mut driver = Driver::with_squares();
+    driver.key(NONE, Key::Tab);
+    driver.click(pos2(300.0, 300.0));
+    driver.frame(NONE, vec![Event::Text("ab".into())]);
+    driver.key(NONE, Key::F8);
+    assert_eq!(typed(&driver).as_deref(), Some("ab"));
+    driver.key(CTRL, Key::Z);
+    assert_eq!(typed(&driver).as_deref(), Some("a"));
+    driver.choose("Misc");
+    driver.choose("Undo  Ctrl+Z");
+    assert_eq!(typed(&driver).as_deref(), Some(""));
+    // Then the caret, and then what was done before.
+    driver.key(CTRL, Key::Z);
+    assert_eq!((typed(&driver), driver.app.tool()), (None, Tool::Text));
+    driver.key(CTRL, Key::Z);
+    assert_eq!(driver.app.tool(), Tool::Select);
+    assert_eq!(driver.corners(), BOXES);
+}
+
+#[test]
+fn stage4_text_from_other_programs_is_pasted_into_the_line_being_typed() {
+    let mut driver = Driver::new();
+    driver.clipboard = "one\ntwo".to_owned();
+    driver.key(CTRL, Key::V);
+    assert!(driver.app.objects().is_empty());
+    driver.key(NONE, Key::Tab);
+    driver.click(pos2(300.0, 300.0));
+    driver.frame(NONE, vec![Event::Text("a ".into())]);
+    driver.key(CTRL, Key::V);
+    let [DrawObject::Text(line)] = driver.app.objects() else {
+        panic!("{:?}", driver.app.objects());
+    };
+    assert_eq!(line.text, "a one");
+    assert_eq!(typed(&driver).as_deref(), Some("two"));
+}
+
+#[test]
+fn stage4_zoom_keys_zoom_the_drawing_and_not_the_menus() {
+    let mut driver = Driver::new();
+    let zoom = |driver: &Driver| driver.app.view().zoom().factor().value();
+    for (modifiers, key) in [
+        (CTRL, Key::Equals),
+        (CTRL | SHIFT, Key::Plus),
+        (CTRL, Key::Plus),
+    ] {
+        driver.key(modifiers, key);
+        assert_eq!(zoom(&driver), 2.0, "{key:?}");
+        driver.key(CTRL, Key::Minus);
+        assert_eq!(zoom(&driver), 1.0);
+    }
+    driver.key(CTRL, Key::Minus);
+    assert_eq!(zoom(&driver), 0.5);
+    driver.key(CTRL, Key::Num0);
+    assert_eq!(zoom(&driver), 1.0);
+    driver.frames();
+    assert_eq!(driver.ctx.zoom_factor(), 1.0);
 }

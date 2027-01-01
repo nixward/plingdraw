@@ -505,6 +505,18 @@ impl PlingDrawApp {
         }
     }
 
+    /// Saves to the same file as before, or asks where if there is none.
+    fn save(&mut self, ctx: &egui::Context) {
+        match self.loaded_path.clone() {
+            // The user is already choosing another file.
+            _ if self.save_as.is_some() => {}
+            Some(path) => {
+                self.save_file(&path);
+            }
+            None => self.save_as(ctx),
+        }
+    }
+
     /// Asks where to save (`F3`). The window goes on working until there is an answer.
     fn save_as(&mut self, ctx: &egui::Context) {
         if self.save_as.is_some() {
@@ -656,6 +668,8 @@ impl PlingDrawApp {
     /// Draws one frame and handles its input.
     pub fn show(&mut self, ctx: &egui::Context) {
         self.finish_save_as(ctx);
+        // `egui` would use the keys for zoom to change the size of the menus.
+        ctx.options_mut(|options| options.zoom_with_keyboard = false);
         if ctx.input(|input| input.viewport().close_requested()) && !self.quitting {
             if self.is_modified() {
                 ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -668,15 +682,17 @@ impl PlingDrawApp {
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
                 if ui.button("New").clicked() {
-                    self.ask_to_leave(ui.ctx(), Leaving::New);
+                    self.run(ui.ctx(), Command::New);
                 }
                 if ui.button(label("Open", Command::Open)).clicked() {
                     self.open(ui.ctx());
                 }
                 ui.menu_button("Save", |ui| {
-                    if ui.button(label("File", Command::SaveAs)).clicked() {
-                        self.save_as(ui.ctx());
-                        ui.close_menu();
+                    for (text, command) in [("Save", Command::Save), ("Save as", Command::SaveAs)] {
+                        if ui.button(label(text, command)).clicked() {
+                            self.run(ui.ctx(), command);
+                            ui.close_menu();
+                        }
                     }
                 });
                 let mut command = None;
@@ -692,8 +708,9 @@ impl PlingDrawApp {
                     if entry(ui, true, &label("Insert file", Command::Insert)) {
                         self.insert(ui.ctx());
                     }
-                    if entry(ui, self.can_undo(), &label("Undo", Command::Undo)) {
-                        self.undo();
+                    let can_undo = self.can_undo() || !self.text.is_empty();
+                    if entry(ui, can_undo, &label("Undo", Command::Undo)) {
+                        self.undo_typing_or_step();
                     }
                     if entry(ui, self.can_redo(), &label("Redo", Command::Redo)) {
                         self.redo();
@@ -819,10 +836,14 @@ impl PlingDrawApp {
     /// Does what a key or a menu entry is for.
     fn run(&mut self, ctx: &egui::Context, command: Command) {
         match command {
+            Command::New => self.ask_to_leave(ctx, Leaving::New),
             Command::Open => self.open(ctx),
             Command::Insert => self.insert(ctx),
+            Command::Save => self.save(ctx),
             Command::SaveAs => self.save_as(ctx),
-            Command::Undo => self.undo(),
+            Command::Quit => self.ask_to_leave(ctx, Leaving::Quit),
+            Command::Undo => self.undo_typing_or_step(),
+            Command::UndoStep => self.undo(),
             Command::Redo => self.redo(),
             Command::Tool(tool) => self.set_tool(tool),
             Command::View(command) => self.apply(command),
@@ -980,6 +1001,18 @@ impl PlingDrawApp {
             Event::Text(text) => {
                 for c in text.chars() {
                     self.text.type_char(c);
+                }
+            }
+            // Objects are pasted as objects. `!Draw` has no way to paste letters.
+            Event::Paste(text) if self.clipboard.as_ref().is_none_or(|c| c.text != *text) => {
+                for (index, letters) in text.lines().enumerate() {
+                    if index > 0 {
+                        let line = self.text.new_line(&self.fonts);
+                        self.add_text(line);
+                    }
+                    for c in letters.chars() {
+                        self.text.type_char(c);
+                    }
                 }
             }
             Event::Key {
@@ -1214,6 +1247,21 @@ impl PlingDrawApp {
     pub fn undo(&mut self) {
         if self.can_undo() {
             self.step_history(History::undo);
+        }
+    }
+
+    /// Undo for those who expect it to work while typing, which it does not in `!Draw`: see
+    /// `docs/fixes.md`. It removes the last letter, or the caret if there are none.
+    fn undo_typing_or_step(&mut self) {
+        let Some(line) = self.text.preview(&self.fonts) else {
+            self.undo();
+            return;
+        };
+        if line.text.is_empty() {
+            self.cancel();
+        } else {
+            self.text.delete_char();
+            self.canvas = None;
         }
     }
 

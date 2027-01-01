@@ -1,4 +1,6 @@
 //! The keys for each command, in one table that also gives the names shown in menus.
+//!
+//! Some differ from `!Draw` on purpose, to be those of other programs: see `docs/fixes.md`.
 
 use crate::history::Tool;
 use crate::view::ViewCommand;
@@ -7,10 +9,17 @@ use egui::{Key, Modifiers};
 /// Something that a key does. Most are in a menu too.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Command {
+    New,
     Open,
     Insert,
+    /// Saves to the file that was opened or saved last, or asks if there is none.
+    Save,
     SaveAs,
+    Quit,
+    /// Removes the last letter instead while a line of text is being typed.
     Undo,
+    /// The same, but like `!Draw` it does nothing while there is a text caret.
+    UndoStep,
     Redo,
     Tool(Tool),
     View(ViewCommand),
@@ -36,11 +45,12 @@ impl Command {
     pub fn is_editing(self) -> bool {
         !matches!(
             self,
-            Self::Open
+            Self::New
+                | Self::Open
                 | Self::Insert
+                | Self::Save
                 | Self::SaveAs
-                | Self::Undo
-                | Self::Redo
+                | Self::Quit
                 | Self::Tool(_)
                 | Self::View(_)
         )
@@ -54,16 +64,29 @@ const CTRL_SHIFT: Modifiers = Modifiers::CTRL.plus(Modifiers::SHIFT);
 
 /// Menus show the first key of each command.
 const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
+    (CTRL, Key::N, Command::New),
     (CTRL, Key::O, Command::Open),
     (NONE, Key::F2, Command::Open),
     (SHIFT, Key::F2, Command::Insert),
+    (CTRL, Key::S, Command::Save),
+    (CTRL_SHIFT, Key::S, Command::SaveAs),
     (NONE, Key::F3, Command::SaveAs),
-    (NONE, Key::F8, Command::Undo),
+    (CTRL, Key::Q, Command::Quit),
+    (CTRL, Key::W, Command::Quit),
+    (CTRL, Key::Z, Command::Undo),
+    (NONE, Key::F8, Command::UndoStep),
+    (CTRL_SHIFT, Key::Z, Command::Redo),
+    (CTRL, Key::Y, Command::Redo),
     (NONE, Key::F9, Command::Redo),
     (NONE, Key::F6, Command::Tool(Tool::Select)),
     (CTRL, Key::F7, Command::Tool(Tool::Text)),
-    (CTRL, Key::W, Command::View(ViewCommand::ZoomIn)),
-    (CTRL, Key::Q, Command::View(ViewCommand::ZoomOut)),
+    // Plus needs Shift on some keyboards, and has a key of its own on others.
+    (CTRL, Key::Plus, Command::View(ViewCommand::ZoomIn)),
+    (CTRL_SHIFT, Key::Plus, Command::View(ViewCommand::ZoomIn)),
+    (CTRL, Key::Equals, Command::View(ViewCommand::ZoomIn)),
+    (CTRL_SHIFT, Key::Equals, Command::View(ViewCommand::ZoomIn)),
+    (CTRL, Key::Minus, Command::View(ViewCommand::ZoomOut)),
+    (CTRL, Key::Num0, Command::View(ViewCommand::ZoomReset)),
     (CTRL, Key::R, Command::View(ViewCommand::ZoomPrevious)),
     (
         CTRL,
@@ -74,7 +97,6 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     (SHIFT, Key::F1, Command::View(ViewCommand::ToggleGridLock)),
     (CTRL, Key::A, Command::SelectAll),
     (NONE, Key::F5, Command::SelectAll),
-    (CTRL, Key::Z, Command::ClearSelection),
     (SHIFT, Key::F6, Command::ClearSelection),
     (CTRL, Key::D, Command::Duplicate),
     // `egui` reports these three as events of their own, which the app turns into commands.
@@ -94,7 +116,6 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     (NONE, Key::F4, Command::Group),
     (CTRL, Key::U, Command::Ungroup),
     (SHIFT, Key::F4, Command::Ungroup),
-    (CTRL, Key::S, Command::SnapToGrid),
     (SHIFT, Key::F5, Command::SnapToGrid),
     (CTRL, Key::J, Command::Justify),
     (CTRL, Key::F5, Command::Justify),

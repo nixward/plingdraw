@@ -154,6 +154,30 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 - **Port:** reads the file first, and changes nothing if it cannot be used. `PlingDrawApp::insert_files` in `src/app.rs`.
 - **Test:** `stage4_files_that_cannot_be_inserted_change_nothing`.
 
+## Keys changed to those of other programs
+
+These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to
+learn new ones. All the keys are in `src/shortcuts.rs`, and there is no setting for the old ones. Those not listed
+here are as in `!Draw`, including every function key.
+
+| Key | `!Draw` | Port | Still does what `!Draw` did |
+|---|---|---|---|
+| `^Z` | Clear the selection | Undo | `⇧F6` |
+| `^S` | Snap to grid | Save to the same file | `⇧F5` |
+| `^Q` | Zoom out | Quit | `^-` |
+| `^W` | Zoom in | Quit, as there is only one window | `^+` |
+
+New keys: `^N` for New, `^⇧S` for Save as, `^Y` and `^⇧Z` for Redo, and `^+`, `^-` and `^0` for the zoom. `^D` is
+Duplicate with a selection and zoom 1:1 without one.
+
+- **Undo while typing:** in `!Draw` it does nothing while there is a text caret. `^Z` and the menu remove the last
+  letter, then the caret. `F8` still does nothing. `PlingDrawApp::undo_typing_or_step` in `src/app.rs`.
+- **Pasting while typing:** text from another program goes into the line, and each line break starts a new one.
+- **Tests:** `stage4_ctrl_z_and_ctrl_y_undo_and_redo`, `stage4_ctrl_z_removes_letters_while_typing`,
+  `stage4_ctrl_s_saves_to_the_same_file_and_only_asks_if_there_is_none`,
+  `stage4_ctrl_n_q_and_w_ask_before_changes_are_lost`, `stage4_zoom_keys_zoom_the_drawing_and_not_the_menus`,
+  `stage4_text_from_other_programs_is_pasted_into_the_line_being_typed`.
+
 ## Not covered here
 
 Some differences are limits of the port, not decisions: bounding boxes ignore dashes and triangle caps, and

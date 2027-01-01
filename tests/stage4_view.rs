@@ -341,10 +341,10 @@ impl Driver {
 #[test]
 fn stage4_keys_zoom_and_new_keeps_the_zoom() {
     let mut driver = Driver::new();
-    driver.key(Key::W);
-    driver.key(Key::W);
+    driver.key(Key::Plus);
+    driver.key(Key::Plus);
     assert_eq!(numbers(driver.app.view()), (3, 1));
-    driver.key(Key::Q);
+    driver.key(Key::Minus);
     assert_eq!(numbers(driver.app.view()), (2, 1));
     driver.key(Key::D);
     driver.key(Key::R);
@@ -1444,7 +1444,7 @@ fn stage4_tab_and_view_keys_do_not_disturb_typing() {
     assert!(!driver.ctx.wants_keyboard_input());
     driver.click(driver.origin + egui::vec2(100.0, 100.0), SELECT, NONE);
     type_keys(&mut driver, "a");
-    driver.key(Key::W);
+    driver.key(Key::Plus);
     assert_eq!(numbers(driver.app.view()), (2, 1));
     type_keys(&mut driver, "b");
     driver.press_key(Key::F6, NONE);
