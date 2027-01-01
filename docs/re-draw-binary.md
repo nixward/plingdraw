@@ -927,7 +927,7 @@ live program.
 
 Implemented as `render_jpeg` in `src/render.rs`, which decodes them with the `image` library. The object's matrix is applied
 to the picture at the size in the object. One that cannot be decoded is an error, shown in its box as for
-[text](#drawing-text). The results were not compared with the live program.
+[text](#drawing-text). `!Draw` cannot draw one that is turned or mirrored: see [fixes.md](fixes.md#not-covered-here).
 
 ## Drawing tagged objects
 
@@ -968,6 +968,20 @@ the port:
   objects are compared with those last saved, so undoing every change means there is nothing to save.
 
 Save in the menu has only File. Selection, Sprites, Text area, PostScript and JPEG are not ported.
+
+### Files from the port in `!Draw`
+
+`tests/stage5_interop.rs` makes a drawing with every type of object, some of them turned and mirrored, and saves it with the
+app as `tests/data/port_saved.aff`. **Verified** in the live program: `!Draw` loaded it with no errors and saved it as
+`draw147_port_saved.aff`. Everything in it is the same except the number of the font and the boxes, which `!Draw` always
+works out again. Boxes differ by up to 256 units for text and 32 for paths.
+
+To repeat this after a change to what is saved:
+
+1. `cargo test --test stage5_interop -- --ignored` writes `port_saved.aff`.
+2. Copy it to HostFS as `port,aff`, start the RO350Hook `!Draw`, and open it with `Filer_Run`.
+3. Look for errors, which can also be in the box of an object. Press `F3`, and save it with another name.
+4. Copy that to `tests/data/draw147_port_saved.aff`, and run the tests.
 
 ## Exporting
 

@@ -93,5 +93,6 @@ Claude Code is wired to **two complementary MCP servers** in this workspace:
 - **Tests:** `tests/stage4_editing_commands.rs` (automated edit-command + `undo`/`redo` + `kurbo` hit-testing tests, plus save -> reload DrawFile fidelity checks).
 
 ### Stage 5 — Live Parity Verification Against `!Draw` in RPCEmu Extended
+- Done: a file with every type of object, saved by the port, loads in the live `!Draw` with no errors and keeps its contents. The steps to repeat it are in `docs/re-draw-binary.md`.
 - Cross-verify files created/edited in `plingdraw` by writing them into `HostFS` (`riscos_write_file` / host copy with `,aff` suffix), opening them in RISC OS `!Draw` inside RPCEmu Extended, and checking `riscos_screenshot()` + zero errors!
 - **Tests:** `tests/stage5_interop.rs` (strict Acorn DrawFile alignment, bounding-box invariant checks, and guest-loadable fixture generation).

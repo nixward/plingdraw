@@ -180,6 +180,10 @@ Duplicate with a selection and zoom 1:1 without one.
 
 ## Not covered here
 
+JPEGs that are turned or mirrored are drawn by the port. `!Draw` shows the error "Transformed JPEG plotting is not supported
+by this version of the SpriteExtend module" in their box, because RISC OS 5.30 can only scale them. The object in the file is
+the same, so this only affects what is seen. Known from the live program.
+
 Some differences are limits of the port, not decisions: the round caps of a line with no length are not measured,
 nor drawn if the caps differ, and results can differ by a unit where RPCEmu or `kurbo` rounds differently. They are described with each
 feature in [re-draw-binary.md](re-draw-binary.md).
