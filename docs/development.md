@@ -229,8 +229,8 @@ pixels in some screen modes, and whether rotating by hand follows a locked grid 
 
 - [build-deb.sh](../packaging/build-deb.sh) builds a package for 64-bit Intel and AMD computers with Ubuntu 22.04 or later.
   It builds in an older Debian container, because a program built on a newer system does not run on older ones.
-- Earlier builds were installed and started in clean containers with Ubuntu 22.04, 24.04, 24.10 and 26.04. The latest one,
-  with the licence texts, has been inspected but not installed.
+- The package was installed over an older build, started and removed in clean containers with
+  Ubuntu 24.04, 24.10 and 26.04. An earlier build was also tried on 22.04.
 - The licence is Apache-2.0. [NOTICE](../NOTICE) says where the program comes from and which files are from RISC OS.
 - No version has been released yet.
 
