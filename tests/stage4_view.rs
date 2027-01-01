@@ -131,11 +131,32 @@ fn stage4_paper_is_fitted_only_without_saved_settings() {
 }
 
 #[test]
+fn stage4_drawings_open_at_the_top_of_the_sheet() {
+    let printer = Printer::default();
+    let options = |paper_options, zoom_multiplier| OptionsObject {
+        paper_size: 0x500,
+        paper_options,
+        zoom_multiplier,
+        ..OptionsObject::default()
+    };
+    for options in [
+        None,
+        Some(options(0, 1)),
+        Some(options(0, 3)),
+        Some(options(1 << 4, 1)),
+    ] {
+        let saved = document(area(0, 0, 300_000, 500_000), options);
+        let view = View::open(&saved, &mut NewDrawing::default(), &printer);
+        assert_eq!(scroll(&view), (0, view.sheet_size().1));
+    }
+}
+
+#[test]
 fn stage4_the_window_stays_on_the_sheet() {
     let (mut defaults, printer) = (NewDrawing::default(), Printer::default());
     let mut view = View::new(&defaults, &printer);
     assert_eq!(view.sheet_size(), (1488, 2104));
-    assert_eq!(scroll(&view), (0, 1488));
+    assert_eq!(scroll(&view), (0, 2104));
 
     view.scroll_by(-10_000, 10_000);
     assert_eq!(scroll(&view), (0, 2104));
@@ -814,7 +835,8 @@ fn path(bbox: DrawBBox, path: kurbo::BezPath) -> DrawObject {
     })
 }
 
-/// Opens a drawing with options at index 0 and these objects after them.
+/// Opens a drawing with options at index 0 and these objects after them, and scrolls down from
+/// the top of the sheet to where the tests put things.
 fn with_objects(objects: impl IntoIterator<Item = DrawObject>) -> Driver {
     let mut doc = document(area(0, 0, 200_000, 400_000), Some(OptionsObject::default()));
     doc.objects.extend(objects);
@@ -828,6 +850,17 @@ fn with_objects(objects: impl IntoIterator<Item = DrawObject>) -> Driver {
     driver.app.load_file(&file);
     std::fs::remove_file(&file).unwrap();
     driver.frame(Modifiers::NONE, vec![]);
+    let wheel = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -308.0),
+        modifiers: Modifiers::NONE,
+    };
+    let over = driver.origin + canvas_size(&driver) / 2.0;
+    driver.frame(Modifiers::NONE, vec![Event::PointerMoved(over), wheel]);
+    for _ in 0..40 {
+        driver.frame(Modifiers::NONE, vec![]);
+    }
+    driver.frame(Modifiers::NONE, vec![Event::PointerGone]);
     driver
 }
 
@@ -884,7 +917,7 @@ fn stage4_a_plain_drag_moves_objects_and_does_not_scroll() {
 #[test]
 fn stage4_a_drag_that_starts_at_the_edge_does_not_scroll_at_once() {
     let (none, select) = (Modifiers::NONE, PointerButton::Primary);
-    let mut driver = with_squares();
+    let mut driver = Driver::new();
     let before = scroll(driver.app.view());
     let size = canvas_size(&driver);
     let at = |x: f32| driver.origin + egui::vec2(x, size.y / 2.0);
@@ -940,7 +973,7 @@ fn stage4_a_box_scrolls_at_the_edge_while_the_pointer_is_still() {
     let size = canvas_size(&driver);
     let before = scroll(driver.app.view());
     // Outside the window counts as its edge, which is the fastest.
-    let to = pos2(driver.origin.x + size.x + 500.0, from.y - 20.0);
+    let to = pos2(driver.origin.x + size.x + 500.0, from.y - 25.0);
     let step = driver.app.view().window().width / 20 * 2;
 
     driver.button(from, select, true, none);

@@ -355,6 +355,14 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
 - **Port:** moving scrolls too. `PlingDrawApp::mouse` in `src/app.rs`.
 - **Test:** `stage4_a_move_scrolls_at_the_edge`.
 
+### Where a drawing opens
+
+- **`!Draw`:** opens every window at the height of landscape A4 (`0x3A254`), which is part of the way down a portrait
+  sheet, so the top of the drawing is out of sight.
+- **Known from:** the code only.
+- **Port:** opens at the top left of the sheet. `NEW_WINDOW` in `src/view.rs`.
+- **Test:** `stage4_drawings_open_at_the_top_of_the_sheet`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

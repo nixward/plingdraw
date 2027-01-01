@@ -510,7 +510,7 @@ fn stage4_adjust_moves_on_to_another_path_or_finishes() {
     driver.click(right, ADJUST);
     assert_eq!(driver.app.point_tool().unwrap().object(), 2);
     driver.wait();
-    driver.click(right + vec2(0.0, 150.0), ADJUST);
+    driver.click(right - vec2(0.0, 150.0), ADJUST);
     assert!(!driver.editing());
     assert!(driver.path(1).bbox.y1 > 335_000);
     driver.key(NONE, Key::F8);

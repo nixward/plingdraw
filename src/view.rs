@@ -10,12 +10,13 @@ use crate::render::ViewTransform;
 use crate::zoom::{Viewport, Zoom, ZoomFactor};
 use kurbo::Affine;
 
-/// Size and scroll position of a window when it opens (`0x3a254`).
+/// Size of a window when it opens (`0x3a254`). It starts at the top left of the sheet. In `!Draw`
+/// that is always at the height of landscape A4: see `docs/fixes.md`.
 const NEW_WINDOW: Viewport = Viewport {
     width: 500,
     height: 400,
     scroll_x: 0,
-    scroll_y: 1488,
+    scroll_y: i32::MAX,
 };
 
 /// A drag scrolls the window from this fraction of its size at each edge (`0x8938`).
@@ -126,8 +127,8 @@ impl View {
             view.change_zoom(defaults, |zoom| zoom.load(options));
         } else {
             view.paper.fit(document.bbox.x1, document.bbox.y1, printer);
-            view.keep_on_sheet();
         }
+        view.scroll_to(NEW_WINDOW.scroll_x, NEW_WINDOW.scroll_y);
         view
     }
 
