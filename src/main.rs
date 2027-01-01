@@ -1,10 +1,13 @@
 use plingdraw::app::PlingDrawApp;
-use plingdraw::desktop_scale::{SCALE_VARIABLE, read_settings, scale_to_set};
+use plingdraw::desktop_scale::{
+    SCALE_VARIABLE, is_chosen, read_settings, scale_to_set, watch_settings, zoom_after_change,
+};
 use std::path::PathBuf;
 
 fn main() -> eframe::Result<()> {
     let present = std::env::var_os(SCALE_VARIABLE);
-    if let Some(scale) = scale_to_set(present.as_deref(), read_settings().as_deref()) {
+    let scale = scale_to_set(present.as_deref(), read_settings().as_deref());
+    if let Some(scale) = scale {
         // SAFETY: no other thread has been started yet.
         unsafe { std::env::set_var(SCALE_VARIABLE, scale.to_string()) };
     }
@@ -20,6 +23,25 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "plingdraw",
         native_options,
-        Box::new(move |_cc| Ok(Box::new(PlingDrawApp::new(initial_file.as_deref())))),
+        Box::new(move |cc| {
+            if !is_chosen(present.as_deref()) {
+                follow_scale(cc.egui_ctx.clone(), scale);
+            }
+            Ok(Box::new(PlingDrawApp::new(initial_file.as_deref())))
+        }),
     )
+}
+
+/// Changes the size of everything when the scale of the desktop changes. `set` is the scale that
+/// winit was given.
+fn follow_scale(ctx: egui::Context, set: Option<f64>) {
+    std::thread::spawn(move || {
+        // Without an X server there are no such settings.
+        let _ = watch_settings(|settings| {
+            if let Some(zoom) = zoom_after_change(set, settings) {
+                ctx.set_zoom_factor(zoom);
+                ctx.request_repaint();
+            }
+        });
+    });
 }

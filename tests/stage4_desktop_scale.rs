@@ -1,7 +1,7 @@
 //! Stage 4 Verification Tests:
 //! - The scale of the window on desktops that winit does not understand
 
-use plingdraw::desktop_scale::scale_to_set;
+use plingdraw::desktop_scale::{scale_to_set, zoom_after_change};
 use std::ffi::OsStr;
 
 enum Value {
@@ -122,4 +122,39 @@ fn stage4_missing_or_damaged_settings_are_ignored() {
     let mut unknown_type = whole;
     unknown_type[12] = 9;
     assert_eq!(scale_to_set(None, Some(&unknown_type)), None);
+}
+
+#[test]
+fn stage4_a_change_of_scale_is_followed_without_a_restart() {
+    let xfce = |dpi: i32, windows| {
+        settings(
+            false,
+            &[(DPI, Integer(dpi * 1024)), (WINDOWS, Integer(windows))],
+        )
+    };
+    let start = |settings: &[u8]| scale_to_set(None, Some(settings));
+
+    // winit was told 2, and stays there.
+    let set = start(&xfce(96, 2));
+    assert_eq!(set, Some(2.0));
+    assert_eq!(zoom_after_change(set, &xfce(96, 2)), Some(1.0));
+    assert_eq!(zoom_after_change(set, &xfce(96, 3)), Some(1.5));
+    assert_eq!(zoom_after_change(set, &xfce(96, 1)), Some(0.5));
+    assert_eq!(zoom_after_change(set, &xfce(120, 2)), Some(1.25));
+
+    // winit was told nothing, so it follows the fonts by itself.
+    let set = start(&xfce(96, 1));
+    assert_eq!(set, None);
+    assert_eq!(zoom_after_change(set, &xfce(96, 2)), Some(2.0));
+    assert_eq!(zoom_after_change(set, &xfce(120, 2)), Some(2.0));
+    assert_eq!(zoom_after_change(set, &xfce(120, 1)), Some(1.0));
+
+    // winit does all of it on GNOME.
+    let gnome = [
+        (DPI, Integer(192 * 1024)),
+        (WINDOWS, Integer(2)),
+        (UNSCALED, Integer(96 * 1024)),
+    ];
+    assert_eq!(zoom_after_change(None, &settings(false, &gnome)), Some(1.0));
+    assert_eq!(zoom_after_change(None, &[]), None);
 }
