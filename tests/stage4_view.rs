@@ -1761,6 +1761,22 @@ fn stage4_the_style_panel_mixes_colours() {
 }
 
 #[test]
+fn stage4_a_desktop_colour_is_used_when_it_is_clicked() {
+    let mut driver = with_squares();
+    let left = middle(&driver, LEFT);
+    driver.click(left, SELECT, NONE);
+    for label in ["Style", "Fill colour"] {
+        driver.choose(label);
+    }
+    let none = driver.labels.iter().rev().find(|(text, _)| text == "None");
+    let corner = none.unwrap().1.left_bottom();
+    // The second row, 28 below the first. Red is the fourth in it.
+    let at = corner + egui::vec2(3.0 * 28.0 + 8.0, 28.0 + 18.0);
+    driver.click(at, SELECT, NONE);
+    assert_eq!(path_object(&driver, 1).fill, RED);
+}
+
+#[test]
 fn stage4_the_style_panel_is_about_new_objects_with_other_tools() {
     let mut driver = Driver::new();
     driver.press_key(Key::F9, Modifiers::CTRL);

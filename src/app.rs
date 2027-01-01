@@ -23,7 +23,7 @@ use crate::shape_entry::ShapeTool;
 use crate::shortcuts::{self, Command, label};
 use crate::sprite::DESKTOP_COLOURS;
 use crate::style::{CurrentStyle, ShownStyle, StyleChange, change_selection};
-use crate::style_menu::{MixedColour, StyleChoice, style_menu, style_panel};
+use crate::style_menu::{MixedColour, StyleChoice, palette, style_menu, style_panel};
 use crate::text_area::font_names;
 use crate::text_entry::TextEntry;
 use crate::to_path::{can_convert, convert_to_path};
@@ -2209,16 +2209,11 @@ fn grid_menu(ui: &mut Ui, grid: &DrawingGrid) -> Option<ViewCommand> {
     entry(ui, grid.auto_adjust, "Auto adjust", auto);
     ui.separator();
     ui.menu_button("Colour", |ui| {
-        ui.horizontal(|ui| {
-            for (number, [r, g, b]) in (0..).zip(DESKTOP_COLOURS) {
-                let button = egui::Button::new(if number == grid.colour { "•" } else { " " })
-                    .fill(Color32::from_rgb(r, g, b));
-                if ui.add(button).clicked() {
-                    chosen = Some(ViewCommand::SetGridColour(number));
-                    ui.close_menu();
-                }
-            }
-        });
+        let now = DESKTOP_COLOURS.get(usize::from(grid.colour));
+        if let Some(index) = palette(ui, |rgb| Some(&rgb) == now) {
+            chosen = Some(ViewCommand::SetGridColour(index as u8));
+            ui.close_menu();
+        }
     });
     ui.separator();
     let settings = grid.settings();

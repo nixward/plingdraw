@@ -8,7 +8,10 @@ use crate::fonts::{DrawingFonts, available_fonts};
 use crate::sprite::DESKTOP_COLOURS;
 use crate::style::{CAP_UNITS, PathLook, ShownStyle, StyleChange};
 use egui::color_picker::{Alpha, color_picker_color32};
-use egui::{Button, Color32, Grid, Key, TextEdit, Ui, vec2};
+use egui::{
+    Button, Color32, Grid, Key, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, Vec2,
+    WidgetInfo, WidgetType, vec2,
+};
 
 /// Width of a box for a number, in points.
 const NUMBER_WIDTH: f32 = 50.0;
@@ -18,6 +21,8 @@ const VALUE_WIDTH: f32 = 92.0;
 const NAME_WIDTH: f32 = 76.0;
 /// Can be seen around any colour, in the light theme and the dark one.
 const SWATCH_EDGE: Color32 = Color32::from_gray(128);
+/// The smallest size for something to click on in WCAG 2.2, in points.
+const SWATCH_SIZE: f32 = 24.0;
 
 /// Something chosen from the menu, which is one step for undo.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -396,17 +401,10 @@ impl<'a> Menu<'a> {
                 "None",
                 [change(DrawColor::TRANSPARENT)],
             );
-            for row in DESKTOP_COLOURS.chunks(8) {
-                ui.horizontal(|ui| {
-                    for &[r, g, b] in row {
-                        let colour = DrawColor::from_rgb(r, g, b);
-                        let tick = if colour == *now { "•" } else { " " };
-                        let button = Button::new(tick).fill(Color32::from_rgb(r, g, b));
-                        if ui.add(button).clicked() {
-                            menu.choose([change(colour)]);
-                        }
-                    }
-                });
+            let in_use = |[r, g, b]: [u8; 3]| DrawColor::from_rgb(r, g, b) == *now;
+            if let Some(index) = palette(ui, in_use) {
+                let [r, g, b] = DESKTOP_COLOURS[index];
+                menu.choose([change(DrawColor::from_rgb(r, g, b))]);
             }
             ui.separator();
             let mut colour = match menu.before {
@@ -424,6 +422,61 @@ impl<'a> Menu<'a> {
             }
         });
     }
+}
+
+/// Buttons for the desktop colours, with a tick on the one in use. Returns the place in
+/// [`DESKTOP_COLOURS`] of one that is clicked.
+pub(crate) fn palette(ui: &mut Ui, in_use: impl Fn([u8; 3]) -> bool) -> Option<usize> {
+    let mut chosen = None;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+        for (row, colours) in DESKTOP_COLOURS.chunks(8).enumerate() {
+            ui.horizontal(|ui| {
+                for (column, &rgb) in colours.iter().enumerate() {
+                    if swatch(ui, rgb, in_use(rgb)).clicked() {
+                        chosen = Some(row * 8 + column);
+                    }
+                }
+            });
+        }
+    });
+    chosen
+}
+
+fn swatch(ui: &mut Ui, [r, g, b]: [u8; 3], in_use: bool) -> Response {
+    let name = format!("#{r:02X}{g:02X}{b:02X}");
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIZE), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, in_use, &name));
+    let fill = Color32::from_rgb(r, g, b);
+    let edge = if response.hovered() || response.has_focus() {
+        Stroke::new(2.0, ui.visuals().strong_text_color())
+    } else {
+        Stroke::new(1.0, SWATCH_EDGE)
+    };
+    ui.painter().rect(rect, 2.0, fill, edge, StrokeKind::Inside);
+    if in_use {
+        let at = |x: f32, y: f32| rect.min + rect.size() * vec2(x, y);
+        let tick = vec![at(0.25, 0.5), at(0.42, 0.7), at(0.75, 0.3)];
+        let colour = mark_on([r, g, b]);
+        ui.painter().add(Shape::line(tick, (2.5, colour)));
+    }
+    response.on_hover_text(name)
+}
+
+/// Black or white, whichever is easier to see on this colour.
+fn mark_on(rgb: [u8; 3]) -> Color32 {
+    // The luminance at which both have the same contrast, as WCAG defines it.
+    if luminance(rgb) > 0.179 {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    }
+}
+
+/// The relative luminance that WCAG defines, from 0 to 1.
+fn luminance(rgb: [u8; 3]) -> f32 {
+    let [r, g, b] = rgb.map(egui::ecolor::linear_f32_from_gamma_u8);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 /// Turns a typed number into a change, unless it is out of range.
@@ -476,4 +529,18 @@ fn number_box(ui: &mut Ui, now: f64) -> Option<f64> {
     ui.data_mut(|data| data.remove::<String>(id));
     let entered = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
     entered.then(|| text.trim().parse().unwrap_or(0.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tick_can_be_seen_on_every_desktop_colour() {
+        for rgb in DESKTOP_COLOURS {
+            let mark = luminance(mark_on(rgb).to_array()[..3].try_into().unwrap());
+            let (a, b) = (mark + 0.05, luminance(rgb) + 0.05);
+            assert!(a.max(b) / a.min(b) >= 4.5, "{rgb:?}");
+        }
+    }
 }
