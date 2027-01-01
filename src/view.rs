@@ -1,0 +1,243 @@
+//! The window on a drawing: its zoom, paper and scroll position, ported from `!Draw` 1.47.
+//!
+//! Most changes are also kept in [`NewDrawing`], for drawings started later.
+
+use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject};
+use crate::paper::{LimitCorner, Paper, PaperSize, Printer};
+use crate::path_entry::Coord;
+use crate::render::ViewTransform;
+use crate::zoom::{Viewport, Zoom, ZoomFactor};
+use kurbo::Affine;
+
+/// Size and scroll position of a window when it opens (`0x3a254`).
+const NEW_WINDOW: Viewport = Viewport {
+    width: 500,
+    height: 400,
+    scroll_x: 0,
+    scroll_y: 1488,
+};
+
+/// The settings a new drawing starts with (`0x3ba80`). They last until the program ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewDrawing {
+    pub paper_size: PaperSize,
+    pub landscape: bool,
+    pub limits_shown: bool,
+    pub zoom: ZoomFactor,
+    pub zoom_locked: bool,
+}
+
+impl Default for NewDrawing {
+    fn default() -> Self {
+        Self {
+            paper_size: PaperSize::A4,
+            landscape: false,
+            limits_shown: false,
+            zoom: ZoomFactor::ONE,
+            zoom_locked: false,
+        }
+    }
+}
+
+/// Something chosen from a menu, or with a key or the mouse. Areas are in Draw units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewCommand {
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    ZoomPrevious,
+    SetZoom(ZoomFactor),
+    ZoomToBox(DrawBBox),
+    /// Zoom lock in the menu.
+    ToggleZoomLock,
+    /// `^L`, which does not affect new drawings (`0x1cbf4`).
+    ToggleZoomLockByKey,
+    ToggleLimitsShown,
+    /// Reset in the Paper limits menu.
+    TogglePrinterLimits,
+    SetLandscape(bool),
+    SetPaperSize(PaperSize),
+    MoveLimits(LimitCorner, Coord),
+    SetOuterLimits(DrawBBox),
+    SetInnerLimits(DrawBBox),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct View {
+    zoom: Zoom,
+    paper: Paper,
+    window: Viewport,
+}
+
+impl View {
+    /// A window on a new, empty drawing (`0xac5c`, `0xb0dc`).
+    pub fn new(defaults: &NewDrawing, printer: &Printer) -> Self {
+        let mut zoom = Zoom::default();
+        zoom.set(defaults.zoom);
+        zoom.locked = defaults.zoom_locked;
+        let mut view = Self {
+            zoom,
+            paper: Paper::new(
+                defaults.paper_size,
+                defaults.landscape,
+                defaults.limits_shown,
+                printer,
+            ),
+            window: NEW_WINDOW,
+        };
+        view.keep_on_sheet();
+        view
+    }
+
+    /// A window on a drawing that was loaded (`0x164a8`).
+    ///
+    /// The zoom saved in the drawing is also used for new drawings, but not its paper
+    /// or Zoom lock. Without saved settings, the paper is chosen to fit.
+    pub fn open(document: &DrawDocument, defaults: &mut NewDrawing, printer: &Printer) -> Self {
+        let mut view = Self::new(defaults, printer);
+        let options = document.objects.iter().find_map(|object| match object {
+            DrawObject::Options(options) => Some(options),
+            _ => None,
+        });
+        if let Some(options) = options {
+            view.paper.load(options, printer);
+            view.change_zoom(defaults, |zoom| zoom.load(options));
+        } else {
+            view.paper.fit(document.bbox.x1, document.bbox.y1, printer);
+            view.keep_on_sheet();
+        }
+        view
+    }
+
+    pub fn zoom(&self) -> &Zoom {
+        &self.zoom
+    }
+
+    pub fn paper(&self) -> &Paper {
+        &self.paper
+    }
+
+    pub fn window(&self) -> Viewport {
+        self.window
+    }
+
+    pub fn apply(&mut self, command: ViewCommand, defaults: &mut NewDrawing, printer: &Printer) {
+        match command {
+            ViewCommand::ZoomIn => self.change_zoom(defaults, Zoom::zoom_in),
+            ViewCommand::ZoomOut => self.change_zoom(defaults, Zoom::zoom_out),
+            ViewCommand::ZoomReset => self.change_zoom(defaults, Zoom::reset),
+            ViewCommand::ZoomPrevious => self.change_zoom(defaults, Zoom::toggle_previous),
+            ViewCommand::SetZoom(factor) => self.change_zoom(defaults, |zoom| zoom.set(factor)),
+            ViewCommand::ZoomToBox(area) => {
+                self.window = self.zoom.zoom_to_box(area, self.window);
+                defaults.zoom = self.zoom.factor();
+            }
+            ViewCommand::ToggleZoomLock => {
+                self.zoom.locked = !self.zoom.locked;
+                defaults.zoom_locked = self.zoom.locked;
+            }
+            ViewCommand::ToggleZoomLockByKey => self.zoom.locked = !self.zoom.locked,
+            ViewCommand::ToggleLimitsShown => {
+                self.paper.toggle_shown();
+                defaults.limits_shown = self.paper.is_shown();
+            }
+            // New drawings always start with the printer's limits.
+            ViewCommand::TogglePrinterLimits => self.paper.toggle_printer_limits(printer),
+            ViewCommand::SetLandscape(landscape) => {
+                self.paper.set_landscape(landscape, printer);
+                defaults.landscape = landscape;
+            }
+            ViewCommand::SetPaperSize(size) => {
+                self.paper.set_size(size, printer);
+                defaults.paper_size = size;
+            }
+            ViewCommand::MoveLimits(corner, to) => self.paper.move_limits(corner, to),
+            ViewCommand::SetOuterLimits(limits) => self.paper.set_outer_limits(limits),
+            ViewCommand::SetInnerLimits(limits) => self.paper.set_inner_limits(limits, printer),
+        }
+        self.keep_on_sheet();
+    }
+
+    /// Changes the size of the window, in OS units. The top left stays in place.
+    pub fn resize(&mut self, width: i32, height: i32) {
+        self.window.width = width;
+        self.window.height = height;
+        self.keep_on_sheet();
+    }
+
+    /// Scrolls to the right and up, in OS units.
+    pub fn scroll_by(&mut self, x: i32, y: i32) {
+        self.window.scroll_x = self.window.scroll_x.saturating_add(x);
+        self.window.scroll_y = self.window.scroll_y.saturating_add(y);
+        self.keep_on_sheet();
+    }
+
+    /// Width and height of the sheet at this zoom, in OS units (`0x81f4`).
+    ///
+    /// Rounded up to whole RISC OS pixels, which are 2 units.
+    pub fn sheet_size(&self) -> (i32, i32) {
+        let sheet = self.paper.sheet();
+        let size = |length: i32| {
+            let length = (f64::from(length) * self.scale()) as i32;
+            (length + 1) & !1
+        };
+        (size(sheet.x1), size(sheet.y1))
+    }
+
+    /// The point in the drawing at a distance right and down from the top left of the
+    /// window, in OS units.
+    pub fn to_drawing(&self, x: f64, y: f64) -> Coord {
+        (
+            ((f64::from(self.window.scroll_x) + x) / self.scale()) as i32,
+            ((f64::from(self.window.scroll_y) - y) / self.scale()) as i32,
+        )
+    }
+
+    /// Maps the drawing to the pixels of the window.
+    ///
+    /// The sheet always starts on a whole pixel.
+    pub fn transform(&self, pixels_per_os_unit: f64) -> ViewTransform {
+        let scale = self.scale() * pixels_per_os_unit;
+        let origin = |scroll: i32| (f64::from(scroll) * pixels_per_os_unit).round();
+        ViewTransform {
+            affine: Affine::translate((
+                -origin(self.window.scroll_x),
+                origin(self.window.scroll_y),
+            )) * Affine::scale_non_uniform(scale, -scale),
+            scale: scale as f32,
+        }
+    }
+
+    /// OS units per Draw unit.
+    fn scale(&self) -> f64 {
+        self.zoom.factor().value() / DRAW_UNITS_PER_OS_UNIT
+    }
+
+    fn change_zoom(&mut self, defaults: &mut NewDrawing, change: impl FnOnce(&mut Zoom)) {
+        let from = self.zoom.factor();
+        // The middle of what can be seen of the sheet stays in place.
+        let (width, height) = self.sheet_size();
+        let seen = Viewport {
+            width: self.window.width.min(width),
+            height: self.window.height.min(height),
+            ..self.window
+        };
+        change(&mut self.zoom);
+        let moved = seen.rezoomed(from, self.zoom.factor());
+        self.window.scroll_x = moved.scroll_x;
+        self.window.scroll_y = moved.scroll_y;
+        defaults.zoom = self.zoom.factor();
+        self.keep_on_sheet();
+    }
+
+    /// Does what the Wimp does when a window is opened beyond the edge of the sheet.
+    ///
+    /// The Wimp also makes the window smaller if the sheet does not fill it. Here the
+    /// sheet stays at the top left.
+    fn keep_on_sheet(&mut self) {
+        let (width, height) = self.sheet_size();
+        let window = &mut self.window;
+        window.scroll_x = window.scroll_x.min(width - window.width).max(0);
+        window.scroll_y = window.scroll_y.max(window.height).min(height);
+    }
+}

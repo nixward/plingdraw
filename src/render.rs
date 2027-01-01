@@ -1,11 +1,16 @@
 //! 2D vector rasterizer for `DrawDocument` backed by `kurbo` + `tiny-skia`.
 
-use crate::drawfile::{CapStyle, DrawDocument, DrawObject, JoinStyle, PathObject, WindingRule};
+use crate::drawfile::{
+    CapStyle, DrawBBox, DrawDocument, DrawObject, JoinStyle, PathObject, WindingRule,
+};
 use kurbo::{Affine, PathEl, Point, Rect};
 use tiny_skia::{
     FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapMut, Stroke, StrokeDash,
     Transform,
 };
+
+/// Colour of the `papermargin` icon in `!Draw`'s `paper` window template.
+const PAPER_MARGIN: [u8; 3] = [0xdd, 0xdd, 0xdd];
 
 /// Viewport transform mapping RISC OS Draw units (Y-up) into pixel space (Y-down).
 #[derive(Debug, Clone, Copy)]
@@ -63,6 +68,53 @@ pub fn render_document_to_pixmap(
     ));
     render_objects(&mut pixmap.as_mut(), &doc.objects, view);
     Some(pixmap)
+}
+
+/// Draws the paper limits, which go below the objects (`0xe600`).
+///
+/// There is a strip along each edge, from the outer limits to the inner ones. Both ends
+/// are included, so a printer without margins still gives a line one pixel wide.
+pub fn render_paper_limits(
+    pixmap: &mut PixmapMut<'_>,
+    outer: DrawBBox,
+    inner: DrawBBox,
+    view: ViewTransform,
+) {
+    // The pixel that holds each corner. The allowance is for rounding in the transform.
+    let pixel = |x: i32, y: i32| {
+        let point = view.map_point(Point::new(f64::from(x), f64::from(y)));
+        (
+            (point.x + 1e-6).floor() as i32,
+            (point.y - 1e-6).ceil() as i32 - 1,
+        )
+    };
+    let (outer_left, outer_bottom) = pixel(outer.x0, outer.y0);
+    let (outer_right, outer_top) = pixel(outer.x1, outer.y1);
+    let (inner_left, inner_bottom) = pixel(inner.x0, inner.y0);
+    let (inner_right, inner_top) = pixel(inner.x1, inner.y1);
+
+    let (width, height) = (pixmap.width() as i32, pixmap.height() as i32);
+    let mut paint = Paint {
+        anti_alias: false,
+        ..Paint::default()
+    };
+    let [r, g, b] = PAPER_MARGIN;
+    paint.set_color_rgba8(r, g, b, 255);
+    let mut strip = |x0: i32, y0: i32, x1: i32, y1: i32| {
+        let (left, right) = (x0.min(x1).max(0), x0.max(x1).min(width - 1));
+        let (top, bottom) = (y0.min(y1).max(0), y0.max(y1).min(height - 1));
+        if left <= right && top <= bottom {
+            let edges = [left, top, right + 1, bottom + 1].map(|edge| edge as f32);
+            if let Some(rect) = tiny_skia::Rect::from_ltrb(edges[0], edges[1], edges[2], edges[3]) {
+                pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+            }
+        }
+    };
+    // `!Draw` stops each strip a pixel short of the next, which looks the same.
+    strip(outer_left, outer_bottom, outer_right, inner_bottom);
+    strip(inner_right, outer_bottom, outer_right, outer_top);
+    strip(outer_left, outer_top, outer_right, inner_top);
+    strip(outer_left, outer_bottom, inner_left, outer_top);
 }
 
 pub fn render_objects(pixmap: &mut PixmapMut<'_>, objects: &[DrawObject], view: ViewTransform) {

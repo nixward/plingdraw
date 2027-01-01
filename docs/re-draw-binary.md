@@ -149,11 +149,11 @@ simplified. The previous pair is at `+0x3C` and `+0x40`, and starts at 1:1.
   one with the smallest multiplier is used. If none fits, the zoom stays as it is, but the window still moves to
   the box. A box with no width or no height does nothing.
 - **Scrolling (`0xBB48`):** the middle of the window stays in place. Positions are truncated.
-- Each change is also kept for new diagrams (`0xB72C`). This is not ported yet.
+- Each change is also kept for new diagrams: see [New diagrams](#new-diagrams).
 
 ## Paper limits
 
-Implemented in `src/paper.rs`, except for drawing them. **From the code only**: none of it has been tried in
+Implemented in `src/paper.rs`, and drawn by `render_paper_limits` in `src/render.rs`. **From the code only**: none of it has been tried in
 the live program.
 
 | Document offset | Contents |
@@ -183,8 +183,32 @@ Option bit 0 is Show, bit 4 is Landscape, and bit 8 is Reset, which means that t
 - **Opening a file with no Options object in a new window (`0x16330`):** picks the smallest sheet of each
   orientation that holds the top right of the drawing, then the one whose corner is nearer. If equal, landscape.
 - **Drawing (`0xE600`):** four filled strips between the outer and inner limits, each at least a pixel
-  wide, in the colour of the `papermargin` icon.
-- Changes in the menu are also kept for new diagrams (`0x1BD08`, `0x1BD90`). This is not ported yet.
+  wide, in the colour of the `papermargin` icon. They are drawn before the objects (`0x8DDC`). Both edges of a
+  strip are included, so without margins there is a line one pixel wide.
+- Changes in the menu are also kept for new diagrams: see [New diagrams](#new-diagrams).
+
+## New diagrams
+
+Implemented in `src/view.rs`. **From the code only**: none of it has been tried in the live program.
+
+The settings for new diagrams are at `0x3BA80`, in the layout of the Options object. They start as the
+[startup defaults](#startup-defaults), and these actions change them:
+
+| Action | Address | Kept for new diagrams |
+|---|---|---|
+| Any change of zoom, including the zoom of a file when it is opened | `0xB72C` | Multiplier and divider |
+| Zoom lock in the menu | `0x1BDEC` | The lock |
+| `^L` | `0x1CBF4` | Nothing |
+| Paper size | `0x1BD08` | The size |
+| Show, Portrait, Landscape | `0x1BD90` | That option |
+| Reset | `0x1BD90` | Stored, but new diagrams always start with it set (`0xAE18`) |
+
+- A new window takes its zoom and lock from there, and its previous zoom is 1:1 (`0xB25C`).
+- It opens 500 by 400 OS units in size, scrolled to (0, 1488) (`0x3A254`). That is the top of landscape A4 at 1:1. The
+  Wimp keeps it on the sheet, whose size is rounded out to whole pixels (`0x81F4`).
+- The grid, toolbox and entry mode are kept in the same way, but that is not ported yet.
+- Clicks and drags that move the limits snap to the grid if it is locked. The app does not do this yet,
+  because the grid is not connected to it.
 
 ## Rectangle and ellipse entry
 

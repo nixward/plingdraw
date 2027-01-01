@@ -56,6 +56,10 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Paper limits: limits that were moved are not saved | `0x1449C` | `Paper::store` in `src/paper.rs` | Code | None |
 | Paper limits: landscape paper with a landscape page in the printer gives portrait limits | `0xBC38` | `use_printer_limits` in `src/paper.rs` | Code | None |
 | Paper: an unknown size in a file counts as A4, with no size ticked in the menu | `0xBC7C` | `Paper::sheet` in `src/paper.rs` | Code | `stage3_unknown_paper_size_is_a4_like_draw` |
+| New drawings: opening a file changes the zoom of new drawings, but not their paper or Zoom lock | `0xB72C` | `View::open` in `src/view.rs` | Code | `stage4_opening_a_drawing_keeps_only_its_zoom_for_new_ones_like_draw` |
+| New drawings: Zoom lock is kept for them if chosen in the menu, but not with `^L` | `0x1CBF4` | `View::apply` in `src/view.rs` | Code | `stage4_zoom_lock_by_key_is_not_kept_for_new_drawings_like_draw` |
+| New drawings: portrait A4 opens part of the way down, at the height of landscape A4 | `0x3A254` | `NEW_WINDOW` in `src/view.rs` | Code | `stage4_the_window_stays_on_the_sheet` |
+| Paper limits without margins: the top and right lines can be just off the sheet, so they cannot be seen | `0xE600` | `render_paper_limits` in `src/render.rs`, `View::sheet_size` in `src/view.rs` | Code | None |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
 when the part is ported.
