@@ -1,7 +1,7 @@
 # How `plingdraw` was developed
 
 This document describes how the app was built, how it differs from RISC OS `!Draw`, and what was fixed and improved on
-the way. It covers all 124 commits from 31 December 2026 to 1 January 2027, up to `8a5a03e`.
+the way. It covers all 127 commits from 31 December 2026 to 1 January 2027, up to `0c4a446`.
 
 It is a summary. The details are kept in:
 
@@ -17,9 +17,9 @@ saves the same DrawFiles.
 
 - **Compatibility:** files saved by `!Draw` are saved again byte for byte, apart from the tool that was in use, which
   the test does not compare. A drawing with every type of object, saved by the port, loads in the real `!Draw` without errors.
-- **Differences:** 16 mistakes in `!Draw` are fixed, and 23 of its quirks were changed to help users. 48 other quirks
+- **Differences:** 16 mistakes in `!Draw` are fixed, and 23 of its quirks were changed to help users. 50 other quirks
   are still copied. The keys and menus follow current Linux programs.
-- **Tests:** 404 pass. One more is ignored because it only writes the file for the check in `!Draw`.
+- **Tests:** 416 pass. One more is ignored because it only writes the file for the check in `!Draw`.
 - **Not confirmed:** some behaviour was only read from the code of `!Draw`, and much of the app has only been tested
   without a window. See [What has been checked](#what-has-been-checked).
 
@@ -73,6 +73,7 @@ Times are local (UTC+11).
 | 1 Jan, 15:26–15:41 | Review of every quirk, with 22 changed in a commit each | `2ab9c42`–`080c3ac` | 382 |
 | 1 Jan, 17:39 | Licences of the crates and fonts in the package | `e151f03` | 382 |
 | 1 Jan, 17:43–18:22 | Known gaps: desktop scaling, editing text in a window, tagged objects, text columns, saving parts of a drawing, clipboard, windows, printing | `5153c1a`–`8a5a03e` | 404 |
+| 1 Jan, to 18:38 | Known gaps: typed amounts for rotating and scaling, several views of a drawing | `65b3dde`–`0c4a446` | 416 |
 
 ### Decisions that shaped the app
 
@@ -112,7 +113,7 @@ font is a stretched DejaVu Sans Mono, which takes the same space but does not lo
 
 ### Quirks that are copied
 
-48 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
+50 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
 `!Draw`, they need something that a DrawFile cannot hold, or a change would hardly help anyone. For example:
 
 - Rotating a path also moves it one unit down and left each time.
@@ -248,6 +249,7 @@ pixels in some screen modes, and whether rotating by hand follows a locked grid 
 | Clipboard and Convert to path | Most of undo, except rotation, moves, changing tool and clicks with Adjust |
 | Text areas, line caps and tagged objects | How sprites are drawn |
 | Inserting files, and loading a file from the port | Opening files |
+| | Several windows on a drawing |
 
 Even for features in the first column, some details are only from the code.
 [re-draw-binary.md](re-draw-binary.md) says which.
@@ -259,10 +261,11 @@ editing text and the selection of single columns have only been tested without a
 ## Known gaps
 
 - `!Draw` 1.46, in the ROM of RISC OS 5.30, is a different build from 1.47. It is not known whether it behaves differently.
-- Printing was only tried by printing to a file, and not with a printer.
+  There is nothing to port until a difference is found, which needs the same sessions in both. The port follows 1.47.
+- Printing was only tried by printing to a file, and not with a printer. None was set up on the computer used.
 
 ## Sources
 
 This document was written from the Git history, the other documents in this folder and the saved logs of the sessions with
 the AI agents. The logs are not in the repository. What they say about checks by hand may be incomplete, and the test count is
-from a run at `8a5a03e`.
+from a run at `0c4a446`.
