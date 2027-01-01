@@ -117,10 +117,14 @@ impl Driver {
     }
 
     fn click(&mut self, at: Pos2) {
+        self.click_with(at, PointerButton::Primary);
+    }
+
+    fn click_with(&mut self, at: Pos2, button: PointerButton) {
         for pressed in [true, false] {
             let event = Event::PointerButton {
                 pos: at,
-                button: PointerButton::Primary,
+                button,
                 pressed,
                 modifiers: NONE,
             };
@@ -608,4 +612,49 @@ fn stage4_every_menu_opens_and_has_its_commands() {
         let found = |(text, _): &(String, _)| text.starts_with(command);
         assert!(driver.labels.iter().any(found), "{menu}: {command}");
     }
+}
+
+#[test]
+fn stage4_the_middle_button_opens_a_menu_about_the_object_there() {
+    let mut driver = Driver::with_squares();
+    let menu = PointerButton::Middle;
+    let is_open = |driver: &Driver| driver.labels.iter().any(|(text, _)| text == "Duplicate");
+    let at = on_screen(&driver, 1);
+    driver.click_with(at, menu);
+    assert!(is_open(&driver));
+    assert_eq!(driver.picked(), [2]);
+    driver.choose("Bring to front");
+    assert_eq!(driver.corners(), [BOXES[0], BOXES[2], BOXES[1]]);
+    assert!(!is_open(&driver));
+
+    // It does not change a selection, and Escape closes it.
+    let at = on_screen(&driver, 0);
+    driver.click_with(at, menu);
+    assert_eq!(driver.picked(), [3]);
+    assert!(is_open(&driver));
+    driver.key(NONE, Key::Escape);
+    driver.frames();
+    assert!(!is_open(&driver));
+    assert_eq!(driver.picked(), [3]);
+
+    // So does a click outside it.
+    driver.click_with(at, menu);
+    assert!(is_open(&driver));
+    let outside = at - egui::vec2(20.0, 20.0);
+    driver.click(outside);
+    assert!(!is_open(&driver));
+
+    // Nothing is selected or recorded where there is nothing.
+    let mut driver = Driver::new();
+    driver.click_with(pos2(300.0, 300.0), menu);
+    assert!(is_open(&driver) && !driver.app.can_undo());
+}
+
+#[test]
+fn stage4_escape_closes_a_menu_of_the_menu_bar() {
+    let mut driver = Driver::with_squares();
+    driver.choose("Edit");
+    driver.key(NONE, Key::Escape);
+    driver.frames();
+    assert!(driver.labels.iter().all(|(text, _)| text != "Duplicate"));
 }

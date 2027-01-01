@@ -31,6 +31,7 @@ use crate::toolbox::{self, Choice, Icons, toolbox};
 use crate::transform::{TEXT_AREA, union};
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
+use egui::menu::{MenuRoot, MenuRootManager};
 use egui::scroll_area::ScrollBarVisibility;
 use egui::style::ScrollStyle;
 use egui::{
@@ -189,6 +190,8 @@ pub struct PlingDrawApp {
     /// Where the pointer last was in the window, from the top left.
     pointer: Vec2,
     drag: Option<Drag>,
+    /// The menu at the pointer, if it is open.
+    context_menu: MenuRootManager,
     /// When a drag at the edge can scroll the window again.
     next_edge_scroll: f64,
     last_press: Option<Press>,
@@ -240,6 +243,7 @@ impl Default for PlingDrawApp {
             canvas_rect: egui::Rect::ZERO,
             pointer: Vec2::ZERO,
             drag: None,
+            context_menu: MenuRootManager::default(),
             next_edge_scroll: 0.0,
             last_press: None,
             canvas: None,
@@ -918,8 +922,10 @@ impl PlingDrawApp {
                             return true;
                         }
                         Key::Escape => {
+                            // Otherwise it closes a menu.
+                            let used = self.is_entering() || self.select.is_dragging();
                             self.cancel();
-                            return true;
+                            return used;
                         }
                         _ => {}
                     }
@@ -1594,6 +1600,7 @@ impl PlingDrawApp {
         let response = ui.interact(rect, ui.id().with("canvas"), Sense::click_and_drag());
         self.mouse(ui, rect, &response);
         self.finish_drop(ui, rect);
+        self.show_context_menu(ui, rect, &response);
         if (response.hovered() || response.dragged())
             && let Some(at) = ui.input(|input| input.pointer.latest_pos())
         {
@@ -1630,6 +1637,49 @@ impl PlingDrawApp {
                 area.left_bottom(),
             ];
             skeleton(&painter, &[corners.to_vec()], true);
+        }
+    }
+
+    /// Shows a menu at the pointer when the middle button is pressed, which is MENU in RISC OS.
+    /// The right button is ADJUST, as in `!Draw`.
+    fn show_context_menu(&mut self, ui: &Ui, rect: egui::Rect, response: &egui::Response) {
+        let pressed = ui.input(|input| {
+            let pointer = &input.pointer;
+            let at = pointer.interact_pos().filter(|_| pointer.any_pressed());
+            at.map(|at| (at, pointer.button_pressed(PointerButton::Middle)))
+        });
+        if let Some((at, middle)) = pressed {
+            let inside = |root: &MenuRoot| root.menu_state.read().area_contains(at);
+            if !self.context_menu.as_ref().is_some_and(inside) {
+                *self.context_menu = None;
+                if middle && response.contains_pointer() && self.drag.is_none() {
+                    self.select_for_menu(pointer_in(&self.view, rect, at).at);
+                    *self.context_menu = Some(MenuRoot::new(at, response.id));
+                }
+            }
+        }
+        let mut menu = std::mem::take(&mut self.context_menu);
+        menu.show(response, |ui| {
+            let mut chosen = None;
+            self.clipboard_items(ui, &mut chosen);
+            ui.separator();
+            self.arrange_items(ui, &mut chosen);
+            self.run_chosen(ui, chosen);
+        });
+        self.context_menu = menu;
+    }
+
+    /// Selects the object here, so that the menu is about it, unless something is selected.
+    fn select_for_menu(&mut self, at: Coord) {
+        if self.tool != Tool::Select || !self.select.selection().is_empty() {
+            return;
+        }
+        let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
+        let scale = HitScale::new(self.view.zoom().factor().value());
+        let step = self.select.press(objects, at, scale);
+        // Nothing may have been there.
+        if let Some(step) = step.filter(|_| !self.select.selection().is_empty()) {
+            self.history.push(step);
         }
     }
 

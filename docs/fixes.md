@@ -198,7 +198,12 @@ look for them. The commands do the same as in `!Draw`. The menus are in `src/app
 | The rest of Select | Object, with Front and Back named Bring to front and Send to back |
 | Style | Style, and the panel beside the drawing |
 
-- **Test:** `stage4_every_menu_opens_and_has_its_commands`.
+The middle button, which is Menu in RISC OS, opens a short menu at the pointer with the clipboard and the order of
+objects. If nothing is selected, it first selects the object there. The right button is still Adjust.
+`PlingDrawApp::show_context_menu` in `src/app.rs`.
+
+- **Tests:** `stage4_every_menu_opens_and_has_its_commands`,
+  `stage4_the_middle_button_opens_a_menu_about_the_object_there`.
 
 ## Hints added to the window
 
