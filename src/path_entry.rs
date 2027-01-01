@@ -50,6 +50,15 @@ pub struct PathTool {
     pub closed: bool,
 }
 
+/// The points that are marked while a path is being entered.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EntryMarks {
+    /// The ends that have been placed, which leaves out the one that follows the pointer.
+    pub ends: Vec<Coord>,
+    /// The control points that can still change, each after the end that it belongs to.
+    pub handles: Vec<(Coord, Coord)>,
+}
+
 /// A path being entered.
 #[derive(Debug, Clone)]
 pub struct PathEntry {
@@ -82,6 +91,29 @@ impl PathEntry {
     /// The path so far, including the segment that follows the pointer.
     pub fn preview(&self) -> BezPath {
         to_bez_path(&self.elements)
+    }
+
+    /// The points to mark (`0xf0b0`).
+    pub fn marks(&self) -> EntryMarks {
+        let following = usize::from(self.start.is_some());
+        let placed = &self.elements[..self.elements.len() - following];
+        let mut handles = Vec::new();
+        if self.start.is_some()
+            && let Some(&before) = placed.last()
+        {
+            if let (Some(from), Some(&Element::Curve(c1, ..))) =
+                (before.end(), self.elements.last())
+            {
+                handles.push((from, c1));
+            }
+            if let Element::Curve(_, c2, to) = before {
+                handles.push((to, c2));
+            }
+        }
+        EntryMarks {
+            ends: placed.iter().filter_map(|element| element.end()).collect(),
+            handles,
+        }
     }
 
     /// Moves the end of the last segment to the pointer (`0x1eb64`).

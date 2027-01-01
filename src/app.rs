@@ -2516,6 +2516,7 @@ impl PlingDrawApp {
         }
         if let Some(path) = self.draw.preview() {
             self.path_skeleton(painter, origin, path);
+            self.entry_marks(painter, origin);
         }
         self.points_overlay(painter, origin);
         if let Some(caret) = self.text.caret(&self.fonts) {
@@ -2528,6 +2529,22 @@ impl PlingDrawApp {
             painter.line_segment([bottom, top], stroke);
             painter.line_segment([bottom - ends, bottom + ends], stroke);
             painter.line_segment([top - ends, top + ends], stroke);
+        }
+    }
+
+    /// Marks the points of the path being entered (`0xf0b0`).
+    fn entry_marks(&self, painter: &Painter, origin: Pos2) {
+        let at = |(x, y): Coord| self.on_screen(origin, x.into(), y.into());
+        let marks = self.draw.marks();
+        let handles = marks.handles.iter();
+        let handles: Vec<_> = handles.map(|&(end, c)| vec![at(end), at(c)]).collect();
+        skeleton(painter, &handles, false);
+        // The ends come last, as a control point can be in the same place.
+        for (_, control) in marks.handles {
+            point_mark(painter, at(control), CONTROL_POINT);
+        }
+        for end in marks.ends {
+            point_mark(painter, at(end), END_POINT);
         }
     }
 
@@ -2571,16 +2588,13 @@ impl PlingDrawApp {
         skeleton(painter, &handles, false);
         // The start of a closed path is under its end, so the picked mark comes last.
         marks.sort_by_key(|&(_, _, picked)| picked);
-        let size = Vec2::splat(HANDLE_SIZE as f32 / OS_UNITS_PER_POINT);
         for (kind, at, picked) in marks {
             let colour = match kind {
                 _ if picked => SELECTION,
                 PointKind::End => END_POINT,
                 PointKind::Control1 | PointKind::Control2 => CONTROL_POINT,
             };
-            let mark = egui::Rect::from_center_size(at, size);
-            let kind = egui::StrokeKind::Inside;
-            painter.rect(mark, 0.0, colour, (1.0, SKELETON), kind);
+            point_mark(painter, at, colour);
         }
     }
 
@@ -3405,6 +3419,14 @@ fn ticked_item(ui: &mut Ui, ticked: bool, text: &str, command: Command) -> bool 
 fn has_group(objects: &[DrawObject], selection: &Selection) -> bool {
     let mut selected = selection.objects().iter().filter_map(|&i| objects.get(i));
     selected.any(|object| matches!(object, DrawObject::Group(_)))
+}
+
+/// The square on a point of a path (`0xeb98`).
+fn point_mark(painter: &Painter, at: Pos2, colour: Color32) {
+    let size = Vec2::splat(HANDLE_SIZE as f32 / OS_UNITS_PER_POINT);
+    let mark = egui::Rect::from_center_size(at, size);
+    let kind = egui::StrokeKind::Inside;
+    painter.rect(mark, 0.0, colour, (1.0, SKELETON), kind);
 }
 
 fn skeleton(painter: &Painter, lines: &[Vec<Pos2>], closed: bool) {

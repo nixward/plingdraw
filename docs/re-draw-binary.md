@@ -403,6 +403,11 @@ and `+0x90` its first segment. `+0x20` bit 0 is curved and bit 1 is closed.
 | Move | `0x13760` | From state 3 up, end the subpath |
 | Double-click, Return | `0x12F7C` | End the subpath and complete the object |
 
+The path is drawn in thin lines, with the same squares as in [path edit](#path-edit) on the points already placed, but not
+on the end that follows the pointer (`0xF0B0`). The control points that can still change have squares and lines too: the
+first one of the last segment, and the second one of the segment before. Rectangles and ellipses have no squares
+(`0xF810`). This is from the code only. `PathEntry::marks` in `src/path_entry.rs`.
+
 In the app, `src/draw_tool.rs` connects these tools and the shapes to the mouse and keys. Changing from a path tool to
 another kind of tool completes the path, as for shapes (`0x8774`, from the code only). ADJUST completes the path and
 goes on to edit it: see [Path edit](#path-edit). The app starts with the Select tool and Auto-close off, not with closed lines.

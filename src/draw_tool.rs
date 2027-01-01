@@ -5,7 +5,7 @@
 
 use crate::drawfile::PathObject;
 use crate::history::Tool;
-use crate::path_entry::{Coord, PathEntry};
+use crate::path_entry::{Coord, EntryMarks, PathEntry};
 use crate::shape_entry::ShapeEntry;
 use crate::style::PathLook;
 use kurbo::BezPath;
@@ -127,6 +127,14 @@ impl DrawTool {
             Some(Entry::Path(path)) if !path.is_empty() => Some(path.preview()),
             Some(Entry::Shape(shape)) => shape.preview(),
             _ => None,
+        }
+    }
+
+    /// The points of the path to mark. Shapes have none (`0xf810`).
+    pub fn marks(&self) -> EntryMarks {
+        match &self.entry {
+            Some(Entry::Path(path)) => path.marks(),
+            _ => EntryMarks::default(),
         }
     }
 }

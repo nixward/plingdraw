@@ -27,3 +27,4 @@
 
 - Curves with dashes of 0, which are dots, froze the program and used up the memory.
 - So did objects in damaged files with very large coordinates, and selecting one with a very large box.
+- The points already placed had no boxes while a line or curve was being drawn.

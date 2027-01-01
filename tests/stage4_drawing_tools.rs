@@ -3,7 +3,7 @@
 //! What the tools draw is tested against `!Draw` in `stage3_path_entry.rs` and
 //! `stage3_shape_entry.rs`. These tests are about the mouse, the keys, undo and styles.
 
-use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2};
+use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, pos2};
 use kurbo::PathEl;
 use plingdraw::app::PlingDrawApp;
 use plingdraw::drawfile::{DrawColor, DrawDocument, DrawObject, OptionsObject, PathObject};
@@ -28,6 +28,7 @@ struct Driver {
     ctx: egui::Context,
     time: f64,
     labels: Vec<(String, egui::Rect)>,
+    shapes: Vec<egui::Shape>,
 }
 
 impl Driver {
@@ -37,6 +38,7 @@ impl Driver {
             ctx: egui::Context::default(),
             time: 0.0,
             labels: Vec::new(),
+            shapes: Vec::new(),
         };
         driver.frames();
         driver
@@ -68,6 +70,7 @@ impl Driver {
             _ => None,
         });
         self.labels = labels.collect();
+        self.shapes = output.shapes.into_iter().map(|s| s.shape).collect();
     }
 
     fn frames(&mut self) {
@@ -118,6 +121,16 @@ impl Driver {
                 other => panic!("not a path: {other:?}"),
             })
             .collect()
+    }
+
+    /// The middles of the marks in the drawing with this colour.
+    fn marks(&self, colour: Color32) -> Vec<Pos2> {
+        let canvas = self.app.canvas_rect();
+        let marks = self.shapes.iter().filter_map(|shape| match shape {
+            egui::Shape::Rect(rect) if rect.fill == colour => Some(rect.rect.center()),
+            _ => None,
+        });
+        marks.filter(|&at| canvas.contains(at)).collect()
     }
 
     /// Where a point of the window is in the drawing.
@@ -371,4 +384,48 @@ fn stage4_saving_completes_the_path_and_keeps_the_tool() {
     // Open curves.
     assert_eq!(options.map(|o: &OptionsObject| o.entry_mode), Some(1 << 2));
     assert!(!driver.app.is_modified());
+}
+
+#[test]
+fn stage4_placed_points_have_marks_while_a_path_is_entered() {
+    const END: Color32 = Color32::from_rgb(0, 0xbb, 0xff);
+    const CONTROL: Color32 = Color32::from_rgb(0xff, 0xbb, 0);
+    let near = |found: &[Pos2], wanted: &[Pos2]| {
+        found.len() == wanted.len() && found.iter().zip(wanted).all(|(a, b)| a.distance(*b) < 1.0)
+    };
+
+    let mut driver = Driver::with_tool(CTRL, Key::F9);
+    driver.click(A);
+    driver.click(B);
+    driver.frame(NONE, vec![Event::PointerMoved(C)]);
+    // Not the end that follows the pointer.
+    let ends = driver.marks(END);
+    assert!(near(&ends, &[A, B]), "{ends:?}");
+    assert!(driver.marks(CONTROL).is_empty());
+    driver.key(NONE, Key::Delete);
+    assert!(near(&driver.marks(END), &[A]));
+    driver.click(B);
+    driver.key(NONE, Key::Enter);
+    driver.frames();
+    assert!(driver.marks(END).is_empty());
+
+    // Of a curve, also the control points that change as the pointer moves.
+    let mut driver = Driver::with_tool(CTRL, Key::F8);
+    driver.click(A);
+    driver.frame(NONE, vec![Event::PointerMoved(B)]);
+    assert!(near(&driver.marks(END), &[A]));
+    let controls = driver.marks(CONTROL);
+    assert!(near(&controls, &[A.lerp(B, 1. / 3.)]), "{controls:?}");
+    driver.click(B);
+    driver.frame(NONE, vec![Event::PointerMoved(C)]);
+    assert!(near(&driver.marks(END), &[A, B]));
+    assert_eq!(driver.marks(CONTROL).len(), 2);
+
+    // Shapes have none.
+    driver.key(NONE, Key::Escape);
+    driver.choose("Tools");
+    driver.choose("Rectangle");
+    driver.click(A);
+    driver.frame(NONE, vec![Event::PointerMoved(C)]);
+    assert!(driver.marks(END).is_empty() && driver.marks(CONTROL).is_empty());
 }
