@@ -39,6 +39,7 @@
 - While a private file was being saved, other users could read the new one for a moment.
 - Saving to a link to a file that is not there replaced the link. Saving failed if the name was very long, or if the file
   could be changed but not its directory.
+- A very quick click, such as a tap on a touchpad, could do nothing on the drawing.
 - Saving over a read-only file replaced it. Now it is an error.
 - Curves with dashes of 0, which are dots, froze the program and used up the memory.
 - So did objects in damaged files with very large coordinates, and selecting one with a very large box.

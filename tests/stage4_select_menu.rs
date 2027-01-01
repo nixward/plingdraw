@@ -188,6 +188,25 @@ fn square(index: usize) -> DrawObject {
     })
 }
 
+/// A quick tap on a touchpad can be pressed and released between two frames.
+#[test]
+fn stage4_a_click_within_one_frame_selects() {
+    let mut driver = Driver::with_squares();
+    for index in [0, 2] {
+        let at = on_screen(&driver, index);
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: NONE,
+        };
+        driver.frame(NONE, vec![Event::PointerMoved(at)]);
+        driver.frame(NONE, vec![button(true), button(false)]);
+        driver.frames();
+        assert_eq!(driver.picked(), [index + 1]);
+    }
+}
+
 #[test]
 fn stage4_select_menu_keys_work_and_each_is_one_undo_step() {
     let keys = [
