@@ -305,14 +305,7 @@ pub(crate) fn selectable_bbox(object: &DrawObject) -> Option<DrawBBox> {
             ..
         } => {
             // Payload: box (16), tag (4), then the inner type, size and box.
-            let bytes = payload.get(28..44)?;
-            let word = |i: usize| i32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
-            Some(DrawBBox {
-                x0: word(0),
-                y0: word(4),
-                x1: word(8),
-                y1: word(12),
-            })
+            payload.get(28..44).map(|bbox| read_box(bbox, 0))
         }
         DrawObject::Raw {
             object_type:

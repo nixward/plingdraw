@@ -3,14 +3,11 @@
 
 use crate::drawfile::{
     DrawBBox, DrawColor, DrawObject, GroupObject, PathObject, PathStyle, WindingRule,
-    cubic_elements, decode_latin1, read_u32,
+    cubic_elements, decode_latin1,
 };
-use crate::object_type::TRANSFORMED_TEXT;
-use crate::selection::Selection;
-use crate::transform::{
-    FontMetrics, TextFlags, affine, field, path_bbox, point, read_coord, text_matrix, text_string,
-    update_bbox,
-};
+use crate::raw::TransformedText;
+use crate::selection::{Selection, selectable_bbox};
+use crate::transform::{FontMetrics, TextFlags, affine, path_bbox, point, update_bbox};
 use kurbo::{Affine, BezPath, PathEl};
 
 /// Whether Convert to path can be chosen (`0x18fa4`).
@@ -21,14 +18,7 @@ pub fn can_convert(doc: &[DrawObject], selection: &Selection) -> bool {
     selected.any(|object| match object {
         DrawObject::Group(_) => true,
         DrawObject::Text(text) => text.font_id != 0,
-        DrawObject::Raw {
-            object_type: TRANSFORMED_TEXT,
-            payload,
-            ..
-        } => payload
-            .get(field::TEXT_FONT)
-            .is_some_and(|&font_id| font_id != 0),
-        _ => false,
+        _ => TransformedText::of(object).is_some_and(|text| text.font_id() != 0),
     })
 }
 
@@ -65,22 +55,17 @@ fn convert(object: &mut DrawObject, fonts: &dyn FontMetrics) {
                 .outlines(text.font_id, size, at, TextFlags::default(), &text.text)
                 .map(|letters| outlined(None, letters, text.fill, text.bbox))
         }
-        DrawObject::Raw {
-            object_type: TRANSFORMED_TEXT,
-            bbox: Some(bbox),
-            payload,
-        } if payload.len() >= field::TEXT_STRING && payload[field::TEXT_FONT] != 0 => {
-            let size = read_coord(payload, field::TEXT_SIZE);
-            let at = affine(text_matrix(payload));
-            let text = decode_latin1(text_string(payload));
-            let fill = DrawColor(read_u32(payload, field::TEXT_FILL));
-            let (font_id, flags) = (payload[field::TEXT_FONT], TextFlags::of(payload));
-            let underline = fonts.underline(font_id, size, at, flags, &text);
-            fonts
-                .outlines(font_id, size, at, flags, &text)
-                .map(|letters| outlined(underline, letters, fill, *bbox))
-        }
-        _ => None,
+        _ => TransformedText::of(object)
+            .filter(|text| text.font_id() != 0)
+            .zip(selectable_bbox(object))
+            .and_then(|(object, bbox)| {
+                let (font_id, size) = (object.font_id(), object.size());
+                let (at, flags) = (affine(object.matrix()), object.flags());
+                let text = decode_latin1(object.string());
+                let underline = fonts.underline(font_id, size, at, flags, &text);
+                let letters = fonts.outlines(font_id, size, at, flags, &text)?;
+                Some(outlined(underline, letters, object.fill(), bbox))
+            }),
     };
     if let Some(converted) = converted {
         *object = converted;

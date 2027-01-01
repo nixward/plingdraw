@@ -5,9 +5,10 @@
 
 use crate::drawfile::{
     CapStyle, DashPattern, DrawBBox, DrawColor, DrawObject, JoinStyle, PathObject, PathStyle,
-    WindingRule, edit_tagged_contents, tagged_contents,
+    WindingRule, edit_tagged_contents, read_u32, tagged_contents,
 };
 use crate::object_type::{TAGGED, TEXT_AREA, TRANSFORMED_TEXT};
+use crate::raw::TransformedText;
 use crate::selection::Selection;
 use crate::text_entry::TextStyle;
 use crate::transform::{FontMetrics, field, path_bbox, text_area_colours, update_bbox};
@@ -344,10 +345,11 @@ impl ShownStyle {
                 object_type: TRANSFORMED_TEXT,
                 payload,
                 ..
-            } if payload.len() >= field::TEXT_STRING => {
-                let size = |at| word(payload, field::TEXT_SIZE + at) as i32;
-                self.font = Some((payload[field::TEXT_FONT], (size(0), size(4))));
-                self.text_colours = Some(colours(payload, field::TEXT_FILL));
+            } => {
+                if let Some(text) = TransformedText::new(payload) {
+                    self.font = Some((text.font_id(), text.size()));
+                    self.text_colours = Some((text.fill(), text.background_hint()));
+                }
             }
             DrawObject::Raw {
                 object_type: TEXT_AREA,
@@ -374,13 +376,9 @@ impl ShownStyle {
 
 fn colours(payload: &[u8], at: usize) -> (DrawColor, DrawColor) {
     (
-        DrawColor(word(payload, at)),
-        DrawColor(word(payload, at + 4)),
+        DrawColor(read_u32(payload, at)),
+        DrawColor(read_u32(payload, at + 4)),
     )
-}
-
-fn word(payload: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(payload[at..at + 4].try_into().unwrap())
 }
 
 fn put_word(payload: &mut [u8], at: usize, value: u32) {

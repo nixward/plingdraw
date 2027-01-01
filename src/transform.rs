@@ -16,6 +16,7 @@ use crate::object_type::{
     JPEG, SPRITE, TAGGED, TEXT_AREA, TEXT_COLUMN, TRANSFORMED_SPRITE, TRANSFORMED_TEXT,
 };
 use crate::path_entry::Coord;
+use crate::raw::{Jpeg, TransformedSprite, TransformedText};
 use crate::selection::{Selection, can_rotate, selectable_bbox};
 use crate::sprite::Sprite;
 use crate::stroke;
@@ -70,8 +71,7 @@ pub struct TextFlags {
 
 impl TextFlags {
     /// The flags of a transformed text object (`0xd948`).
-    pub(crate) fn of(payload: &[u8]) -> Self {
-        let bits = read_i32(payload, field::TEXT_FLAGS);
+    pub(crate) fn from_bits(bits: i32) -> Self {
         Self {
             kerned: bits & 1 != 0,
             reversed: bits & 2 != 0,
@@ -1036,26 +1036,18 @@ pub(crate) fn update_bbox(object: &mut DrawObject, fonts: &dyn FontMetrics) {
                     edit_tagged_contents(payload, |object| update_bbox(object, fonts));
                     tagged_contents(payload).as_ref().and_then(selectable_bbox)
                 }
-                TRANSFORMED_TEXT if payload.len() >= field::TEXT_STRING => {
-                    Some(transformed_text_bbox(payload, fonts))
+                TRANSFORMED_TEXT => {
+                    TransformedText::new(payload).map(|text| transformed_text_bbox(text, fonts))
                 }
-                TRANSFORMED_SPRITE if payload.len() >= field::TRANSFORMED_SPRITE => {
-                    sprite_size(&payload[field::TRANSFORMED_SPRITE..]).map(|size| {
-                        let matrix = read_matrix(payload, field::MATRIX);
-                        transformed_box(
-                            Rect::from_origin_size(Point::ORIGIN, size.to_size()),
-                            matrix,
-                        )
-                    })
-                }
-                JPEG if payload.len() >= field::JPEG_DATA => {
-                    let size = point(read_coord(payload, field::JPEG_SIZE));
-                    let matrix = read_matrix(payload, field::JPEG_MATRIX);
-                    Some(transformed_box(
-                        Rect::from_points(Point::ORIGIN, size),
-                        matrix,
-                    ))
-                }
+                TRANSFORMED_SPRITE => TransformedSprite::new(payload).and_then(|object| {
+                    let size = sprite_size(object.sprite())?;
+                    let natural = Rect::from_origin_size(Point::ORIGIN, size.to_size());
+                    Some(transformed_box(natural, object.matrix()))
+                }),
+                JPEG => Jpeg::new(payload).map(|jpeg| {
+                    let natural = Rect::from_points(Point::ORIGIN, point(jpeg.size()));
+                    transformed_box(natural, jpeg.matrix())
+                }),
                 _ => None,
             };
             if let Some(new) = new {
@@ -1103,31 +1095,13 @@ pub(crate) fn text_bbox(text: &TextObject, fonts: &dyn FontMetrics) -> DrawBBox 
     }
 }
 
-/// Matrix of a transformed text object, with its baseline added.
-pub(crate) fn text_matrix(payload: &[u8]) -> [i32; 6] {
-    let mut matrix = read_matrix(payload, field::MATRIX);
-    let baseline = read_coord(payload, field::TEXT_BASELINE);
-    // Only a damaged file has numbers that are too large for this.
-    matrix[4] = matrix[4].wrapping_add(baseline.0);
-    matrix[5] = matrix[5].wrapping_add(baseline.1);
-    matrix
-}
-
-/// The string of a transformed text object, as stored.
-pub(crate) fn text_string(payload: &[u8]) -> &[u8] {
-    let string = &payload[field::TEXT_STRING..];
-    string.split(|&b| b == 0).next().unwrap_or(string)
-}
-
 /// Bounds of a transformed text object (`0x1e148`).
-fn transformed_text_bbox(payload: &[u8], fonts: &dyn FontMetrics) -> DrawBBox {
-    let mut matrix = text_matrix(payload);
-    let size = read_coord(payload, field::TEXT_SIZE);
-    let string = text_string(payload);
+fn transformed_text_bbox(object: TransformedText<'_>, fonts: &dyn FontMetrics) -> DrawBBox {
+    let mut matrix = object.matrix();
+    let (size, string) = (object.size(), object.string());
     let text = decode_latin1(string);
-    let font_id = payload[field::TEXT_FONT];
-    if let Some(ink) = fonts.text_box(font_id, size, affine(matrix), TextFlags::of(payload), &text)
-    {
+    let (font_id, flags) = (object.font_id(), object.flags());
+    if let Some(ink) = fonts.text_box(font_id, size, affine(matrix), flags, &text) {
         return nearest_box(ink);
     }
     let length = string.len() as f64 * f64::from(size.0);

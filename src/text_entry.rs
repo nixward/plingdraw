@@ -3,10 +3,10 @@
 //! A click puts down a caret, and each line typed there becomes a text object.
 
 use crate::drawfile::{DrawBBox, DrawColor, DrawObject, TextObject, decode_latin1};
-use crate::object_type::TRANSFORMED_TEXT;
 use crate::path_entry::Coord;
+use crate::raw::TransformedText;
 use crate::selection::Selection;
-use crate::transform::{FontMetrics, field, replace_text, text_bbox, text_string};
+use crate::transform::{FontMetrics, replace_text, text_bbox};
 
 /// Longest string the edit dialog takes: its buffer holds 255 with the terminator.
 pub const MAX_EDITED_LEN: usize = 254;
@@ -215,12 +215,7 @@ pub fn editable_text(doc: &[DrawObject], selection: &Selection) -> Option<usize>
 pub(crate) fn text_of(object: &DrawObject) -> Option<String> {
     match object {
         DrawObject::Text(text) => Some(text.text.clone()),
-        DrawObject::Raw {
-            object_type: TRANSFORMED_TEXT,
-            payload,
-            ..
-        } if payload.len() >= field::TEXT_STRING => Some(decode_latin1(text_string(payload))),
-        _ => None,
+        _ => TransformedText::of(object).map(|text| decode_latin1(text.string())),
     }
 }
 

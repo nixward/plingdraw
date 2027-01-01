@@ -28,6 +28,7 @@ mod payload;
 mod pdf;
 pub mod point_tool;
 pub mod print;
+mod raw;
 pub mod recovery;
 pub mod render;
 pub mod save;

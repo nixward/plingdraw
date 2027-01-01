@@ -2,19 +2,17 @@
 
 use crate::drawfile::{
     CapStyle, DrawBBox, DrawColor, DrawDocument, DrawObject, JoinStyle, PathObject, TextObject,
-    WindingRule, decode_latin1, read_u32, tagged_contents,
+    WindingRule, decode_latin1, tagged_contents,
 };
 use crate::fonts::{DrawingFonts, system_outlines};
 use crate::grid::{Grid, GridKind, SIN_60};
 use crate::jpeg;
 use crate::object_type::{JPEG, SPRITE, TAGGED, TEXT_AREA, TRANSFORMED_SPRITE, TRANSFORMED_TEXT};
+use crate::raw::{Jpeg, TransformedSprite, TransformedText};
 use crate::sprite::{DESKTOP_COLOURS, Sprite};
 use crate::stroke;
 use crate::text_area;
-use crate::transform::{
-    FontMetrics, TextFlags, affine, field, natural_size, point, read_coord, read_matrix,
-    text_matrix, text_string,
-};
+use crate::transform::{FontMetrics, TextFlags, affine, field, natural_size, point};
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use tiny_skia::{
     FillRule, LineCap, LineJoin, Mask, Paint, PathBuilder, Pixmap, PixmapMut, PixmapPaint, Stroke,
@@ -396,8 +394,10 @@ pub(crate) fn draw_objects(
                 object_type: TRANSFORMED_TEXT,
                 payload,
                 ..
-            } if payload.len() >= field::TEXT_STRING => {
-                draw_transformed_text(surface, payload, fonts);
+            } => {
+                if let Some(text) = TransformedText::new(payload) {
+                    draw_transformed_text(surface, text, fonts);
+                }
             }
             DrawObject::Raw {
                 object_type: TEXT_AREA,
@@ -421,21 +421,25 @@ pub(crate) fn draw_objects(
                 object_type: TRANSFORMED_SPRITE,
                 bbox: Some(bbox),
                 payload,
-            } if payload.len() >= field::TRANSFORMED_SPRITE => {
-                // The matrix is for the picture at its natural size (`0xd634`).
-                let matrix = affine(read_matrix(payload, field::MATRIX));
-                let place = |sprite: &Sprite| {
-                    let size = natural_size(sprite);
-                    matrix * Affine::scale_non_uniform(size.x, size.y)
-                };
-                let sprite = &payload[field::TRANSFORMED_SPRITE..];
-                draw_sprite(surface, sprite, *bbox, place);
+            } => {
+                if let Some(object) = TransformedSprite::new(payload) {
+                    let matrix = affine(object.matrix());
+                    let place = |sprite: &Sprite| {
+                        let size = natural_size(sprite);
+                        matrix * Affine::scale_non_uniform(size.x, size.y)
+                    };
+                    draw_sprite(surface, object.sprite(), *bbox, place);
+                }
             }
             DrawObject::Raw {
                 object_type: JPEG,
                 bbox: Some(bbox),
                 payload,
-            } if payload.len() >= field::JPEG_DATA => draw_jpeg(surface, payload, *bbox),
+            } => {
+                if let Some(jpeg) = Jpeg::new(payload) {
+                    draw_jpeg(surface, jpeg, *bbox);
+                }
+            }
             // Only the object in it is drawn, not what follows (`0xde0c`).
             DrawObject::Raw {
                 object_type: TAGGED,
@@ -470,21 +474,12 @@ fn draw_sprite(
     surface.picture(&Picture::Sprite(&picture), place(&sprite));
 }
 
-/// Draws a JPEG. `payload` is the object without its type and
-/// size. One that cannot be decoded becomes an error.
-fn draw_jpeg(surface: &mut impl Surface, payload: &[u8], bbox: DrawBBox) {
-    let length = read_u32(payload, field::JPEG_DATA - 4) as usize;
-    let data = &payload[field::JPEG_DATA..];
-    let data = data.get(..length).unwrap_or(data);
-    let picture = match jpeg::decode(data) {
-        Ok(picture) => picture,
-        Err(error) => return draw_error(surface, &error, bbox),
-    };
-    // The matrix is for the picture at the size in the object.
-    let (width, height) = read_coord(payload, field::JPEG_SIZE);
-    let matrix = affine(read_matrix(payload, field::JPEG_MATRIX));
-    let place = matrix * Affine::scale_non_uniform(width.into(), height.into());
-    surface.picture(&Picture::Jpeg(&picture, data), place);
+/// Draws a JPEG. One that cannot be decoded becomes an error.
+fn draw_jpeg(surface: &mut impl Surface, jpeg: Jpeg<'_>, bbox: DrawBBox) {
+    match jpeg::decode(jpeg.file()) {
+        Ok(picture) => surface.picture(&Picture::Jpeg(&picture, jpeg.file()), jpeg.place()),
+        Err(error) => draw_error(surface, &error, bbox),
+    }
 }
 
 /// Draws a text area (`0x25a28`). Text can go outside its columns.
@@ -511,16 +506,18 @@ fn draw_text(surface: &mut impl Surface, text: &TextObject, fonts: &DrawingFonts
 
 /// Draws transformed text (`0xd840`), in the system font if its own is missing. `!Draw` shows the
 /// Font Manager's error instead: see `docs/fixes.md`.
-fn draw_transformed_text(surface: &mut impl Surface, payload: &[u8], fonts: &DrawingFonts) {
-    let font_id = payload[field::TEXT_FONT];
-    let fill = DrawColor(read_u32(payload, field::TEXT_FILL));
+fn draw_transformed_text(
+    surface: &mut impl Surface,
+    object: TransformedText<'_>,
+    fonts: &DrawingFonts,
+) {
+    let (font_id, fill) = (object.font_id(), object.fill());
     if font_id == 0 || fill.is_transparent() {
         return;
     }
-    let size = read_coord(payload, field::TEXT_SIZE);
-    let text = decode_latin1(text_string(payload));
-    let at = affine(text_matrix(payload));
-    let flags = TextFlags::of(payload);
+    let (size, flags) = (object.size(), object.flags());
+    let text = decode_latin1(object.string());
+    let at = affine(object.matrix());
     let letters = match fonts.outlines(font_id, size, at, flags, &text) {
         Some(mut letters) => {
             letters.extend(fonts.underline(font_id, size, at, flags, &text));

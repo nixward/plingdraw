@@ -2,9 +2,10 @@
 //! text area or JPEG in it.
 
 use crate::clipboard;
-use crate::drawfile::{DrawDocument, DrawObject, read_u32};
+use crate::drawfile::{DrawDocument, DrawObject};
 use crate::fonts::DrawingFonts;
 use crate::object_type::{JPEG, SPRITE, TEXT_AREA, TRANSFORMED_SPRITE};
+use crate::raw::Jpeg;
 use crate::save::fonts_used;
 use crate::selection::Selection;
 use crate::sprite::sprite_file;
@@ -130,9 +131,7 @@ impl SavedPart {
             Self::Jpeg => {
                 let (none, many) = (PartError::NoJpeg, PartError::ManyJpegs);
                 let payload = only(JPEG, none, many)?;
-                let file = payload.get(field::JPEG_DATA..).ok_or(none)?;
-                let length = read_u32(payload, field::JPEG_DATA - 4) as usize;
-                Ok(file.get(..length).unwrap_or(file).to_vec())
+                Ok(Jpeg::new(payload).ok_or(none)?.file().to_vec())
             }
         }
     }

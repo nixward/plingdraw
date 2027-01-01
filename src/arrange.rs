@@ -6,10 +6,10 @@
 
 use crate::drawfile::{DrawObject, GroupObject};
 use crate::grid::Grid;
-use crate::object_type::TRANSFORMED_TEXT;
 use crate::path_entry::Coord;
+use crate::raw::TransformedText;
 use crate::selection::{Selection, selectable_bbox};
-use crate::transform::{field, read_coord, translate, translate_object, union};
+use crate::transform::{translate, translate_object, union};
 use kurbo::PathEl;
 
 /// Where Justify lines up the objects in a group.
@@ -151,12 +151,9 @@ fn anchor(object: &DrawObject) -> Option<Coord> {
             Some(PathEl::MoveTo(start)) => Some((start.x as i32, start.y as i32)),
             _ => None,
         },
-        DrawObject::Raw {
-            object_type: TRANSFORMED_TEXT,
-            payload,
-            ..
-        } if payload.len() >= field::TEXT_STRING => Some(read_coord(payload, field::TEXT_BASELINE)),
-        _ => selectable_bbox(object).map(|bbox| (bbox.x0, bbox.y1)),
+        _ => TransformedText::of(object)
+            .map(TransformedText::baseline)
+            .or_else(|| selectable_bbox(object).map(|bbox| (bbox.x0, bbox.y1))),
     }
 }
 
