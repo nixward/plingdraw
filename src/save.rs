@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -182,7 +182,7 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<Option<Stamp>> {
     new.push(format!(".{}.new", std::process::id()));
     let new = path.with_file_name(new);
 
-    let mut file = OpenOptions::new().write(true).create_new(true).open(&new)?;
+    let mut file = create(&new, existing.is_some())?;
     let written = fill(&mut file, bytes, existing).and_then(|stamp| {
         fs::rename(&new, &path)?;
         Ok(stamp)
@@ -197,6 +197,17 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<Option<Stamp>> {
     written
 }
 
+/// Creates the file that will replace another. Until it has the permissions of that one, nobody else
+/// can read it, as the drawing may be private.
+fn create(path: &Path, replaces: bool) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    if replaces {
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
 fn fill(
     file: &mut File,
     bytes: &[u8],
@@ -209,4 +220,20 @@ fn fill(
     file.sync_all()?;
     // Of this file, as another program could already have replaced it under its new name.
     Ok(Stamp::new(&file.metadata()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn nobody_else_can_read_a_file_before_it_has_its_permissions() {
+        let name = format!("plingdraw-create-{}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let file = create(&path, true).unwrap();
+        let mode = file.metadata().unwrap().permissions().mode();
+        fs::remove_file(path).unwrap();
+        assert_eq!(mode & 0o077, 0, "{mode:o}");
+    }
 }
