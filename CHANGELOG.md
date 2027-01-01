@@ -25,6 +25,7 @@
 
 ### Fixed
 
+- Saving over a read-only file replaced it. Now it is an error.
 - Curves with dashes of 0, which are dots, froze the program and used up the memory.
 - So did objects in damaged files with very large coordinates, and selecting one with a very large box.
 - While a point was dragged, the segments beside it were also shown where they had been. As in `!Draw`, a path is now only

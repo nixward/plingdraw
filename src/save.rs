@@ -115,6 +115,13 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
         Ok(metadata) if !metadata.is_file() => {
             return Err(io::Error::other("there is something else with that name"));
         }
+        // The rename below needs no permission for the file itself.
+        Ok(metadata) if metadata.permissions().readonly() => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the file is read-only",
+            ));
+        }
         Ok(metadata) => Some(metadata.permissions()),
         Err(_) => None,
     };
@@ -128,6 +135,9 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if written.is_err() {
         // The first error is the one to report.
         let _ = fs::remove_file(&new);
+    } else if let Some(Ok(directory)) = path.parent().map(File::open) {
+        // So that the new name is still there after a power cut. Some file systems cannot do this.
+        let _ = directory.sync_all();
     }
     written
 }

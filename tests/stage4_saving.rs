@@ -158,6 +158,13 @@ fn stage4_a_file_is_replaced_completely_or_not_at_all() {
         assert_eq!(fs::read(&file).unwrap(), b"by link");
         let mode = fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o400)).unwrap();
+        for path in [&file, &link] {
+            let error = save::write_file(path, b"no").unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        }
+        assert_eq!(fs::read(&file).unwrap(), b"by link");
         fs::remove_file(link).unwrap();
     }
 
