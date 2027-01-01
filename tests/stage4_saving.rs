@@ -1,6 +1,6 @@
 //! Stage 4 Verification Tests:
 //! - Saved files are the same as those of `!Draw` 1.47
-//! - Saving from the app, and the prompt before changes are lost
+//! - Saving and opening from the app, and the prompt before changes are lost
 
 use egui::{
     Event, Key, Modifiers, PointerButton, Pos2, ViewportCommand, ViewportEvent, ViewportId,
@@ -15,6 +15,8 @@ use plingdraw::save;
 use plingdraw::view::{NewDrawing, View, ViewCommand};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 /// A new folder, which is deleted at the end of the test.
@@ -392,4 +394,120 @@ fn stage4_changes_can_be_discarded() {
     driver.choose("Discard");
     assert!(driver.commands.contains(&ViewportCommand::Close));
     assert!(driver.close());
+}
+
+/// Starts a line of text in an app that opens this file when asked.
+fn about_to_open(file: &Path, save_to: Option<PathBuf>) -> Driver {
+    let mut driver = Driver::new(save_to);
+    let file = file.to_path_buf();
+    driver.app.set_ask_what_to_open(move |_| Some(file.clone()));
+    driver.type_line("old");
+    driver
+}
+
+fn saved_drawing(folder: &Folder) -> PathBuf {
+    let file = folder.0.join("Other,aff");
+    let mut driver = Driver::new(None);
+    driver.type_line("other");
+    assert!(driver.app.save_file(&file));
+    file
+}
+
+fn has_text(driver: &Driver, expected: &str) -> bool {
+    let mut objects = driver.app.objects().iter();
+    objects.any(|object| matches!(object, DrawObject::Text(text) if text.text == expected))
+}
+
+const PROMPT: &str = "This drawing has been modified";
+
+#[test]
+fn stage4_open_replaces_a_drawing_without_changes() {
+    let folder = Folder::new("open");
+    let file = saved_drawing(&folder);
+    let mut driver = about_to_open(&file, None);
+    driver.app.new_drawing();
+    driver.key(Key::O, Modifiers::CTRL);
+    driver.wait_for(|driver| has_text(driver, "other"));
+    driver.frames();
+    assert!(!driver.shows(PROMPT) && !driver.app.is_modified());
+    assert!(!driver.app.can_undo());
+
+    // The menu bar does the same.
+    driver.app.new_drawing();
+    driver.choose("Open  ^O");
+    driver.wait_for(|driver| has_text(driver, "other"));
+}
+
+#[test]
+fn stage4_open_asks_before_changes_are_lost() {
+    let folder = Folder::new("open-modified");
+    let file = saved_drawing(&folder);
+    let kept = folder.0.join("kept.aff");
+    let mut driver = about_to_open(&file, Some(kept.clone()));
+    driver.key(Key::O, Modifiers::CTRL);
+    driver.wait_for(|driver| driver.shows(PROMPT));
+    driver.frames();
+    driver.choose("Cancel");
+    assert!(driver.app.is_modified() && !driver.app.text_entry().is_empty());
+
+    driver.key(Key::O, Modifiers::CTRL);
+    driver.wait_for(|driver| driver.shows(PROMPT));
+    driver.frames();
+    driver.choose("Save");
+    driver.wait_for(|driver| has_text(driver, "other"));
+    assert_eq!(texts(&kept), ["old"]);
+    assert_eq!(texts(&file), ["other"]);
+
+    let mut driver = about_to_open(&file, None);
+    driver.key(Key::O, Modifiers::CTRL);
+    driver.wait_for(|driver| driver.shows(PROMPT));
+    driver.frames();
+    driver.choose("Discard");
+    assert!(has_text(&driver, "other") && !driver.app.is_modified());
+}
+
+#[test]
+fn stage4_the_drawing_stays_if_nothing_can_be_opened() {
+    let folder = Folder::new("open-bad");
+    let bad = folder.0.join("bad.aff");
+    fs::write(&bad, b"not a drawing").unwrap();
+    for file in [&bad, &folder.0.join("none.aff"), &folder.0] {
+        let mut driver = about_to_open(file, None);
+        driver.key(Key::O, Modifiers::CTRL);
+        driver.wait_for(|driver| driver.shows(PROMPT));
+        driver.frames();
+        driver.choose("Discard");
+        assert!(driver.app.is_modified(), "{}", file.display());
+        assert!(!driver.app.text_entry().is_empty());
+    }
+
+    let mut driver = about_to_open(&bad, None);
+    driver.app.set_ask_what_to_open(|_| None);
+    driver.key(Key::O, Modifiers::CTRL);
+    std::thread::sleep(Duration::from_millis(50));
+    driver.frames();
+    assert!(!driver.shows(PROMPT) && driver.app.is_modified());
+}
+
+#[test]
+fn stage4_open_waits_for_another_prompt() {
+    let folder = Folder::new("open-wait");
+    let file = saved_drawing(&folder);
+    let mut driver = about_to_open(&file, None);
+    let (choose, chosen) = channel();
+    let chosen = Mutex::new(chosen);
+    driver
+        .app
+        .set_ask_what_to_open(move |_| chosen.lock().unwrap().recv().ok());
+    driver.key(Key::O, Modifiers::CTRL);
+    // The file is chosen while the prompt for New is shown.
+    driver.choose("New");
+    choose.send(file).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    driver.frames();
+    driver.choose("Cancel");
+    driver.wait_for(|driver| driver.shows(PROMPT));
+    driver.frames();
+    driver.choose("Discard");
+    assert!(has_text(&driver, "other"));
 }

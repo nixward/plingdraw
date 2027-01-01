@@ -77,15 +77,18 @@ enum BoxDrag {
 }
 
 /// Something that loses the drawing, so it must wait if there are changes that are not saved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Leaving {
     New,
+    Open(PathBuf),
     Quit,
 }
 
-/// Asks where to save, starting from this file name or path. It can take as long as it needs,
+/// Asks for a file, starting from this file name or path. It can take as long as it needs,
 /// because it has a thread to itself. Returns `None` if the user cancels.
-type AskWhereToSave = dyn Fn(&Path) -> Option<PathBuf> + Send + Sync;
+type AskForFile = dyn Fn(&Path) -> Option<PathBuf> + Send + Sync;
+/// Gets the answer while the user is being asked for a file.
+type Answer = Receiver<Option<PathBuf>>;
 
 /// Everything that the picture on the canvas depends on, except for the document.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -102,9 +105,10 @@ pub struct PlingDrawApp {
     status_message: String,
     /// The objects when the drawing was last saved or loaded.
     saved: Vec<DrawObject>,
-    ask_where_to_save: Arc<AskWhereToSave>,
-    /// Gets the answer while the user is being asked where to save.
-    save_as: Option<Receiver<Option<PathBuf>>>,
+    ask_where_to_save: Arc<AskForFile>,
+    save_as: Option<Answer>,
+    ask_what_to_open: Arc<AskForFile>,
+    open: Option<Answer>,
     /// What to do after saving.
     after_saving: Option<Leaving>,
     /// What to do once the user has said whether to save.
@@ -141,6 +145,8 @@ impl Default for PlingDrawApp {
             saved: Vec::new(),
             ask_where_to_save: Arc::new(ask_where_to_save),
             save_as: None,
+            ask_what_to_open: Arc::new(ask_what_to_open),
+            open: None,
             after_saving: None,
             unsaved_prompt: None,
             quitting: false,
@@ -248,6 +254,14 @@ impl PlingDrawApp {
         self.ask_where_to_save = Arc::new(ask);
     }
 
+    /// Replaces the window that asks what to open.
+    pub fn set_ask_what_to_open(
+        &mut self,
+        ask: impl Fn(&Path) -> Option<PathBuf> + Send + Sync + 'static,
+    ) {
+        self.ask_what_to_open = Arc::new(ask);
+    }
+
     /// Whether anything would be lost without saving, which includes a line being typed.
     pub fn is_modified(&self) -> bool {
         let typed = self.text.preview(&self.fonts);
@@ -279,8 +293,21 @@ impl PlingDrawApp {
         if self.save_as.is_some() {
             return;
         }
+        self.save_as = Some(self.ask_for_file(&self.ask_where_to_save, ctx));
+    }
+
+    /// Asks what to open (`^O`). The drawing stays until there is an answer, and after that if
+    /// the file cannot be opened.
+    fn open(&mut self, ctx: &egui::Context) {
+        // One window at a time.
+        if self.open.is_none() && self.save_as.is_none() {
+            self.open = Some(self.ask_for_file(&self.ask_what_to_open, ctx));
+        }
+    }
+
+    fn ask_for_file(&self, ask: &Arc<AskForFile>, ctx: &egui::Context) -> Answer {
         let (sender, answer) = channel();
-        let ask = Arc::clone(&self.ask_where_to_save);
+        let ask = Arc::clone(ask);
         let start = self.loaded_path.clone();
         let start = start.unwrap_or_else(|| PathBuf::from(DEFAULT_NAME));
         let ctx = ctx.clone();
@@ -289,7 +316,32 @@ impl PlingDrawApp {
             let _ = sender.send(ask(&start));
             ctx.request_repaint();
         });
-        self.save_as = Some(answer);
+        answer
+    }
+
+    /// Opens the file if the user has chosen one.
+    fn finish_open(&mut self, ctx: &egui::Context) {
+        // The user may still be deciding what to do with this drawing for another reason.
+        if self.unsaved_prompt.is_some() || self.save_as.is_some() {
+            return;
+        }
+        let Some(answer) = &self.open else {
+            return;
+        };
+        let path = match answer.try_recv() {
+            Ok(path) => path,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                self.status_message = "Cannot ask what to open".to_owned();
+                None
+            }
+        };
+        self.open = None;
+        if let Some(path) = path {
+            self.ask_to_leave(ctx, Leaving::Open(path));
+        }
+        // This frame has already been drawn.
+        ctx.request_repaint();
     }
 
     /// Saves if the user has said where.
@@ -327,6 +379,7 @@ impl PlingDrawApp {
     fn leave(&mut self, ctx: &egui::Context, leaving: Leaving) {
         match leaving {
             Leaving::New => self.new_drawing(),
+            Leaving::Open(path) => self.load_file(&path),
             Leaving::Quit => {
                 self.quitting = true;
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -336,7 +389,7 @@ impl PlingDrawApp {
 
     /// `!Draw`'s `close` window.
     fn unsaved_prompt(&mut self, ctx: &egui::Context) {
-        let Some(leaving) = self.unsaved_prompt else {
+        let Some(leaving) = self.unsaved_prompt.clone() else {
             return;
         };
         let text = match self.loaded_path.as_deref().and_then(Path::file_name) {
@@ -348,12 +401,12 @@ impl PlingDrawApp {
             ui.horizontal(|ui| {
                 if ui.button("Save").clicked() {
                     self.unsaved_prompt = None;
-                    self.after_saving = Some(leaving);
+                    self.after_saving = Some(leaving.clone());
                     self.save_as(ui.ctx());
                 }
                 if ui.button("Discard").clicked() {
                     self.unsaved_prompt = None;
-                    self.leave(ui.ctx(), leaving);
+                    self.leave(ui.ctx(), leaving.clone());
                 }
                 if ui.button("Cancel").clicked() {
                     self.unsaved_prompt = None;
@@ -381,6 +434,9 @@ impl PlingDrawApp {
             egui::menu::bar(ui, |ui| {
                 if ui.button("New").clicked() {
                     self.ask_to_leave(ui.ctx(), Leaving::New);
+                }
+                if ui.button("Open  ^O").clicked() {
+                    self.open(ui.ctx());
                 }
                 ui.menu_button("Save", |ui| {
                     if ui.button("File  F3").clicked() {
@@ -440,6 +496,7 @@ impl PlingDrawApp {
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| self.canvas(ui));
         self.unsaved_prompt(ctx);
+        self.finish_open(ctx);
 
         ctx.memory_mut(|memory| {
             // `egui` also takes Tab as a move to the first button.
@@ -452,6 +509,9 @@ impl PlingDrawApp {
 
     /// Handles the keys. Returns whether one that went to a tool was Tab.
     fn keys(&mut self, ctx: &egui::Context) -> bool {
+        if ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::O)) {
+            self.open(ctx);
+        }
         let pressed = |key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
         if pressed(Key::F3) {
             self.save_as(ctx);
@@ -1083,19 +1143,34 @@ impl eframe::App for PlingDrawApp {
     }
 }
 
-/// Shows the desktop's own window for choosing a file.
+/// Shows the desktop's own window for choosing where to save.
 fn ask_where_to_save(start: &Path) -> Option<PathBuf> {
-    let mut dialog = rfd::FileDialog::new().set_title("Save as");
+    let mut dialog = file_dialog(start).set_title("Save as");
     if let Some(name) = start.file_name() {
         dialog = dialog.set_file_name(name.to_string_lossy());
     }
-    // The path can be relative, as it can come from the command line.
-    if let Ok(start) = std::path::absolute(start)
-        && let Some(folder) = start.parent()
-    {
-        dialog = dialog.set_directory(folder);
-    }
     dialog.save_file()
+}
+
+/// Shows the desktop's own window for choosing a file to open.
+///
+/// It lists all files, because `rfd` can only filter by what follows a dot, and files from
+/// RISC OS can end in `,aff`.
+fn ask_what_to_open(start: &Path) -> Option<PathBuf> {
+    file_dialog(start).set_title("Open").pick_file()
+}
+
+/// A window that starts in the folder of this file.
+fn file_dialog(start: &Path) -> rfd::FileDialog {
+    let dialog = rfd::FileDialog::new();
+    // The path can be relative, as it can come from the command line.
+    match std::path::absolute(start) {
+        Ok(start) => match start.parent() {
+            Some(folder) => dialog.set_directory(folder),
+            None => dialog,
+        },
+        Err(_) => dialog,
+    }
 }
 
 /// Where the pointer is in the drawing, if the window is at `rect` on the screen.

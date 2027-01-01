@@ -938,6 +938,25 @@ the port:
 
 Save in the menu has only File. Selection, Sprites, Text area, PostScript and JPEG are not ported.
 
+## Opening
+
+Implemented in `load_file` in `src/app.rs`, with the settings in `View::open`. `0x164A8` loads a file, by its type, into a
+window or a new one. **From the code only**:
+
+- Into a new window, it uses the file's options. Into a drawing that has objects, it adds the file's objects, as one
+  step for undo. The port does not do this yet: `LOAD` in `Messages` describes it for File in the Misc menu.
+- If the file is already open and has no changes, its window is shown instead of a second one (`0x165C0`).
+- It takes DrawFiles, sprites (`&FF9`), JPEGs (`&C85`) and text (`&FFF`). The port only takes DrawFiles.
+- `0xC880` checks each object: see [Object checks](#object-checks).
+
+On RISC OS a drawing is opened from the Filer, so `!Draw` has no command for it. These are choices of the port:
+
+- Open in the menu bar, or `^O`, asks for a file with the desktop's own window. `!Draw` does not use `^O`.
+- There is only one window, so the file replaces the drawing. If that has changes that are not saved, the app asks
+  first, but only after a file is chosen.
+- If the file cannot be opened, the drawing stays as it was.
+- The window lists all files, because the library can only filter by what follows a dot, and not by `,aff`.
+
 ## Undo and redo
 
 Implemented in `src/history.rs`, for the Select and Text tools and the Style menu so far. Tried in the live program: undoing a rotation,
