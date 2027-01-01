@@ -1098,11 +1098,11 @@ pub(crate) fn text_bbox(text: &TextObject, fonts: &dyn FontMetrics) -> DrawBBox 
         return nearest_box(ink);
     }
     let length = text.text.chars().count() as f64;
-    let y1 = y + (f64::from(size.1) * 7.0 / 8.0) as i32;
+    let y1 = y.saturating_add((f64::from(size.1) * 7.0 / 8.0) as i32);
     DrawBBox {
         x0: x,
-        y0: y1 - size.1,
-        x1: x + (length * f64::from(size.0)) as i32,
+        y0: y1.saturating_sub(size.1),
+        x1: x.saturating_add((length * f64::from(size.0)) as i32),
         y1,
     }
 }

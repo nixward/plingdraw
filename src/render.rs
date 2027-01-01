@@ -541,9 +541,12 @@ fn draw_error(surface: &mut impl Surface, error: &str, bbox: DrawBBox) {
     surface.fill(&area.to_path(0.1), WindingRule::NonZero, grey, None);
 
     let (width, height) = ERROR_TEXT_SIZE;
-    let columns = ((bbox.x1 - bbox.x0) / width).max(1) as usize;
+    let columns = (bbox.x1.saturating_sub(bbox.x0) / width).max(1) as usize;
     let characters: Vec<char> = error.chars().collect();
-    let mut baseline = Point::new(bbox.x0.into(), f64::from(bbox.y1 - height * 7 / 8));
+    let mut baseline = Point::new(
+        bbox.x0.into(),
+        f64::from(bbox.y1) - f64::from(height * 7 / 8),
+    );
     for line in characters.chunks(columns) {
         let line: String = line.iter().collect();
         let letters = system_outlines(ERROR_TEXT_SIZE, baseline, &line);

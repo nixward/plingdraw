@@ -275,13 +275,13 @@ fn part_at(bbox: DrawBBox, rotates: bool, at: Coord, scale: HitScale) -> Option<
     }
     let size = scale.handle_size();
     let (x, y) = at;
-    if !(bbox.x1..=bbox.x1 + size).contains(&x) {
+    if !(bbox.x1..=bbox.x1.saturating_add(size)).contains(&x) {
         return None;
     }
-    if (bbox.y1..=bbox.y1 + size).contains(&y) && rotates {
+    if (bbox.y1..=bbox.y1.saturating_add(size)).contains(&y) && rotates {
         return Some(Part::Rotate);
     }
-    (bbox.y0 - size..=bbox.y0)
+    (bbox.y0.saturating_sub(size)..=bbox.y0)
         .contains(&y)
         .then_some(Part::Stretch)
 }
@@ -345,12 +345,13 @@ fn widen(mut bbox: DrawBBox, pixel: (i32, i32)) -> DrawBBox {
 }
 
 fn widen_axis(low: &mut i32, high: &mut i32, pixel: i32) {
-    if *high - *low < pixel {
-        *low -= pixel;
+    // The boxes in damaged files can be too large for a width.
+    if high.saturating_sub(*low) < pixel {
+        *low = low.saturating_sub(pixel);
     }
     // Reached by an empty extent widened above, or one exactly a pixel across.
-    if *high - *low == pixel {
-        *high += pixel;
+    if high.saturating_sub(*low) == pixel {
+        *high = high.saturating_add(pixel);
     }
 }
 
