@@ -29,7 +29,7 @@ use crate::point_tool::{PointTool, selected_path};
 use crate::print::{self, Job, PrintError};
 use crate::recovery::{self, Recovery};
 use crate::render::{render_grid, render_objects, render_paper_limits};
-use crate::save;
+use crate::save::{self, Stamp};
 use crate::save_part::{SavedPart, selected_drawing};
 use crate::select_tool::{Pointer, SelectTool};
 use crate::selection::{HANDLE_SIZE, HitScale, Part, Selection, can_rotate, selectable_bbox};
@@ -348,6 +348,8 @@ pub struct PlingDrawApp {
     document: Option<DrawDocument>,
     fonts: DrawingFonts,
     loaded_path: Option<PathBuf>,
+    /// What was in that file when it was last loaded or saved.
+    on_disk: Option<Stamp>,
     status_message: String,
     /// The objects when the drawing was last saved or loaded.
     saved: Vec<DrawObject>,
@@ -355,6 +357,8 @@ pub struct PlingDrawApp {
     after_saving: Option<Leaving>,
     /// What to do once the user has said whether to save.
     unsaved_prompt: Option<Leaving>,
+    /// Whether the user has to say what to do about a file that another program changed.
+    changed_prompt: bool,
     quitting: bool,
     new_drawing: NewDrawing,
     printer: Printer,
@@ -414,10 +418,12 @@ impl Default for PlingDrawApp {
             document: None,
             fonts: DrawingFonts::default(),
             loaded_path: None,
+            on_disk: None,
             status_message: "Ready — open a RISC OS DrawFile, sprite, JPEG or text".to_owned(),
             saved: Vec::new(),
             after_saving: None,
             unsaved_prompt: None,
+            changed_prompt: false,
             quitting: false,
             new_drawing,
             printer,
@@ -496,6 +502,7 @@ impl PlingDrawApp {
         self.document = None;
         self.fonts = DrawingFonts::default();
         self.loaded_path = None;
+        self.on_disk = None;
         self.window.view = View::new(&self.new_drawing, &self.printer);
         self.reset_tools();
         self.status_message = "New drawing".to_owned();
@@ -514,6 +521,7 @@ impl PlingDrawApp {
         self.window.dropped = None;
         self.after_saving = None;
         self.unsaved_prompt = None;
+        self.changed_prompt = false;
         self.tool = Tool::default();
         self.select = SelectTool::default();
         self.text = TextEntry::default();
@@ -688,6 +696,7 @@ impl PlingDrawApp {
         if self.prompt_is_here() {
             self.recovery_prompt(ctx);
             self.unsaved_prompt(ctx);
+            self.changed_prompt(ctx);
             self.coordinate_prompt(ctx);
             self.text_prompt(ctx);
         } else {

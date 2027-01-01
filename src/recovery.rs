@@ -4,11 +4,11 @@
 //! copy, and one that it keeps locked. The system takes the lock away however the program ends, so
 //! a copy whose lock is free was left behind.
 
-use crate::save::write_file;
+use crate::save::{Stamp, write_file};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -33,7 +33,8 @@ pub fn directory() -> Option<PathBuf> {
 /// A copy, which no other program can use while this exists. The file stays unless it is deleted.
 #[derive(Debug)]
 pub struct Copy {
-    /// Holds the path of the drawing, or nothing if it has no file.
+    /// Holds the path of the drawing, or nothing if it has no file. After a zero byte comes the
+    /// [`Stamp`] of the version that was changed.
     lock: File,
     lock_path: PathBuf,
 }
@@ -67,14 +68,25 @@ impl Copy {
         self.lock_path.with_extension(COPY)
     }
 
-    fn write(&mut self, drawing: &[u8], original: Option<&Path>) -> io::Result<()> {
+    fn write(
+        &mut self,
+        drawing: &[u8],
+        original: Option<&Path>,
+        stamp: Option<Stamp>,
+    ) -> io::Result<()> {
         // The program that recovers it can be in another directory.
         let original = original.map(std::path::absolute).transpose()?;
         let original = original.unwrap_or_default().into_os_string();
+        let mut record = original.into_vec();
+        if let Some(stamp) = stamp {
+            record.push(0);
+            record.extend(stamp.to_text().into_bytes());
+        }
         self.lock.rewind()?;
         self.lock.set_len(0)?;
-        self.lock.write_all(original.as_bytes())?;
-        write_file(&self.path(), drawing)
+        self.lock.write_all(&record)?;
+        write_file(&self.path(), drawing)?;
+        Ok(())
     }
 
     /// The file of the drawing. `None` if there is none, or if it was saved after this copy was
@@ -94,12 +106,24 @@ impl Copy {
         Some(path.file_name()?.to_string_lossy().into_owned())
     }
 
+    /// The version of the file that the changes were made to, if that is known.
+    pub fn stamp(&self) -> Option<Stamp> {
+        let record = self.record()?;
+        let (_, stamp) = record.split_at_checked(record.iter().position(|&b| b == 0)? + 1)?;
+        Stamp::from_text(std::str::from_utf8(stamp).ok()?)
+    }
+
     fn recorded_original(&self) -> Option<PathBuf> {
-        let mut path = Vec::new();
+        let path = self.record()?.split(|&b| b == 0).next()?.to_vec();
+        (!path.is_empty()).then(|| OsString::from_vec(path).into())
+    }
+
+    fn record(&self) -> Option<Vec<u8>> {
+        let mut record = Vec::new();
         let mut lock = &self.lock;
         lock.rewind().ok()?;
-        lock.read_to_end(&mut path).ok()?;
-        (!path.is_empty()).then(|| OsString::from_vec(path).into())
+        lock.read_to_end(&mut record).ok()?;
+        Some(record)
     }
 
     /// Deletes the files.
@@ -128,8 +152,13 @@ impl Recovery {
         }
     }
 
-    /// Replaces the copy.
-    pub fn write(&mut self, drawing: Vec<u8>, original: Option<&Path>) -> io::Result<()> {
+    /// Replaces the copy. `stamp` is the version of the original that was changed.
+    pub fn write(
+        &mut self,
+        drawing: Vec<u8>,
+        original: Option<&Path>,
+        stamp: Option<Stamp>,
+    ) -> io::Result<()> {
         if self.copy.is_some() && drawing == self.written {
             return Ok(());
         }
@@ -139,7 +168,7 @@ impl Recovery {
         };
         // So that it is tried again if this fails.
         self.written.clear();
-        copy.write(&drawing, original)?;
+        copy.write(&drawing, original, stamp)?;
         self.written = drawing;
         Ok(())
     }

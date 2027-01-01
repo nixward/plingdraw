@@ -227,6 +227,26 @@ fn stage4_changes_to_a_file_are_recovered_with_its_name() {
 }
 
 #[test]
+fn stage4_a_file_changed_before_the_copy_was_made_is_not_replaced() {
+    let folder = Folder::new("changed");
+    let file = folder.0.join("a.aff");
+    let mut driver = Driver::start(&folder, None);
+    driver.type_line("first");
+    assert!(driver.app.save_file(&file));
+    fs::write(&file, b"from another program").unwrap();
+    driver.type_line("second");
+    driver.wait();
+    drop(driver);
+
+    let mut driver = Driver::start(&folder, None);
+    driver.choose("Recover");
+    driver.key(Key::S, Modifiers::CTRL);
+    driver.frames();
+    assert!(driver.shows("Another program has changed 'a.aff'"));
+    assert_eq!(fs::read(&file).unwrap(), b"from another program");
+}
+
+#[test]
 fn stage4_a_file_saved_after_the_copy_is_not_replaced() {
     let folder = Folder::new("newer");
     let file = folder.0.join("a.aff");

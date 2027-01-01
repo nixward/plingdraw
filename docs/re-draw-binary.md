@@ -1042,6 +1042,7 @@ the port:
 
 - A line of text being typed is completed and saved. What `!Draw` does with one has not been checked.
 - The file is written under another name first, so that an error does not damage the one that was there.
+- If another program has changed the file since it was loaded or saved here, Save asks before replacing it.
 - Closing the window or choosing New asks first if the objects have changed, like the `close` window of `!Draw`. The
   objects are compared with those last saved, so undoing every change means there is nothing to save.
 

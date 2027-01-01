@@ -17,7 +17,9 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// What goes in the file: the fonts used, the settings, then the objects (`0x157d0`).
 pub fn document(
@@ -105,8 +107,57 @@ fn contains(objects: &[DrawObject], matches: &dyn Fn(u32, &[u8]) -> bool) -> boo
     })
 }
 
+/// Which version of a file is on the disc, to find out whether another program changed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    /// Since 1970.
+    modified: Duration,
+    length: u64,
+    device: u64,
+    inode: u64,
+}
+
+impl Stamp {
+    /// `None` if there is no such file, or if its file system does not say when it was changed.
+    pub fn of(path: &Path) -> Option<Self> {
+        Self::new(&fs::metadata(path).ok()?)
+    }
+
+    fn new(file: &fs::Metadata) -> Option<Self> {
+        let modified: SystemTime = file.modified().ok()?;
+        Some(Self {
+            modified: modified.duration_since(UNIX_EPOCH).unwrap_or_default(),
+            length: file.len(),
+            device: file.dev(),
+            inode: file.ino(),
+        })
+    }
+
+    /// Numbers that [`Self::from_text`] can read.
+    pub(crate) fn to_text(self) -> String {
+        let (seconds, nanos) = (self.modified.as_secs(), self.modified.subsec_nanos());
+        let (length, device, inode) = (self.length, self.device, self.inode);
+        format!("{seconds} {nanos} {length} {device} {inode}")
+    }
+
+    pub(crate) fn from_text(text: &str) -> Option<Self> {
+        let numbers: Result<Vec<u64>, _> = text.split(' ').map(str::parse).collect();
+        let [seconds, nanos, length, device, inode] = numbers.ok()?[..] else {
+            return None;
+        };
+        let nanos = u32::try_from(nanos).ok().filter(|&n| n < 1_000_000_000)?;
+        Some(Self {
+            modified: Duration::new(seconds, nanos),
+            length,
+            device,
+            inode,
+        })
+    }
+}
+
 /// Writes a file so that, if anything goes wrong, one that was there before is not damaged.
-pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// Returns what is now on the disc.
+pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<Option<Stamp>> {
     // Replaces what a link points to, not the link.
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let name = path
@@ -132,7 +183,10 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let new = path.with_file_name(new);
 
     let mut file = OpenOptions::new().write(true).create_new(true).open(&new)?;
-    let written = fill(&mut file, bytes, existing).and_then(|()| fs::rename(&new, &path));
+    let written = fill(&mut file, bytes, existing).and_then(|stamp| {
+        fs::rename(&new, &path)?;
+        Ok(stamp)
+    });
     if written.is_err() {
         // The first error is the one to report.
         let _ = fs::remove_file(&new);
@@ -143,10 +197,16 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     written
 }
 
-fn fill(file: &mut File, bytes: &[u8], permissions: Option<fs::Permissions>) -> io::Result<()> {
+fn fill(
+    file: &mut File,
+    bytes: &[u8],
+    permissions: Option<fs::Permissions>,
+) -> io::Result<Option<Stamp>> {
     file.write_all(bytes)?;
     if let Some(permissions) = permissions {
         file.set_permissions(permissions)?;
     }
-    file.sync_all()
+    file.sync_all()?;
+    // Of this file, as another program could already have replaced it under its new name.
+    Ok(Stamp::new(&file.metadata()?))
 }

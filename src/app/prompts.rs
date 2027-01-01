@@ -97,10 +97,50 @@ impl PlingDrawApp {
         }
     }
 
+    /// Asks before replacing what another program saved. `!Draw` does not notice.
+    pub(super) fn changed_prompt(&mut self, ctx: &egui::Context) {
+        if !self.changed_prompt {
+            return;
+        }
+        let path = self.loaded_path.clone().unwrap_or_default();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let (mut save_as, mut replace, mut cancel) = (false, false, false);
+        let prompt = Modal::new("changed".into()).show(ctx, |ui| {
+            ui.label(format!(
+                "Another program has changed '{name}' since it was opened or saved here"
+            ));
+            ui.horizontal(|ui| {
+                let button = ui.button("Save as");
+                // So that Return loses nothing.
+                if ui.memory(|memory| memory.focused().is_none()) {
+                    button.request_focus();
+                }
+                save_as = button.clicked();
+                replace = ui.button("Replace").clicked();
+                cancel = ui.button("Cancel").clicked();
+            });
+        });
+        cancel |= prompt.should_close();
+        if !(save_as || replace || cancel) {
+            return;
+        }
+        self.changed_prompt = false;
+        release_keys(ctx);
+        if save_as {
+            self.save_as(ctx);
+        } else if replace {
+            self.save_and_leave(ctx, &path);
+        } else {
+            self.after_saving = None;
+        }
+        ctx.request_repaint();
+    }
+
     /// Whether a window is open that the user has to answer first.
     pub(super) fn has_prompt(&self) -> bool {
         self.backup.found.is_some()
             || self.unsaved_prompt.is_some()
+            || self.changed_prompt
             || self.coordinate.is_some()
             || self.edited_text.is_some()
     }

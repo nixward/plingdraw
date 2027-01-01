@@ -6,10 +6,12 @@ impl PlingDrawApp {
     /// Opens a file in place of the drawing, which stays if that fails. Anything but a
     /// DrawFile becomes a new drawing without a name.
     pub fn load_file(&mut self, path: &Path) {
+        // Before it is read, so that a change in the meantime is noticed.
+        let stamp = Stamp::of(path);
         match import::read_file(path) {
             Ok(Contents::Drawing(doc)) => {
                 let count = doc.objects.len();
-                self.open_drawing(doc, Some(path.to_path_buf()));
+                self.open_drawing(doc, Some(path.to_path_buf()), stamp);
                 self.status_message =
                     format!("Loaded {} ({count} top-level objects)", path.display());
             }
@@ -27,11 +29,12 @@ impl PlingDrawApp {
         }
     }
 
-    fn open_drawing(&mut self, doc: DrawDocument, path: Option<PathBuf>) {
+    fn open_drawing(&mut self, doc: DrawDocument, path: Option<PathBuf>, stamp: Option<Stamp>) {
         self.window.view = View::open(&doc, &self.new_drawing, &self.printer);
         self.fonts = DrawingFonts::new(&doc.objects);
         self.document = Some(doc);
         self.loaded_path = path;
+        self.on_disk = stamp;
         self.reset_tools();
     }
 
@@ -80,7 +83,7 @@ impl PlingDrawApp {
             .backup
             .store
             .as_mut()
-            .map(|recovery| recovery.write(drawing.to_bytes(), path));
+            .map(|recovery| recovery.write(drawing.to_bytes(), path, self.on_disk));
         if let Some(Err(error)) = written {
             self.status_message = format!("Cannot keep a copy of the changes: {error}");
         }
@@ -107,7 +110,11 @@ impl PlingDrawApp {
         let path = copy.path();
         match import::read_file(&path) {
             Ok(Contents::Drawing(doc)) => {
-                self.open_drawing(doc, copy.original());
+                let original = copy.original();
+                // Older copies do not say which version was changed.
+                let stamp = copy.stamp();
+                let stamp = stamp.or_else(|| Stamp::of(original.as_deref()?));
+                self.open_drawing(doc, original, stamp);
                 // So that it counts as changed.
                 self.saved = Vec::new();
                 if let Some(recovery) = &mut self.backup.store {
@@ -235,7 +242,7 @@ impl PlingDrawApp {
             (input.time, files, moved, input.pointer.latest_pos())
         });
         // The prompt is about the drawing as it is, and the window about the selection.
-        if self.unsaved_prompt.is_some() || self.edited_text.is_some() {
+        if self.has_prompt() {
             self.window.dropped = None;
             return;
         }
@@ -315,7 +322,8 @@ impl PlingDrawApp {
         self.update_boxes();
         let document = save::document(self.objects(), &self.fonts, &self.window.view, self.tool);
         match save::write_file(path, &document.to_bytes()) {
-            Ok(()) => {
+            Ok(stamp) => {
+                self.on_disk = stamp;
                 self.saved = self.objects().to_vec();
                 self.forget_copy();
                 self.loaded_path = Some(path.to_path_buf());
@@ -329,14 +337,26 @@ impl PlingDrawApp {
         }
     }
 
-    /// Saves to the same file as before, or asks where if there is none.
+    /// Saves, then leaves the drawing if that is what the user wanted to do.
+    pub(super) fn save_and_leave(&mut self, ctx: &egui::Context, path: &Path) {
+        let leaving = self.after_saving.take();
+        if self.save_file(path)
+            && let Some(leaving) = leaving
+        {
+            self.leave(ctx, leaving);
+        }
+    }
+
+    /// Saves to the same file as before, or asks where if there is none. Asks first if another
+    /// program has changed the file.
     pub(super) fn save(&mut self, ctx: &egui::Context) {
         match self.loaded_path.clone() {
             // The user is already choosing another file.
             _ if self.files.save_as.is_some() => {}
-            Some(path) => {
-                self.save_file(&path);
-            }
+            Some(path) => match Stamp::of(&path) {
+                Some(stamp) if Some(stamp) != self.on_disk => self.changed_prompt = true,
+                _ => self.save_and_leave(ctx, &path),
+            },
             None => self.save_as(ctx),
         }
     }
@@ -396,8 +416,7 @@ impl PlingDrawApp {
     /// Opens or inserts the file if the user has chosen one.
     pub(super) fn finish_open(&mut self, ctx: &egui::Context) {
         // The user may still be deciding what to do with this drawing for another reason.
-        let has_window = self.unsaved_prompt.is_some() || self.edited_text.is_some();
-        if has_window || self.files.save_as.is_some() {
+        if self.has_prompt() || self.files.save_as.is_some() {
             return;
         }
         let Some((loading, answer)) = &self.files.open else {
@@ -437,12 +456,9 @@ impl PlingDrawApp {
             }
         };
         self.files.save_as = None;
-        let leaving = self.after_saving.take();
-        if let Some(path) = path
-            && self.save_file(&path)
-            && let Some(leaving) = leaving
-        {
-            self.leave(ctx, leaving);
+        match path {
+            Some(path) => self.save_and_leave(ctx, &path),
+            None => self.after_saving = None,
         }
     }
 
@@ -457,7 +473,7 @@ impl PlingDrawApp {
             .map_err(|error| error.to_string())
             .and_then(|file| save::write_file(path, &file).map_err(|error| error.to_string()));
         self.status_message = match &written {
-            Ok(()) => format!("Exported {}", path.display()),
+            Ok(_) => format!("Exported {}", path.display()),
             Err(error) => format!("Cannot export {}: {error}", path.display()),
         };
         written.is_ok()
@@ -513,7 +529,7 @@ impl PlingDrawApp {
             }
             Exporting::Part(file) => {
                 self.status_message = match save::write_file(&path, &file) {
-                    Ok(()) => format!("Saved {}", path.display()),
+                    Ok(_) => format!("Saved {}", path.display()),
                     Err(error) => format!("Cannot save {}: {error}", path.display()),
                 };
             }

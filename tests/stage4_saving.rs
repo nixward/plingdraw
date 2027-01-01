@@ -655,6 +655,50 @@ fn stage4_ctrl_s_saves_to_the_same_file_and_only_asks_if_there_is_none() {
 }
 
 #[test]
+fn stage4_a_file_changed_by_another_program_is_not_replaced_without_asking() {
+    const CHANGED: &str =
+        "Another program has changed 'shared.aff' since it was opened or saved here";
+    let folder = Folder::new("changed");
+    let (file, other) = (folder.0.join("shared.aff"), folder.0.join("other.aff"));
+    let mut driver = Driver::new(Some(other.clone()));
+    driver.type_line("one");
+    assert!(driver.app.save_file(&file));
+    driver.key(Key::S, Modifiers::CTRL);
+    driver.frames();
+    assert!(!driver.shows(CHANGED), "only changed here");
+
+    let save = |driver: &mut Driver| {
+        driver.key(Key::S, Modifiers::CTRL);
+        driver.frames();
+        assert!(driver.shows(CHANGED));
+        assert_eq!(fs::read(&file).unwrap(), b"theirs");
+    };
+    driver.type_line("two");
+    fs::write(&file, b"theirs").unwrap();
+    save(&mut driver);
+    driver.choose("Cancel");
+    assert!(driver.app.is_modified() && !driver.shows(CHANGED));
+
+    save(&mut driver);
+    driver.choose("Replace");
+    assert_eq!(texts(&file), ["one", "two"]);
+    assert!(!driver.app.is_modified());
+
+    // Return chooses another file.
+    fs::write(&file, b"theirs").unwrap();
+    save(&mut driver);
+    driver.key(Key::Enter, NONE);
+    driver.wait_for(|_| other.exists());
+    assert_eq!(fs::read(&file).unwrap(), b"theirs");
+
+    // There is nothing to lose if the file is gone.
+    driver.frames();
+    fs::remove_file(&other).unwrap();
+    driver.key(Key::S, Modifiers::CTRL);
+    assert_eq!(texts(&other), ["one", "two"]);
+}
+
+#[test]
 fn stage4_ctrl_n_q_and_w_ask_before_changes_are_lost() {
     for key in [Key::N, Key::Q, Key::W] {
         let mut driver = Driver::new(None);
