@@ -436,6 +436,31 @@ fn stage4_the_user_is_told_if_the_desktop_cannot_ask_for_a_file() {
 }
 
 #[test]
+fn stage4_a_picture_is_exported_before_the_program_ends() {
+    let folder = Folder::new("export-quit");
+    let file = folder.0.join("picture.png");
+    let mut driver = Driver::new(Some(file.clone()));
+    driver.type_line("exported");
+    driver.choose("File");
+    driver.choose("Export PNG");
+    let exported = format!("Exported {}", file.display());
+    driver.wait_for(|driver| driver.shows(&exported));
+    assert!(fs::read(&file).unwrap().starts_with(b"\x89PNG"));
+    assert!(driver.app.is_modified(), "exporting is not saving");
+
+    fs::remove_file(&file).unwrap();
+    driver.choose("File");
+    driver.choose("Export PNG");
+    let exporting = format!("Exporting {}", file.display());
+    driver.wait_for(|driver| driver.shows(&exporting) || file.exists());
+    driver.key(Key::Q, Modifiers::CTRL);
+    driver.frames();
+    driver.choose("Discard");
+    assert!(driver.commands.contains(&ViewportCommand::Close));
+    assert_eq!(folder.files(), ["picture.png"]);
+}
+
+#[test]
 fn stage4_closing_asks_before_changes_are_lost() {
     let folder = Folder::new("close");
     let file = folder.0.join("kept.aff");

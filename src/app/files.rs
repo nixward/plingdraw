@@ -462,15 +462,39 @@ impl PlingDrawApp {
         // As when saving, the line being typed is part of the drawing.
         self.complete_entry();
         self.update_boxes();
-        let exported = format.export(self.objects(), &self.fonts);
-        let written = exported
-            .map_err(|error| error.to_string())
-            .and_then(|file| save::write_file(path, &file).map_err(|error| error.to_string()));
-        self.status_message = match &written {
-            Ok(_) => format!("Exported {}", path.display()),
-            Err(error) => format!("Cannot export {}: {error}", path.display()),
+        let exported = export(self.objects(), &self.fonts, path, format);
+        let worked = exported.is_ok();
+        self.status_message = exported.unwrap_or_else(|error| error);
+        worked
+    }
+
+    /// The same without making the user wait, as a large picture can take seconds. Changes in the
+    /// meantime are not in the file.
+    fn start_export(&mut self, ctx: &egui::Context, path: PathBuf, format: Format) {
+        self.complete_entry();
+        self.update_boxes();
+        self.status_message = format!("Exporting {}", path.display());
+        let (objects, fonts) = (self.objects().to_vec(), self.fonts.clone());
+        let (sender, result) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let message = export(&objects, &fonts, &path, format).unwrap_or_else(|error| error);
+            let _ = sender.send(message);
+            ctx.request_repaint();
+        });
+        self.files.exporting = Some(result);
+    }
+
+    pub(super) fn finish_exporting(&mut self) {
+        let Some(result) = &self.files.exporting else {
+            return;
         };
-        written.is_ok()
+        self.status_message = match result.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Ok(message) => message,
+            Err(TryRecvError::Disconnected) => "Cannot export".to_owned(),
+        };
+        self.files.exporting = None;
     }
 
     /// Asks where to export.
@@ -492,6 +516,10 @@ impl PlingDrawApp {
     }
 
     fn ask_where_to_export(&mut self, ctx: &egui::Context, what: Exporting, start: PathBuf) {
+        if self.files.exporting.is_some() {
+            self.status_message = "Wait until the last export is done".to_owned();
+            return;
+        }
         // One window at a time.
         if self.files.open.is_none() && self.files.save_as.is_none() && self.files.export.is_none()
         {
@@ -502,7 +530,7 @@ impl PlingDrawApp {
     }
 
     /// Exports if the user has said where.
-    pub(super) fn finish_export(&mut self) {
+    pub(super) fn finish_export(&mut self, ctx: &egui::Context) {
         let Some((_, answer)) = &self.files.export else {
             return;
         };
@@ -518,9 +546,7 @@ impl PlingDrawApp {
             return;
         };
         match what {
-            Exporting::Picture(format) => {
-                self.export_file(&path, format);
-            }
+            Exporting::Picture(format) => self.start_export(ctx, path, format),
             Exporting::Part(file) => {
                 self.status_message = match save::write_file(&path, &file) {
                     Ok(_) => format!("Saved {}", path.display()),
@@ -608,12 +634,31 @@ impl PlingDrawApp {
             Leaving::Open(path) => self.load_file(&path),
             Leaving::Quit => {
                 self.quitting = true;
+                // The program would end before the file is complete.
+                if let Some(result) = self.files.exporting.take() {
+                    let _ = result.recv();
+                }
                 self.forget_copy();
                 // Which closes the others too.
                 ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
             }
         }
     }
+}
+
+/// Exports to a file. What to tell the user is returned if it worked, and also if not.
+fn export(
+    objects: &[DrawObject],
+    fonts: &DrawingFonts,
+    path: &Path,
+    format: Format,
+) -> Result<String, String> {
+    let exported = format.export(objects, fonts);
+    exported
+        .map_err(|error| error.to_string())
+        .and_then(|file| save::write_file(path, &file).map_err(|error| error.to_string()))
+        .map(|_| format!("Exported {}", path.display()))
+        .map_err(|error| format!("Cannot export {}: {error}", path.display()))
 }
 
 /// What the user chose, if they have, or an error for them if they could not be asked.

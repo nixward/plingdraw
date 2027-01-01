@@ -350,7 +350,7 @@ impl PlingDrawApp {
                 (&objects[..index], &objects[index + 1..])
             });
             for objects in [below, above] {
-                render_objects(&mut pixmap.as_mut(), objects, &self.fonts, transform);
+                render_in_bands(&mut pixmap, objects, &self.fonts, transform);
             }
         }
         // The caret alone has no text to draw.

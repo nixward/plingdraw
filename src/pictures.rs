@@ -9,7 +9,7 @@ use crate::transform::natural_size;
 use kurbo::Vec2;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use thiserror::Error;
 use tiny_skia::{ColorU8, Pixmap};
 
@@ -41,7 +41,11 @@ type Cached<T> = Result<Arc<T>, Arc<PictureError>>;
 type Key = (u64, usize);
 
 /// Pictures by their files, with the last one used at the end.
-struct Cache<T>(Mutex<Vec<(Key, Cached<T>)>>);
+struct Cache<T>(Mutex<Vec<(Key, Entry<T>)>>);
+
+/// Empty while a thread decodes the picture. Others that need it wait, so that a large one is not
+/// decoded several times at once.
+type Entry<T> = Arc<OnceLock<Cached<T>>>;
 
 impl<T> Cache<T> {
     const fn new() -> Self {
@@ -59,19 +63,32 @@ impl<T> Cache<T> {
         let key = (hasher.finish(), file.len());
         let lock = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
 
+        let decoded = |entry: &Entry<T>| {
+            let decode = || decode(file).map(Arc::new).map_err(Arc::new);
+            entry.get_or_init(decode).clone()
+        };
+
         let mut cache = lock();
         if let Some(at) = cache.iter().position(|(known, _)| *known == key) {
-            let entry = cache.remove(at);
-            let picture = entry.1.clone();
-            cache.push(entry);
-            return picture;
+            let known = cache.remove(at);
+            let entry = Arc::clone(&known.1);
+            cache.push(known);
+            if let Some(picture) = entry.get() {
+                return picture.clone();
+            }
+            drop(cache);
+            return decoded(&entry);
         }
+        let entry = Entry::default();
+        cache.push((key, Arc::clone(&entry)));
         // Other threads can draw in the meantime.
         drop(cache);
-        let picture = decode(file).map(Arc::new).map_err(Arc::new);
+        let picture = decoded(&entry);
         let mut cache = lock();
-        cache.push((key, picture.clone()));
-        let size = |picture: &Cached<T>| picture.as_ref().map_or(0, |picture| bytes(picture));
+        let size = |entry: &Entry<T>| match entry.get() {
+            Some(Ok(picture)) => bytes(picture),
+            _ => 0,
+        };
         let mut used: usize = cache.iter().map(|(_, old)| size(old)).sum();
         while (used > CACHE_BYTES || cache.len() > CACHE_LENGTH) && cache.len() > 1 {
             used -= size(&cache.remove(0).1);
@@ -128,6 +145,21 @@ mod tests {
             assert!(get(b"").is_err());
         }
         assert_eq!(times.get(), 2);
+    }
+
+    #[test]
+    fn threads_wait_for_a_picture_that_is_being_decoded() {
+        let cache = Cache::new();
+        let times = std::sync::atomic::AtomicUsize::new(0);
+        let decode = |_: &[u8]| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            Ok(times.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+        };
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| assert_eq!(*cache.get(b"picture", decode, |_| 1).unwrap(), 0));
+            }
+        });
     }
 
     #[test]

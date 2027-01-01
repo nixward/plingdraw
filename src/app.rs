@@ -29,7 +29,7 @@ use crate::path_menu::{MenuEntry, entered_units};
 use crate::point_tool::{PointTool, selected_path};
 use crate::print::{self, Job, PrintError};
 use crate::recovery::{self, Recovery};
-use crate::render::{render_grid, render_objects, render_paper_limits};
+use crate::render::{render_grid, render_in_bands, render_objects, render_paper_limits};
 use crate::save::{self, Stamp};
 use crate::save_part::{SavedPart, selected_drawing};
 use crate::select_tool::{Pointer, SelectTool};
@@ -296,6 +296,8 @@ struct Files {
     ask_where_to_save: Arc<AskForFile>,
     save_as: Option<Answer>,
     export: Option<(Exporting, Answer)>,
+    /// Gets what to tell the user once a picture has been exported.
+    exporting: Option<Receiver<String>>,
     print: Arc<Print>,
     /// Gets the result while the user is being asked how to print.
     printing: Option<Receiver<Result<bool, PrintError>>>,
@@ -311,6 +313,7 @@ impl Default for Files {
             ask_where_to_save: Arc::new(ask_where_to_save),
             save_as: None,
             export: None,
+            exporting: None,
             print: Arc::new(print::print),
             printing: None,
             ask_what_to_open: Arc::new(ask_what_to_open),
@@ -610,6 +613,7 @@ impl PlingDrawApp {
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = &ui.ctx().clone();
         self.finish_print();
+        self.finish_exporting();
         // `egui` would use the keys for zoom to change the size of the menus.
         ctx.options_mut(|options| options.zoom_with_keyboard = false);
         if !self.first_closed {
@@ -646,7 +650,7 @@ impl PlingDrawApp {
         let ctx = &ui.ctx().clone();
         if self.files.asked_in == self.window.id {
             self.finish_save_as(ctx);
-            self.finish_export();
+            self.finish_export(ctx);
         }
         if ctx.input(|input| input.viewport().close_requested()) && !self.quitting {
             if self.is_modified() || self.view_count() > 1 {

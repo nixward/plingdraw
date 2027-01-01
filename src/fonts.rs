@@ -265,6 +265,7 @@ fn installed(families: &[&'static str], bold: bool, italic: bool) -> Option<Arc<
 }
 
 /// A font that a drawing uses and that there is a match for.
+#[derive(Clone)]
 pub(crate) struct Font {
     file: Arc<FontFile>,
     encoding: Encoding,
@@ -397,7 +398,7 @@ impl Font {
 }
 
 /// The fonts in a drawing's font table.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct DrawingFonts {
     fonts: BTreeMap<u8, (String, Option<Font>)>,
 }

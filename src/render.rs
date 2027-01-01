@@ -367,6 +367,54 @@ pub fn render_objects(
     draw_objects(&mut canvas, objects, fonts);
 }
 
+/// The fewest rows of pixels that are worth a thread.
+const MIN_BAND: usize = 64;
+/// More threads than this hardly help, as each goes through all the objects.
+const MAX_BANDS: usize = 8;
+
+/// The same for the screen, with a thread for each band of rows.
+pub fn render_in_bands(
+    pixmap: &mut Pixmap,
+    objects: &[DrawObject],
+    fonts: &DrawingFonts,
+    view: ViewTransform,
+) {
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    render_bands(pixmap, objects, fonts, view, threads.min(MAX_BANDS));
+}
+
+fn render_bands(
+    pixmap: &mut Pixmap,
+    objects: &[DrawObject],
+    fonts: &DrawingFonts,
+    view: ViewTransform,
+    most: usize,
+) {
+    let (width, height) = (pixmap.width(), pixmap.height() as usize);
+    let bands = (height / MIN_BAND).clamp(1, most.max(1));
+    if objects.is_empty() || bands == 1 {
+        render_objects(&mut pixmap.as_mut(), objects, fonts, view);
+        return;
+    }
+    let rows = height.div_ceil(bands);
+    let row_bytes = width as usize * tiny_skia::BYTES_PER_PIXEL;
+    std::thread::scope(|scope| {
+        for (index, band) in pixmap.data_mut().chunks_mut(rows * row_bytes).enumerate() {
+            let up = Affine::translate((0.0, -((index * rows) as f64)));
+            let view = ViewTransform {
+                affine: up * view.affine,
+                ..view
+            };
+            scope.spawn(move || {
+                let height = (band.len() / row_bytes) as u32;
+                if let Some(mut band) = PixmapMut::from_bytes(band, width, height) {
+                    render_objects(&mut band, objects, fonts, view);
+                }
+            });
+        }
+    });
+}
+
 /// The same for an exported file.
 pub(crate) fn render_for_export(
     pixmap: &mut PixmapMut<'_>,
@@ -810,6 +858,39 @@ mod tests {
             ..style()
         };
         assert!(is_seen(line(&[(-200.0, 50.0), (-100.0, 50.0)], 10, arrow)));
+    }
+
+    #[test]
+    fn bands_look_the_same_as_the_whole_picture() {
+        let data = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/");
+        for name in [
+            "port_saved",
+            "text_areas",
+            "draw147_caps",
+            "draw147_style_3",
+        ] {
+            let file = std::fs::read(format!("{data}{name}.aff")).unwrap();
+            let doc = DrawDocument::parse(&file).unwrap();
+            let bounds = doc.drawable_bounds().unwrap();
+            let (width, height) = (500, 701);
+            let view = ViewTransform::fit_bounds(bounds, width, height, 10.0);
+            let fonts = DrawingFonts::new(&doc.objects);
+            let [whole, bands] = [1, 7].map(|bands| {
+                let mut pixmap = Pixmap::new(width, height).unwrap();
+                pixmap.fill(tiny_skia::Color::WHITE);
+                render_bands(&mut pixmap, &doc.objects, &fonts, view, bands);
+                pixmap
+            });
+            assert!(whole.data().iter().any(|&byte| byte != u8::MAX), "{name}");
+            // `tiny-skia` divides a curve in other places if part of it is outside, which changes the
+            // edges of a few shapes a little. A seam would change whole rows.
+            let pairs = whole.data().iter().zip(bands.data());
+            let changes: Vec<_> = pairs.map(|(a, b)| a.abs_diff(*b)).collect();
+            let furthest = changes.iter().max().unwrap();
+            assert!(*furthest <= 80, "{name}: {furthest}");
+            let changed = changes.iter().filter(|&&change| change > 0).count();
+            assert!(changed * 500 < changes.len(), "{name}: {changed}");
+        }
     }
 
     #[test]
