@@ -1756,12 +1756,18 @@ fn stage4_the_style_menu_changes_selected_objects_in_one_step() {
 }
 
 #[test]
-fn stage4_a_typed_line_width_is_used_once_and_bad_ones_are_ignored() {
+fn stage4_a_typed_line_width_is_used_once_and_brought_into_range() {
     let mut driver = with_squares();
     let left = middle(&driver, LEFT);
     driver.click(left, SELECT, NONE);
     // The box shows the width in use, after the same number in the list if it is there.
-    for (now, typed, width) in [("0", "3", 1920), ("3", "2.5", 1600), ("2.5", "5000", 1600)] {
+    // What is not a number is ignored.
+    for (now, typed, width) in [
+        ("0", "3", 1920),
+        ("3", "2.5", 1600),
+        ("2.5", "5000", 639_999),
+        ("999.998", "x", 639_999),
+    ] {
         for label in ["Style", "Line width", now] {
             driver.choose(label);
         }
@@ -1773,8 +1779,10 @@ fn stage4_a_typed_line_width_is_used_once_and_bad_ones_are_ignored() {
         assert_eq!(path_object(&driver, 1).outline_width, width, "{typed}");
         driver.frame(NONE, vec![]);
     }
-    undo(&mut driver);
-    assert_eq!(path_object(&driver, 1).outline_width, 1920);
+    for width in [1600, 1920] {
+        undo(&mut driver);
+        assert_eq!(path_object(&driver, 1).outline_width, width);
+    }
 }
 
 #[test]

@@ -14,8 +14,8 @@ use crate::transform::{
 };
 use kurbo::BezPath;
 
-/// Line widths and font sizes must be less than this: 1000 point (`0x1c1fc`).
-const TOO_LARGE: f64 = 640_000.0;
+/// Largest line width and font size, just under 1000 point (`0x1c1fc`).
+const MAX_LENGTH: f64 = 639_999.0;
 /// Smallest font size, 1 point (`0x1c1e4`).
 const MIN_FONT_SIZE: f64 = 640.0;
 const UNITS_PER_POINT: f64 = 640.0;
@@ -47,44 +47,48 @@ pub enum StyleChange {
     Background(DrawColor),
 }
 
-/// Numbers typed into the menu. Pass 0 for anything that is not a number.
+/// Numbers typed into the menu.
 ///
-/// They return `None` for a number out of range, which `!Draw` ignores without an error.
+/// Those out of range become the nearest that can be used. `!Draw` ignores them without an
+/// error: see `docs/fixes.md`.
 impl StyleChange {
     /// A line width in points (`0x19f94`).
-    pub fn typed_line_width(points: f64) -> Option<Self> {
-        in_range(points * UNITS_PER_POINT, 0.0, TOO_LARGE).map(Self::LineWidth)
+    pub fn typed_line_width(points: f64) -> Self {
+        Self::LineWidth(in_range(points * UNITS_PER_POINT, 0.0, MAX_LENGTH))
     }
 
     /// A cap width, as a multiple of the line width (`0x1a0ec`).
-    pub fn typed_cap_width(multiple: f64) -> Option<Self> {
-        cap_size(multiple).map(Self::CapWidth)
+    pub fn typed_cap_width(multiple: f64) -> Self {
+        Self::CapWidth(cap_size(multiple))
     }
 
     /// A cap height, as a multiple of the line width (`0x1a0ec`).
-    pub fn typed_cap_height(multiple: f64) -> Option<Self> {
-        cap_size(multiple).map(Self::CapHeight)
+    pub fn typed_cap_height(multiple: f64) -> Self {
+        Self::CapHeight(cap_size(multiple))
     }
 
     /// A font size in points (`0x19e28`).
-    pub fn typed_font_size(points: f64) -> Option<Self> {
-        in_range(points * UNITS_PER_POINT, MIN_FONT_SIZE, TOO_LARGE).map(Self::FontSize)
+    pub fn typed_font_size(points: f64) -> Self {
+        Self::FontSize(font_size(points))
     }
 
     /// A font height in points (`0x19e28`).
-    pub fn typed_font_height(points: f64) -> Option<Self> {
-        in_range(points * UNITS_PER_POINT, MIN_FONT_SIZE, TOO_LARGE).map(Self::FontHeight)
+    pub fn typed_font_height(points: f64) -> Self {
+        Self::FontHeight(font_size(points))
     }
 }
 
-fn cap_size(multiple: f64) -> Option<u8> {
-    in_range(multiple * CAP_UNITS, 0.0, 256.0).and_then(|size| u8::try_from(size).ok())
+fn font_size(points: f64) -> i32 {
+    in_range(points * UNITS_PER_POINT, MIN_FONT_SIZE, MAX_LENGTH)
 }
 
-/// Truncates, then checks against a range that does not include its end (`0x184c8`).
-fn in_range(value: f64, min: f64, end: f64) -> Option<i32> {
-    let value = value.trunc();
-    (min..end).contains(&value).then_some(value as i32)
+/// `as` keeps it in the range of a byte.
+fn cap_size(multiple: f64) -> u8 {
+    (multiple * CAP_UNITS) as u8
+}
+
+fn in_range(value: f64, min: f64, max: f64) -> i32 {
+    value.clamp(min, max) as i32
 }
 
 /// How a path is drawn.

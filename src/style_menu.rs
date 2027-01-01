@@ -193,7 +193,7 @@ impl<'a> Menu<'a> {
                 );
             }
             if let Some(typed) = number_box(ui, points(look.outline_width)) {
-                menu.choose(StyleChange::typed_line_width(typed));
+                menu.choose([StyleChange::typed_line_width(typed)]);
             }
         });
         let outline = path.map(|look| look.outline);
@@ -271,11 +271,7 @@ impl<'a> Menu<'a> {
     }
 
     fn choose(&mut self, changes: impl IntoIterator<Item = StyleChange>) {
-        let changes: Vec<_> = changes.into_iter().collect();
-        // A typed number that is out of range is ignored.
-        if !changes.is_empty() {
-            self.chosen = Some(StyleChoice::Changes(changes));
-        }
+        self.chosen = Some(StyleChoice::Changes(changes.into_iter().collect()));
     }
 
     fn entry(
@@ -339,7 +335,7 @@ impl<'a> Menu<'a> {
                     self.entry(ui, now == u16::from(size), &text, changes);
                 }
                 if let Some(number) = number_box(ui, f64::from(now) / CAP_UNITS) {
-                    self.choose([triangle.clone()].into_iter().chain(typed(number)));
+                    self.choose([triangle.clone(), typed(number)]);
                 }
             });
         }
@@ -379,7 +375,7 @@ impl<'a> Menu<'a> {
             self.entry(ui, now == size, &points(size).to_string(), [change(size)]);
         }
         if let Some(number) = number_box(ui, points(now)) {
-            self.choose(typed(number));
+            self.choose([typed(number)]);
         }
     }
 
@@ -479,8 +475,8 @@ fn luminance(rgb: [u8; 3]) -> f32 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-/// Turns a typed number into a change, unless it is out of range.
-type Typed = fn(f64) -> Option<StyleChange>;
+/// Turns a typed number into a change.
+type Typed = fn(f64) -> StyleChange;
 
 const DASH_NAMES: [&str; DASH_PATTERNS.len()] = [
     "Short dashes",
@@ -512,7 +508,7 @@ fn points(units: i32) -> f64 {
 
 /// A box that shows `now` until it is typed in. Returns the number when Return is pressed.
 ///
-/// Like `!Draw`, anything that is not a number is 0.
+/// Anything that is not a number is ignored. In `!Draw` it is 0: see `docs/fixes.md`.
 fn number_box(ui: &mut Ui, now: f64) -> Option<f64> {
     let id = ui.id().with("number");
     let typing = ui.data(|data| data.get_temp::<String>(id));
@@ -528,7 +524,8 @@ fn number_box(ui: &mut Ui, now: f64) -> Option<f64> {
     }
     ui.data_mut(|data| data.remove::<String>(id));
     let entered = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-    entered.then(|| text.trim().parse().unwrap_or(0.0))
+    let number = text.trim().parse().ok().filter(|n: &f64| !n.is_nan());
+    number.filter(|_| entered)
 }
 
 #[cfg(test)]

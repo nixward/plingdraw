@@ -52,7 +52,7 @@ fn step_1(doc: &mut Vec<DrawObject>, current: &mut CurrentStyle) {
         StyleChange::Winding(WindingRule::NonZero),
         StyleChange::Font(selwyn),
         StyleChange::FontHeight(FONT_SIZES[1]),
-        StyleChange::typed_line_width(3.3).unwrap(),
+        StyleChange::typed_line_width(3.3),
     ];
     make(doc, &selection, current, &changes);
 }
@@ -68,8 +68,8 @@ fn step_2(doc: &mut [DrawObject], current: &mut CurrentStyle) {
         StyleChange::FontSize(FONT_SIZES[4]),
         StyleChange::EndCap(CapStyle::Triangle),
         StyleChange::CapWidth(CAP_SIZES[2]),
-        StyleChange::typed_cap_height(1.7).unwrap(),
-        StyleChange::typed_line_width(3.5).unwrap(),
+        StyleChange::typed_cap_height(1.7),
+        StyleChange::typed_line_width(3.5),
     ];
     let selection = everything(doc);
     make(doc, &selection, current, &changes);
@@ -172,23 +172,33 @@ fn stage3_new_objects_get_the_last_style_chosen_like_draw() {
 
 /// `!Draw` was tried with a line width of 1000 and a font size of 0.5, which it ignored.
 #[test]
-fn stage3_typed_styles_out_of_range_are_ignored_like_draw() {
-    assert_eq!(StyleChange::typed_line_width(1000.0), None);
-    assert_eq!(StyleChange::typed_font_size(0.5), None);
-
-    let width = |points| StyleChange::typed_line_width(points);
-    assert_eq!(width(0.0), Some(StyleChange::LineWidth(0)));
-    assert_eq!(width(999.99), Some(StyleChange::LineWidth(639_993)));
-    assert_eq!(width(-1.0), None);
-    assert_eq!(
-        StyleChange::typed_font_height(1.0),
-        Some(StyleChange::FontHeight(640))
-    );
-    assert_eq!(StyleChange::typed_font_height(1000.0), None);
-    let cap = |multiple| StyleChange::typed_cap_width(multiple);
-    assert_eq!(cap(15.99), Some(StyleChange::CapWidth(255)));
-    assert_eq!(cap(16.0), None);
-    assert_eq!(cap(f64::NAN), None);
+fn stage3_typed_styles_are_brought_into_range() {
+    for (points, units) in [
+        (0.0, 0),
+        (-1.0, 0),
+        (999.99, 639_993),
+        (1000.0, 639_999),
+        (f64::INFINITY, 639_999),
+    ] {
+        let change = StyleChange::typed_line_width(points);
+        assert_eq!(change, StyleChange::LineWidth(units), "{points}");
+    }
+    for (points, units) in [(0.5, 640), (1.0, 640), (1000.0, 639_999)] {
+        let (size, height) = (
+            StyleChange::typed_font_size(points),
+            StyleChange::typed_font_height(points),
+        );
+        assert_eq!(size, StyleChange::FontSize(units), "{points}");
+        assert_eq!(height, StyleChange::FontHeight(units), "{points}");
+    }
+    for (multiple, size) in [(-1.0, 0), (15.99, 255), (16.0, 255)] {
+        let (width, height) = (
+            StyleChange::typed_cap_width(multiple),
+            StyleChange::typed_cap_height(multiple),
+        );
+        assert_eq!(width, StyleChange::CapWidth(size), "{multiple}");
+        assert_eq!(height, StyleChange::CapHeight(size), "{multiple}");
+    }
 }
 
 #[test]

@@ -434,6 +434,16 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
 - **Port:** both select the path. Other tools still clear the selection. `PlingDrawApp::set_tool` in `src/app.rs`.
 - **Test:** `stage4_choosing_select_while_editing_selects_the_path_again`.
 
+### Typed styles out of range
+
+- **`!Draw`:** ignores a line width, cap size or font size that is out of range, with no error (`0x184C8`). An empty box, or one
+  with no number in it, counts as 0, so it makes a line as thin as possible.
+- **Known from:** the live program for numbers out of range, the code only for an empty box.
+- **Port:** uses the nearest number in the range, which the menu and the style panel then show. What is not a number is
+  ignored. `StyleChange` in `src/style.rs`, `number_box` in `src/style_menu.rs`.
+- **Tests:** `stage3_typed_styles_are_brought_into_range`,
+  `stage4_a_typed_line_width_is_used_once_and_brought_into_range`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

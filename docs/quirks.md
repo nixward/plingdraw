@@ -53,7 +53,6 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Paste over a selection that is the whole drawing: goes where it was copied from, not where the selection was | `0x164A8` | `paste` in `src/clipboard.rs` | Live | `stage3_paste_over_everything_ignores_the_selection_like_draw` |
 | Style menu: changing selected objects also changes the style of objects drawn later | `0x183AC` | `CurrentStyle::change` in `src/style.rs` | Live | `stage3_new_objects_get_the_last_style_chosen_like_draw` |
 | Style menu: undo puts back the selected objects, but not the style of objects drawn later | `0x183AC` | `PlingDrawApp::change_style` in `src/app.rs` | Code | `stage4_undo_does_not_change_the_style_of_new_text_back_like_draw` |
-| Style menu: typed numbers that are out of range are ignored, with no error | `0x184C8` | `in_range` in `src/style.rs` | Live | `stage3_typed_styles_out_of_range_are_ignored_like_draw` |
 | Style menu: System Font has no effect on rotated text, although other selected text changes | `0x22014` | `change_transformed_text` in `src/style.rs` | Live | `stage3_style_changes_match_draw` |
 | A scale that is too large: the maximum in the message is worked out from the top of the selection, although the bottom is what moves | `0x28610` | `check_size` in `src/transform.rs` | Code | `stage3_a_stretch_that_is_too_large_changes_nothing` |
 | Typed grid settings: the limits for X use the height of a pixel and of the screen, not the width | `0x1AFF0` | `GridAxis::typed` in `src/grid.rs` | Code | `stage3_typed_grid_spacing_is_limited_by_the_screen` |
@@ -119,6 +118,7 @@ for each of these changes. The addresses, code and tests are in [fixes.md](fixes
 | Opening a file changes the zoom of new drawings | It does not | New drawings should start as the user left them, not as the last file was saved | [Zoom of new drawings after opening a file](fixes.md#zoom-of-new-drawings-after-opening-a-file) |
 | Zooming in or out from a fraction only changes its first number, so 2:3 zooms out to 1:3, and 8:3 does not zoom in | It goes to the next of the usual steps, such as 1:2 or 3:1 | After zooming to a box, steps were uneven, and zooming in could stop at 1:1 | [Zoom steps from a fraction](fixes.md#zoom-steps-from-a-fraction) |
 | Path edit: choosing the Select tool finishes editing with nothing selected, although a click with Select selects the path again | Both select it | Both ways of going back to Select should do the same, and the path is usually wanted next | [Choosing Select while editing points](fixes.md#choosing-select-while-editing-points) |
+| Style menu: typed numbers that are out of range are ignored, and what is not a number counts as 0 | The nearest number in the range is used, and only what is not a number is ignored | Return seemed to do nothing, or made a line thin because of a slip | [Typed styles out of range](fixes.md#typed-styles-out-of-range) |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
 when the part is ported.
