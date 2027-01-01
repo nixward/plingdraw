@@ -4,6 +4,7 @@
 //! - The grid, and the Select tool
 //! - Undo and redo
 //! - The Text tool
+//! - The Style menu
 //! - Scroll bars, and scrolling during a drag
 //! - Menu keys and mouse gestures of the app
 //!
@@ -12,8 +13,8 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2};
 use plingdraw::app::PlingDrawApp;
 use plingdraw::drawfile::{
-    DrawBBox, DrawColor, DrawDocument, DrawObject, FontEntry, OptionsObject, PathObject, PathStyle,
-    TextObject,
+    CapStyle, DrawBBox, DrawColor, DrawDocument, DrawObject, FontEntry, OptionsObject, PathObject,
+    PathStyle, TextObject,
 };
 use plingdraw::fonts::DrawingFonts;
 use plingdraw::grid::{Grid, GridAxes, GridAxis, GridKind, GridUnit, ResolvedAxis};
@@ -21,6 +22,7 @@ use plingdraw::history::{History, Step, Tool};
 use plingdraw::paper::{PaperSize, Printer};
 use plingdraw::render::{ViewTransform, render_grid, render_paper_limits};
 use plingdraw::selection::Selection;
+use plingdraw::style::StyleChange;
 use plingdraw::text_entry::{TextEntry, TextStyle};
 use plingdraw::transform::{FontMetrics, NoFonts, TransformEntry, transform};
 use plingdraw::view::{NewDrawing, View, ViewCommand};
@@ -227,6 +229,8 @@ struct Driver {
     picture: Option<std::sync::Arc<egui::ColorImage>>,
     /// How many red lines were drawn in the last frame. The caret has three.
     red_lines: usize,
+    /// Everything written in the last frame, and where it is.
+    labels: Vec<(String, egui::Rect)>,
 }
 
 impl Driver {
@@ -238,6 +242,7 @@ impl Driver {
             origin: Pos2::ZERO,
             picture: None,
             red_lines: 0,
+            labels: Vec::new(),
         };
         for _ in 0..2 {
             driver.frame(Modifiers::NONE, vec![]);
@@ -270,6 +275,29 @@ impl Driver {
         let is_red = |shape: &egui::Shape| matches!(shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == red);
         let shapes = output.shapes.iter();
         self.red_lines = shapes.filter(|clipped| is_red(&clipped.shape)).count();
+        let shapes = output.shapes.iter();
+        self.labels = shapes
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => {
+                    let rect = text.galley.rect.translate(text.pos.to_vec2());
+                    Some((text.galley.text().to_owned(), rect))
+                }
+                _ => None,
+            })
+            .collect();
+    }
+
+    /// Clicks on a label, and waits for a menu to open. The last one is used, as menus are
+    /// drawn on top.
+    fn choose(&mut self, label: &str) {
+        let found = self.labels.iter().rev().find(|(text, _)| text == label);
+        let Some((_, rect)) = found else {
+            panic!("no {label:?} in {:?}", self.labels);
+        };
+        self.click(rect.center(), PointerButton::Primary, Modifiers::NONE);
+        for _ in 0..3 {
+            self.frame(Modifiers::NONE, vec![]);
+        }
     }
 
     fn key(&mut self, key: Key) {
@@ -1498,4 +1526,182 @@ fn stage4_text_and_the_caret_are_drawn_while_typing() {
     type_keys(&mut driver, "H");
     driver.press_key(Key::Escape, NONE);
     assert_eq!((black(&driver), driver.red_lines), (0, 0));
+}
+
+fn text_object(driver: &Driver, index: usize) -> &TextObject {
+    match &driver.app.objects()[index] {
+        DrawObject::Text(text) => text,
+        other => panic!("not text: {other:?}"),
+    }
+}
+
+fn path_object(driver: &Driver, index: usize) -> &PathObject {
+    match &driver.app.objects()[index] {
+        DrawObject::Path(path) => path,
+        other => panic!("not a path: {other:?}"),
+    }
+}
+
+#[test]
+fn stage4_the_style_menu_changes_new_text_and_the_line_being_typed() {
+    let mut driver = Driver::new();
+    driver.press_key(Key::F7, Modifiers::CTRL);
+    let at = driver.origin + egui::vec2(100.0, 100.0);
+    driver.click(at, SELECT, NONE);
+    type_keys(&mut driver, "one");
+    for label in ["Style", "Font name", "Trinity", "Bold"] {
+        driver.choose(label);
+    }
+    for label in ["Style", "Font size", "20"] {
+        driver.choose(label);
+    }
+    driver.app.change_style(&[StyleChange::TextColour(RED)]);
+    // The caret is still there after using the menu.
+    type_keys(&mut driver, " more");
+    driver.press_key(Key::Enter, NONE);
+    type_keys(&mut driver, "two");
+    driver.press_key(Key::Enter, NONE);
+
+    for (index, text) in ["one more", "two"].into_iter().enumerate() {
+        let object = text_object(&driver, index);
+        assert_eq!(object.text, text);
+        assert_eq!((object.font_id, object.fill), (1, RED));
+        assert_eq!((object.font_size_x, object.font_size_y), (12_800, 12_800));
+    }
+    // A new drawing starts with the standard style.
+    driver.app.new_drawing();
+    driver.press_key(Key::F7, Modifiers::CTRL);
+    driver.click(at, SELECT, NONE);
+    type_keys(&mut driver, "three");
+    driver.press_key(Key::Enter, NONE);
+    let object = text_object(&driver, 0);
+    assert_eq!((object.font_id, object.fill), (0, DrawColor::BLACK));
+}
+
+const RED: DrawColor = DrawColor::from_rgb(0xdd, 0, 0);
+
+#[test]
+fn stage4_the_style_menu_changes_selected_objects_in_one_step() {
+    let mut driver = with_squares();
+    let left = middle(&driver, LEFT);
+    driver.click(left, SELECT, NONE);
+    let before = driver.app.objects().to_vec();
+    // Choosing a size also chooses the triangle cap.
+    for label in ["Style", "Start cap", "Triangle height", "×3"] {
+        driver.choose(label);
+    }
+    let style = &path_object(&driver, 1).style;
+    assert_eq!(style.start_cap, CapStyle::Triangle);
+    assert_eq!(style.cap_length, 48);
+    assert_eq!(driver.app.objects()[2], before[2], "not selected");
+
+    let after = driver.app.objects().to_vec();
+    undo(&mut driver);
+    assert_eq!(driver.app.objects(), before);
+    redo(&mut driver);
+    assert_eq!(driver.app.objects(), after);
+}
+
+#[test]
+fn stage4_a_typed_line_width_is_used_once_and_bad_ones_are_ignored() {
+    let mut driver = with_squares();
+    let left = middle(&driver, LEFT);
+    driver.click(left, SELECT, NONE);
+    // The box shows the width in use, after the same number in the list if it is there.
+    for (now, typed, width) in [("0", "3", 1920), ("3", "2.5", 1600), ("2.5", "5000", 1600)] {
+        for label in ["Style", "Line width", now] {
+            driver.choose(label);
+        }
+        let before = path_object(&driver, 1).outline_width;
+        driver.press_key(Key::A, Modifiers::COMMAND);
+        type_keys(&mut driver, typed);
+        assert_eq!(path_object(&driver, 1).outline_width, before, "too early");
+        driver.press_key(Key::Enter, NONE);
+        assert_eq!(path_object(&driver, 1).outline_width, width, "{typed}");
+        driver.frame(NONE, vec![]);
+    }
+    undo(&mut driver);
+    assert_eq!(path_object(&driver, 1).outline_width, 1920);
+}
+
+#[test]
+fn stage4_the_style_menu_greys_out_what_is_not_selected() {
+    let mut driver = with_squares();
+    driver.choose("Style");
+    driver.choose("Line width");
+    assert!(driver.labels.iter().all(|(text, _)| text != "Thin"));
+    driver.choose("Style");
+
+    let left = middle(&driver, LEFT);
+    driver.click(left, SELECT, NONE);
+    driver.choose("Style");
+    driver.choose("Font name");
+    assert!(driver.labels.iter().all(|(text, _)| text != "System Font"));
+    driver.choose("Line width");
+    assert!(driver.labels.iter().any(|(text, _)| text == "Thin"));
+}
+
+#[test]
+fn stage4_a_mixed_colour_is_used_when_ok_is_chosen() {
+    let mut driver = with_squares();
+    let left = middle(&driver, LEFT);
+    driver.click(left, SELECT, NONE);
+    for label in ["Style", "Fill colour"] {
+        driver.choose(label);
+    }
+    let before = path_object(&driver, 1).fill;
+    let (_, ok) = driver.labels.iter().find(|(text, _)| text == "OK").unwrap();
+    // The square for brightness is just above.
+    let at = ok.left_top() + egui::vec2(60.0, -60.0);
+    driver.drag(at, at + egui::vec2(20.0, -10.0), SELECT, NONE);
+    assert_eq!(path_object(&driver, 1).fill, before);
+    driver.choose("OK");
+    let mixed = path_object(&driver, 1).fill;
+    assert_ne!(mixed, before);
+    undo(&mut driver);
+    assert_eq!(path_object(&driver, 1).fill, before);
+
+    for label in ["Style", "Fill colour", "None"] {
+        driver.choose(label);
+    }
+    assert_eq!(path_object(&driver, 1).fill, DrawColor::TRANSPARENT);
+}
+
+#[test]
+fn stage4_fonts_keep_their_numbers_through_undo() {
+    let text = text_at((100_000, 300_000));
+    let mut driver = with_objects([DrawObject::Text(text)]);
+    let bbox = text_object(&driver, 1).bbox;
+    let at = middle(&driver, bbox);
+    driver.click(at, SELECT, NONE);
+    driver.app.change_font(Some("Homerton.Medium"));
+    driver.app.change_font(Some("Corpus.Bold"));
+    assert_eq!(text_object(&driver, 1).font_id, 2);
+    undo(&mut driver);
+    assert_eq!(text_object(&driver, 1).font_id, 1);
+    undo(&mut driver);
+    assert_eq!(text_object(&driver, 1).font_id, 0);
+    assert_eq!(text_object(&driver, 1).bbox, bbox);
+    driver.app.change_font(Some("corpus.bold"));
+    assert_eq!(text_object(&driver, 1).font_id, 2);
+}
+
+/// "abc" in the system font.
+fn text_at(baseline: (i32, i32)) -> TextObject {
+    let mut entry = TextEntry::new(TextStyle::default());
+    entry.click(baseline, &NoFonts);
+    "abc".chars().for_each(|c| assert!(entry.type_char(c)));
+    entry.finish(&NoFonts).unwrap()
+}
+
+#[test]
+fn stage4_undo_does_not_change_the_style_of_new_text_back_like_draw() {
+    let mut driver = with_objects([DrawObject::Text(text_at((100_000, 300_000)))]);
+    let at = middle(&driver, text_object(&driver, 1).bbox);
+    driver.click(at, SELECT, NONE);
+    driver.app.change_style(&[StyleChange::TextColour(RED)]);
+    undo(&mut driver);
+    assert_eq!(text_object(&driver, 1).fill, DrawColor::BLACK);
+    driver.press_key(Key::F7, Modifiers::CTRL);
+    assert_eq!(driver.app.text_entry().style().fill, RED);
 }

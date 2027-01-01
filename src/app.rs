@@ -13,6 +13,8 @@ use crate::render::{render_grid, render_objects, render_paper_limits};
 use crate::select_tool::{Pointer, SelectTool};
 use crate::selection::{HANDLE_SIZE, HitScale, Selection, can_rotate, selectable_bbox};
 use crate::sprite::DESKTOP_COLOURS;
+use crate::style::{CurrentStyle, ShownStyle, StyleChange, change_selection};
+use crate::style_menu::{MixedColour, StyleChoice, style_menu};
 use crate::text_entry::TextEntry;
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
@@ -88,6 +90,10 @@ pub struct PlingDrawApp {
     tool: Tool,
     select: SelectTool,
     text: TextEntry,
+    /// The style given to new objects.
+    style: CurrentStyle,
+    /// The colour being mixed in the Style menu.
+    mixed_colour: MixedColour,
     history: History,
     drag: Option<Drag>,
     /// When a drag at the edge can scroll the window again.
@@ -112,6 +118,8 @@ impl Default for PlingDrawApp {
             tool: Tool::default(),
             select: SelectTool::default(),
             text: TextEntry::default(),
+            style: CurrentStyle::default(),
+            mixed_colour: None,
             history: History::default(),
             drag: None,
             next_edge_scroll: 0.0,
@@ -166,6 +174,7 @@ impl PlingDrawApp {
         self.tool = Tool::default();
         self.select = SelectTool::default();
         self.text = TextEntry::default();
+        self.style = CurrentStyle::default();
         self.history = History::default();
         self.drag = None;
         self.canvas = None;
@@ -243,6 +252,7 @@ impl PlingDrawApp {
                 if let Some(command) = command {
                     self.apply(command);
                 }
+                ui.menu_button("Style", |ui| self.style_menu(ui));
                 ui.menu_button("Enter", |ui| self.enter_menu(ui));
                 let selecting = self.tool == Tool::Select;
                 if ui.selectable_label(selecting, "Select  F6").clicked() {
@@ -404,6 +414,45 @@ impl PlingDrawApp {
             self.cancel();
             ui.close_menu();
         }
+    }
+
+    fn style_menu(&mut self, ui: &mut Ui) {
+        let shown = if self.tool == Tool::Select {
+            ShownStyle::of_selection(self.objects(), self.select.selection())
+        } else {
+            ShownStyle::of_new_objects(&self.style)
+        };
+        match style_menu(ui, &shown, &self.fonts, &mut self.mixed_colour) {
+            Some(StyleChoice::Changes(changes)) => self.change_style(&changes),
+            Some(StyleChoice::Font(name)) => self.change_font(name.as_deref()),
+            None => {}
+        }
+    }
+
+    /// Chooses a font by its RISC OS name, or the system font.
+    pub fn change_font(&mut self, name: Option<&str>) {
+        let font_id = name.map_or(0, |name| self.fonts.number(name));
+        self.change_style(&[StyleChange::Font(font_id)]);
+    }
+
+    /// Changes the selected objects in one step, and the style of new ones (`0x182bc`), which
+    /// undo does not change back. The line of text being typed changes too.
+    pub fn change_style(&mut self, changes: &[StyleChange]) {
+        let selection = self.select.selection();
+        if let Some(document) = &mut self.document
+            && !selection.is_empty()
+        {
+            self.history
+                .push(Step::change(&document.objects, selection));
+            for change in changes {
+                change_selection(&mut document.objects, selection, change, &self.fonts);
+            }
+        }
+        for change in changes {
+            self.style.change(change);
+        }
+        self.text.set_style(self.style.text);
+        self.canvas = None;
     }
 
     /// Like `!Draw`, nothing can be undone or redone during a drag or while there is a caret

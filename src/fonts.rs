@@ -139,6 +139,37 @@ const FAMILIES: [RiscOsFamily; 6] = [
     },
 ];
 
+/// RISC OS names of the fonts to choose from: those in its ROM that have a match installed.
+///
+/// Fonts of the same family are together.
+pub fn available_fonts() -> &'static [&'static str] {
+    const NAMES: [&str; 18] = [
+        "Corpus.Medium",
+        "Corpus.Medium.Oblique",
+        "Corpus.Bold",
+        "Corpus.Bold.Oblique",
+        "Homerton.Medium",
+        "Homerton.Medium.Oblique",
+        "Homerton.Bold",
+        "Homerton.Bold.Oblique",
+        "NewHall.Medium",
+        "NewHall.Medium.Italic",
+        "NewHall.Bold",
+        "NewHall.Bold.Italic",
+        "Selwyn",
+        "Sidney",
+        "Trinity.Medium",
+        "Trinity.Medium.Italic",
+        "Trinity.Bold",
+        "Trinity.Bold.Italic",
+    ];
+    static AVAILABLE: LazyLock<Vec<&str>> = LazyLock::new(|| {
+        let names = NAMES.into_iter();
+        names.filter(|name| Font::find(name).is_some()).collect()
+    });
+    &AVAILABLE
+}
+
 /// An installed font.
 struct FontFile {
     data: Vec<u8>,
@@ -328,6 +359,22 @@ impl DrawingFonts {
     /// The RISC OS name of a font, if it is in the font table.
     pub fn name(&self, font_id: u8) -> Option<&str> {
         self.fonts.get(&font_id).map(|(name, _)| name.as_str())
+    }
+
+    /// The number of a font, which is added if it is new (`0x19c6c`).
+    ///
+    /// As in `!Draw`, the fonts are kept apart from the objects, so undo does not remove
+    /// them. Returns 0, the system font, when all 255 numbers are taken.
+    pub fn number(&mut self, name: &str) -> u8 {
+        let mut known = self.fonts.iter();
+        if let Some((&id, _)) = known.find(|(_, (known, _))| known.eq_ignore_ascii_case(name)) {
+            return id;
+        }
+        let Some(id) = (1..=u8::MAX).find(|id| !self.fonts.contains_key(id)) else {
+            return 0;
+        };
+        self.fonts.insert(id, (name.to_owned(), Font::find(name)));
+        id
     }
 
     fn font(&self, font_id: u8) -> Option<&Font> {

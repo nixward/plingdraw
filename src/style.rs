@@ -20,7 +20,7 @@ const TOO_LARGE: f64 = 640_000.0;
 const MIN_FONT_SIZE: f64 = 640.0;
 const UNITS_PER_POINT: f64 = 640.0;
 /// Triangle cap sizes are stored in sixteenths of the line width.
-const CAP_UNITS: f64 = 16.0;
+pub(crate) const CAP_UNITS: f64 = 16.0;
 
 /// One entry chosen from the Style menu (`0x182bc`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -306,6 +306,16 @@ pub struct ShownStyle {
 }
 
 impl ShownStyle {
+    /// For tools other than Select, which show the style of new objects.
+    pub fn of_new_objects(style: &CurrentStyle) -> Self {
+        let text = style.text;
+        Self {
+            path: Some(style.path.clone()),
+            font: Some((text.font_id, text.font_size)),
+            text_colours: Some((text.fill, text.background_hint)),
+        }
+    }
+
     pub fn of_selection(doc: &[DrawObject], selection: &Selection) -> Self {
         let mut shown = Self::default();
         for object in selection.objects().iter().filter_map(|&i| doc.get(i)) {

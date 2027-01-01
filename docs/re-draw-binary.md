@@ -312,7 +312,6 @@ View field `+0x18` is 5. Field `+0x1C` is 5 with no caret, 6 with a caret and no
   font size below the baseline.
 - The tool is chosen with `^F7` or Tab, and Select with `F6`. Choosing the tool in use does nothing, even during a line.
 - Each completed line is one undo step (`0x1D194`).
-- The Style menu is not in the app yet, so it can only type black text in the system font.
 
 ### Editing text
 
@@ -701,6 +700,17 @@ Typed numbers are truncated. Those out of range are ignored, with no error:
 - A dash pattern that is not one of the presets is shown as no pattern (`0x18040`).
 - With other tools, the style for new objects is shown.
 
+### In the app
+
+`src/style_menu.rs` shows the menu. A choice with something selected is one undo step (`0x1BEB0`), and a cap size is one
+step with the triangle cap it chooses. The step holds only the objects, not the style for new ones. These parts differ from
+`!Draw`:
+
+- The line patterns have names, not pictures.
+- Colours can be chosen from the desktop palette, or mixed and used with OK, instead of in the ColourPicker.
+- The fonts are those in the RISC OS ROM that have a match installed on Linux.
+- Fonts are numbered in each drawing (`DrawingFonts::number` in `src/fonts.rs`), and undo does not remove them.
+
 ## Move
 
 Implemented in `src/transform.rs`. **Verified** against two drags made in the live program, one free
@@ -887,7 +897,7 @@ program, as was `Map,aff`: the lines break in the same places.
 
 ## Undo and redo
 
-Implemented in `src/history.rs`, for the Select and Text tools so far. Tried in the live program: undoing a rotation,
+Implemented in `src/history.rs`, for the Select and Text tools and the Style menu so far. Tried in the live program: undoing a rotation,
 a move, a change of tool and a click that added to the selection, and that undoing, making a change and undoing that
 needs no extra `F8`. The rest is from the code only.
 

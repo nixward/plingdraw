@@ -21,6 +21,7 @@ pub mod shape_entry;
 pub mod shapes;
 pub mod sprite;
 pub mod style;
+pub mod style_menu;
 pub mod template;
 pub mod text_area;
 pub mod text_entry;

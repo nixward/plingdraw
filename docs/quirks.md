@@ -48,6 +48,7 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Paste over a selection that is the whole drawing: goes where it was copied from, not where the selection was | `0x164A8` | `paste` in `src/clipboard.rs` | Live | `stage3_paste_over_everything_ignores_the_selection_like_draw` |
 | Paste: text in a tagged object keeps its font number, so it can change font in another drawing | `0x14008` | `for_each_font` in `src/clipboard.rs` | Code | None |
 | Style menu: changing selected objects also changes the style of objects drawn later | `0x183AC` | `CurrentStyle::change` in `src/style.rs` | Live | `stage3_new_objects_get_the_last_style_chosen_like_draw` |
+| Style menu: undo puts back the selected objects, but not the style of objects drawn later | `0x183AC` | `PlingDrawApp::change_style` in `src/app.rs` | Code | `stage4_undo_does_not_change_the_style_of_new_text_back_like_draw` |
 | Style menu: typed numbers that are out of range are ignored, with no error | `0x184C8` | `in_range` in `src/style.rs` | Live | `stage3_typed_styles_out_of_range_are_ignored_like_draw` |
 | Text in a missing font is drawn in the system font, but once it is rotated or mirrored it is replaced by a grey box with an error | `0xD1CC`, `0xD840`, `0xDEFC` | `render_text`, `render_transformed_text` in `src/render.rs` | Code | `stage3_missing_fonts_are_drawn_like_draw` |
 | Style menu: System Font has no effect on rotated text, although other selected text changes | `0x22014` | `change_transformed_text` in `src/style.rs` | Live | `stage3_style_changes_match_draw` |
