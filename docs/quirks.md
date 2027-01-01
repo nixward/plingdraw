@@ -38,7 +38,6 @@ Correcting any of these would make files differ from those `!Draw` saves.
 |---|---|---|---|---|
 | Path edit: where points overlap, the last one in the path is picked, not the nearest | `0x10884` | `src/path_edit.rs` | Code | `stage3_the_last_of_several_points_is_picked` |
 | Path edit: Shift-dragging the first control point of an open path also turns the last one, at the far end | `0x11094` | `preceding` in `src/path_edit.rs` | Live | `stage3_path_edit_session_matches_draw` |
-| Path edit: cancelling a drag leaves the point where it is, not where it started | `0x8518` | `PointDrag` in `src/path_edit.rs` | Code | `stage4_escape_leaves_a_dragged_point_where_it_is_like_draw` |
 | Path edit: double-clicking a stack of paths alternates between the top two and never reaches a third | `0x10CB0` | `src/path_edit.rs` | Code | `stage3_double_click_alternates_between_the_top_two_paths` |
 | Path edit: everything from entering to leaving is one undo step, even if nothing was changed, and `F8` does nothing meanwhile (`^Z` does: see [fixes.md](fixes.md#keys-changed-to-those-of-other-programs)) | `0x10EA4`, `0x29F38` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_a_session_is_one_undo_step_like_draw` |
 | Path edit: choosing a tool, even Select, does not select the path again, although a click with Select does | `0x10E6C` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_changing_tool_while_editing_keeps_the_path_when_undone` |

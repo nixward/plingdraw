@@ -1247,7 +1247,12 @@ impl PlingDrawApp {
 
     /// Drops the drag or whatever is being entered (`0x8518`). The tool stays.
     fn cancel(&mut self) {
-        self.end_point_drag();
+        if let (Some(points), Some(document)) = (&mut self.points, &mut self.document)
+            && points.is_dragging()
+        {
+            points.cancel_drag(&mut document.objects);
+            self.canvas = None;
+        }
         self.select.cancel();
         self.drag = None;
         self.draw.cancel();

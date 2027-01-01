@@ -125,7 +125,17 @@ impl PointTool {
         }
     }
 
-    /// Ends the drag. The point stays where it is, also if the drag was cancelled.
+    /// Drops the drag and puts the path back as it was. `!Draw` leaves the point where it was
+    /// dragged to (`0x8518`): see `docs/fixes.md`.
+    pub fn cancel_drag(&mut self, objects: &mut [DrawObject]) {
+        if let Some((_, before)) = self.drag.take()
+            && let Some(object) = objects.get_mut(self.edit.object())
+        {
+            *object = before;
+        }
+    }
+
+    /// Ends the drag. The point stays where it is.
     pub fn end_drag(&mut self, objects: &[DrawObject]) {
         if let Some((_, before)) = self.drag.take() {
             self.record(objects, before);

@@ -465,7 +465,7 @@ fn stage4_dragged_points_snap_to_a_locked_grid() {
 }
 
 #[test]
-fn stage4_escape_leaves_a_dragged_point_where_it_is_like_draw() {
+fn stage4_escape_puts_a_dragged_point_back() {
     let mut driver = Driver::with_line();
     driver.button(B, ADJUST, true, NONE);
     driver.frame(NONE, vec![Event::PointerMoved(C)]);
@@ -474,7 +474,16 @@ fn stage4_escape_leaves_a_dragged_point_where_it_is_like_draw() {
     driver.frame(NONE, vec![Event::PointerMoved(A)]);
     driver.button(A, ADJUST, false, NONE);
     assert!(driver.editing());
-    assert_eq!(driver.end(0, 1), driver.in_drawing(D));
+    assert_eq!(driver.end(0, 1), driver.in_drawing(B));
+
+    // It was not a change, so undo reverses the one before it.
+    driver.wait();
+    driver.drag(B, C, NONE);
+    driver.button(C, ADJUST, true, NONE);
+    driver.frame(NONE, vec![Event::PointerMoved(D)]);
+    driver.frame(NONE, vec![Event::PointerMoved(A)]);
+    driver.key(NONE, Key::Escape);
+    driver.button(A, ADJUST, false, NONE);
     driver.key(CTRL, Key::Z);
     assert_eq!(driver.end(0, 1), driver.in_drawing(B));
 }

@@ -174,6 +174,20 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 - **Tests:** `stage4_editing_without_a_change_does_not_modify_the_drawing`,
   `stage4_saving_while_editing_updates_the_box_and_goes_on`.
 
+## Quirks changed for users
+
+These are not rules broken by `!Draw`, and a user can live with each of them. The user asked for the quirks to be
+reviewed, and for those to be fixed where that helps more than being the same as `!Draw`. None of them changes how a
+drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quirks.md).
+
+### Cancelling the drag of a point
+
+- **`!Draw`:** Escape stops the drag, but leaves the point where it was dragged to (`0x8518`).
+- **Known from:** the code only.
+- **Port:** puts the path back as it was, as Escape does for a drag with the Select tool. `PointTool::cancel_drag` in
+  `src/point_tool.rs`.
+- **Test:** `stage4_escape_puts_a_dragged_point_back`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

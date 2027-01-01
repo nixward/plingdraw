@@ -219,8 +219,6 @@ impl PathEdit {
 }
 
 /// A point being dragged.
-///
-/// Cancelling does not put the point back: `!Draw` leaves it where it was dragged to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PointDrag {
     object: usize,
