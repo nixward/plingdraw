@@ -142,7 +142,7 @@ program, and "code" that it was only read from its code.
 | Undo has 8 KB by default, and one large change loses all of it | There is no limit | Code |
 | The underline of large transformed text goes through the letters | It stays below the text | Live |
 | Fonts used only in tagged objects are not saved | They are saved | Code |
-| Undoing a dropped file does not bring back the objects it replaced | It does | Live |
+| Undoing a dropped file does not bring back the objects it replaced | Dropped files do not replace anything | Live |
 | Dropping a file that cannot be loaded deletes the selection | Nothing changes | Code |
 | Undoing a change of tool after path editing takes the path out of the drawing | The edit and the change of tool are separate steps | Code |
 | Looking at the points of a path recalculates its box | The box stays the same if the path does | Code |
@@ -152,6 +152,7 @@ program, and "code" that it was only read from its code.
 **Work that could be lost**
 
 - Inserting a file or pasting objects completes the text, path or shape being entered, instead of abandoning it.
+- Files dropped on the window go to the pointer, instead of replacing the selected objects.
 - Clicking on nothing, or looking at the points of a path, is no longer an undo step that stops redo.
 - Tagged objects move, rotate, stretch and change style with the selection, and text in them keeps its font when it is pasted or inserted.
 - Shift-dragging the first control point of an open path does not change its far end.

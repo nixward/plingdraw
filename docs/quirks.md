@@ -69,7 +69,7 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Text areas: a word split at a soft hyphen can stick out by the hyphen, which is not checked to fit | `0x25448` | `src/text_area.rs` | Code | `stage3_words_are_split_at_soft_hyphens` |
 | Text areas: if spaces before the end of a paragraph do not fit, the gap after the paragraph is left out | `0x25448` | `src/text_area.rs` | Code | None |
 | Text areas: a column too narrow for one character is skipped | `0x25A28` | `src/text_area.rs` | Code | None |
-| Inserting with `⇧F2` puts the file at the origin and adds it to the selection, but dropping one replaces the selection and ignores the pointer | `0x164A8` | `PlingDrawApp::insert_files` in `src/app.rs` | Live | `stage4_inserted_files_match_draw`, `stage4_dropped_files_go_to_the_pointer` |
+| Inserting with `⇧F2` puts the file at the origin, which may be out of sight | `0x164A8` | `PlingDrawApp::insert_files` in `src/app.rs` | Live | `stage4_inserted_files_match_draw` |
 | Inserting text where there is a text area replaces the text of that area, even if it is behind other objects | `0x2666C` | `text_area_at` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |
 | A DrawFile inserted into an empty drawing stays where it was made, and the drawing takes its name and settings | `0x164A8` | `PlingDrawApp::add_contents` in `src/app.rs` | Code | `stage4_a_drawfile_inserted_into_an_empty_drawing_becomes_the_drawing` |
 | Only the first sprite in a file is loaded | `0x14934` | `sprite` in `src/import.rs` | Code | None |
@@ -119,6 +119,7 @@ for each of these changes. The addresses, code and tests are in [fixes.md](fixes
 | Zooming in or out from a fraction only changes its first number, so 2:3 zooms out to 1:3, and 8:3 does not zoom in | It goes to the next of the usual steps, such as 1:2 or 3:1 | After zooming to a box, steps were uneven, and zooming in could stop at 1:1 | [Zoom steps from a fraction](fixes.md#zoom-steps-from-a-fraction) |
 | Path edit: choosing the Select tool finishes editing with nothing selected, although a click with Select selects the path again | Both select it | Both ways of going back to Select should do the same, and the path is usually wanted next | [Choosing Select while editing points](fixes.md#choosing-select-while-editing-points) |
 | Style menu: typed numbers that are out of range are ignored, and what is not a number counts as 0 | The nearest number in the range is used, and only what is not a number is ignored | Return seemed to do nothing, or made a line thin because of a slip | [Typed styles out of range](fixes.md#typed-styles-out-of-range) |
+| A file dropped on the window replaces the selection, wherever it is dropped. One inserted with `⇧F2` is added to it | It goes where it is dropped. Nothing is removed, and only what was inserted is selected | The selected objects were deleted without being asked for, and the file did not go to the pointer | [Dropping a file with a selection](fixes.md#dropping-a-file-with-a-selection) |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
 when the part is ported.

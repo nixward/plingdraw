@@ -512,7 +512,7 @@ impl PlingDrawApp {
             }
             Ok(contents) => {
                 self.new_drawing();
-                self.add_contents(vec![(path, contents)], (0, 0), false);
+                self.add_contents(vec![(path, contents)], (0, 0));
                 // In a new window, `!Draw` selects nothing and there is nothing to undo.
                 self.select = SelectTool::default();
                 self.history = History::default();
@@ -526,12 +526,9 @@ impl PlingDrawApp {
 
     /// Adds files to the drawing in one step, and selects what was in them (`0x164a8`).
     ///
-    /// The bottom left of each goes at `at`. If `replace` is true, they replace the selection,
-    /// and go where it was instead. Otherwise it stays selected.
-    ///
-    /// The files are read first, so that the selection is not lost if none can be used. See
+    /// The bottom left of each goes at `at`. In `!Draw` dropped files replace the selection: see
     /// `docs/fixes.md`.
-    pub fn insert_files(&mut self, files: &[PathBuf], at: Coord, replace: bool) {
+    pub fn insert_files(&mut self, files: &[PathBuf], at: Coord) {
         let is_empty = !self.has_objects();
         let (mut loaded, mut messages) = (Vec::new(), Vec::new());
         for path in files {
@@ -552,7 +549,7 @@ impl PlingDrawApp {
             let names: Vec<_> = loaded.iter().map(|(path, _)| path.display()).collect();
             let names: Vec<_> = names.iter().map(ToString::to_string).collect();
             messages.insert(0, format!("Inserted {}", names.join(", ")));
-            self.add_contents(loaded, at, replace);
+            self.add_contents(loaded, at);
         }
         self.status_message = messages.join(". ");
     }
@@ -562,7 +559,7 @@ impl PlingDrawApp {
         self.objects().iter().any(|object| is_pasted(&object))
     }
 
-    fn add_contents(&mut self, files: Vec<(&Path, Contents)>, at: Coord, replace: bool) {
+    fn add_contents(&mut self, files: Vec<(&Path, Contents)>, at: Coord) {
         // `!Draw` abandons what is being entered (`0x8518`): see `docs/fixes.md`.
         self.complete_entry();
         self.cancel();
@@ -572,18 +569,8 @@ impl PlingDrawApp {
         let scale = HitScale::new(self.window.view.zoom().factor().value());
         let objects = &mut self.document.get_or_insert_with(empty_document).objects;
 
-        let old = self.select.selection_mut();
-        let mut steps = vec![Step::Select(old.clone())];
-        let mut at = at;
-        if replace && !old.is_empty() {
-            let replaced = old.objects().iter().filter_map(|&i| objects.get(i));
-            if let Some(bbox) = union(replaced.filter_map(selectable_bbox)) {
-                at = (bbox.x0, bbox.y0);
-            }
-            steps.push(Step::remove(objects, old));
-            old.clear();
-        }
-
+        let selection_before = std::mem::take(self.select.selection_mut());
+        let mut steps = vec![Step::Select(selection_before)];
         let before = objects.len();
         let mut replaced_areas = Vec::new();
         for (index, (path, contents)) in files.into_iter().enumerate() {
@@ -675,7 +662,7 @@ impl PlingDrawApp {
             pointer_in(&self.window.view, rect, rect.clamp(position)).snapped
         });
         if let Some(dropped) = self.window.dropped.take() {
-            self.insert_files(&dropped.files, at, true);
+            self.insert_files(&dropped.files, at);
             ui.ctx().request_repaint();
         }
     }
@@ -838,8 +825,8 @@ impl PlingDrawApp {
         if let Some(path) = path {
             match loading {
                 Loading::Open => self.ask_to_leave(ctx, Leaving::Open(path)),
-                // As in `!Draw`, the origin is used and the selection stays.
-                Loading::Insert => self.insert_files(&[path], (0, 0), false),
+                // As in `!Draw`, the origin is used.
+                Loading::Insert => self.insert_files(&[path], (0, 0)),
             }
         }
         // This frame has already been drawn.

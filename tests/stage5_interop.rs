@@ -128,7 +128,7 @@ fn saved(folder: &Path) -> Vec<u8> {
     ];
     for file in files {
         // The bottom left corner, where nothing is, so that text areas are not replaced.
-        app.insert_files(&[file], (-20 * INCH, -20 * INCH), false);
+        app.insert_files(&[file], (-20 * INCH, -20 * INCH));
     }
     let first = folder.join("first.aff");
     assert!(app.save_file(&first));

@@ -1170,7 +1170,8 @@ These are choices of the port:
 - Insert file is also in the File menu.
 - On X11 the position of the pointer is not known while files are dragged. The port waits until it moves, or for half a
   second.
-- Several files dropped together are one step. Together they replace the selection, and all go in the same place.
+- Several files dropped together are one step. They all go in the same place. They do not replace the selection: see
+  [fixes.md](fixes.md#dropping-a-file-with-a-selection).
 
 ## Undo and redo
 

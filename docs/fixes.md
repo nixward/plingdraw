@@ -143,8 +143,9 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
   Undo takes the new objects out without putting the old ones back, and a second undo also undoes that earlier step.
 - **Cause:** `0x164A8` deletes the selection (`0x13E54`) before it starts a step (`0x296BC`).
 - **Known from:** the live program.
-- **Port:** the whole insertion is one step. `PlingDrawApp::add_contents` in `src/app.rs`.
-- **Tests:** `stage4_an_insertion_is_one_step`, `stage4_undo_restores_replaced_objects_in_their_order`.
+- **Port:** the whole insertion is one step, and [the selected objects stay](#dropping-a-file-with-a-selection).
+  `PlingDrawApp::add_contents` in `src/app.rs`.
+- **Tests:** `stage4_an_insertion_is_one_step`, `stage4_inserting_keeps_the_selected_objects`.
 
 ### Dropping a file that cannot be loaded
 
@@ -444,6 +445,15 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
 - **Tests:** `stage3_typed_styles_are_brought_into_range`,
   `stage4_a_typed_line_width_is_used_once_and_brought_into_range`.
 
+### Dropping a file with a selection
+
+- **`!Draw`:** a dropped file replaces the selected objects, and goes where they were and not to the pointer. A file inserted
+  with `⇧F2` is added to the selection instead (`0x164A8`).
+- **Known from:** the live program, in `tests/data/draw147_insert_3.aff` and `draw147_insert_1.aff`.
+- **Port:** both only add objects, and select what was added, as Paste does. A dropped file always goes to the pointer.
+  `PlingDrawApp::add_contents` in `src/app.rs`.
+- **Tests:** `stage4_inserting_keeps_the_selected_objects`, `stage4_dropped_files_go_to_the_pointer`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to
@@ -468,8 +478,7 @@ Duplicate with a selection and zoom 1:1 without one.
 - **Pasting with a selection:** in `!Draw` the pasted objects replace the selection, at its bottom left (`0x2B398`), so
   pasting straight after Copy seems to do nothing. The app keeps the selected objects, and puts the new ones beside
   them, moved by as much as Duplicate does. Pasting again goes one step further. `PlingDrawApp::paste` in `src/app.rs`.
-  `paste` in `src/clipboard.rs` still does what `!Draw` does, and is tested against files it saved. Dropping a file
-  on the window still replaces the selection.
+  `paste` in `src/clipboard.rs` still does what `!Draw` does, and is tested against files it saved.
 - **Tests:** `stage4_undo_keys_reverse_each_change_to_the_points`, `stage4_pasting_keeps_the_original_and_moves_each_copy`, `stage4_ctrl_z_and_ctrl_y_undo_and_redo`, `stage4_undo_keys_remove_letters_while_typing`,
   `stage4_ctrl_s_saves_to_the_same_file_and_only_asks_if_there_is_none`,
   `stage4_ctrl_n_q_and_w_ask_before_changes_are_lost`, `stage4_zoom_keys_zoom_the_drawing_and_not_the_menus`,

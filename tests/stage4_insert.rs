@@ -49,8 +49,8 @@ fn input(name: &str) -> PathBuf {
     tests().join("insert").join(name)
 }
 
-fn insert(app: &mut PlingDrawApp, name: &str, at: Coord, replace: bool) {
-    app.insert_files(&[input(name)], at, replace);
+fn insert(app: &mut PlingDrawApp, name: &str, at: Coord) {
+    app.insert_files(&[input(name)], at);
 }
 
 fn drawn(objects: &[DrawObject]) -> Vec<DrawObject> {
@@ -125,44 +125,43 @@ fn stage4_inserted_files_match_draw() {
     for name in [
         "spr,ff9", "one,fff", "sign,aff", "d72,c85", "d300,c85", "cm,c85", "none,c85", "many,fff",
     ] {
-        insert(&mut app, name, (0, 0), false);
+        insert(&mut app, name, (0, 0));
     }
     assert_matches(&mut app, &folder, 1);
     let count = app.objects().len();
-    assert_eq!(app.select_tool().selection().objects().len(), count);
+    assert_eq!(app.select_tool().selection().objects(), [count - 1]);
 
     // Text replaces that of the area below it, which keeps its column and gets two more.
-    insert(&mut app, "cols,fff", (0, 0), false);
+    insert(&mut app, "cols,fff", (0, 0));
     let second = assert_matches(&mut app, &folder, 2);
 
-    // Nothing is selected after opening, so the files go where they are dropped.
     app.load_file(&second);
-    insert(&mut app, "cols,fff", DROPPED_AT, true);
+    insert(&mut app, "cols,fff", DROPPED_AT);
     assert_matches(&mut app, &folder, 4);
-    // Now there is a selection, so this replaces it, wherever it is dropped.
-    insert(&mut app, "sign,aff", (5, 5), true);
+    // `!Draw` puts this in place of the one before, which was selected: see `docs/fixes.md`.
+    app.undo();
+    insert(&mut app, "sign,aff", DROPPED_AT);
     assert_matches(&mut app, &folder, 3);
 }
 
 #[test]
 fn stage4_an_insertion_is_one_step() {
     let mut app = PlingDrawApp::default();
-    insert(&mut app, "many,fff", (0, 0), false);
+    insert(&mut app, "many,fff", (0, 0));
     let first = (
         app.objects().to_vec(),
         app.select_tool().selection().clone(),
     );
 
-    // In `!Draw`, undo does not bring back what was replaced: see `docs/fixes.md`.
-    insert(&mut app, "sign,aff", (0, 0), true);
+    insert(&mut app, "sign,aff", (0, 0));
     let second = (
         app.objects().to_vec(),
         app.select_tool().selection().clone(),
     );
-    assert_eq!(second.0.len(), 3);
+    assert_eq!(second.0.len(), 4);
     // The text area is replaced in place.
     app.undo();
-    insert(&mut app, "cols,fff", (100, 100), false);
+    insert(&mut app, "cols,fff", (100, 100));
     let third = (
         app.objects().to_vec(),
         app.select_tool().selection().clone(),
@@ -182,7 +181,7 @@ fn stage4_an_insertion_is_one_step() {
         assert_eq!(state(&app), third);
     }
     app.undo();
-    insert(&mut app, "sign,aff", (0, 0), true);
+    insert(&mut app, "sign,aff", (0, 0));
     for _ in 0..2 {
         assert_eq!(state(&app), second);
         app.undo();
@@ -196,19 +195,21 @@ fn stage4_an_insertion_is_one_step() {
 }
 
 #[test]
-fn stage4_undo_restores_replaced_objects_in_their_order() {
+fn stage4_inserting_keeps_the_selected_objects() {
     let mut app = PlingDrawApp::default();
     let files = ["one,fff", "spr,ff9", "d72,c85", "cm,c85"].map(input);
-    app.insert_files(&files, (0, 0), false);
+    app.insert_files(&files, (0, 0));
     app.undo();
     assert!(app.objects().is_empty(), "several files are one step");
     app.redo();
     let before = app.objects().to_vec();
     assert_eq!(before.len(), 4);
-    insert(&mut app, "sign,aff", (0, 0), true);
-    assert_eq!(app.objects().len(), 3);
+    insert(&mut app, "sign,aff", (0, 0));
+    assert_eq!(app.objects()[..4], before);
+    assert_eq!(app.select_tool().selection().objects(), [4, 5, 6]);
     app.undo();
     assert_eq!(app.objects(), before);
+    assert_eq!(app.select_tool().selection().objects(), [0, 1, 2, 3]);
 }
 
 #[test]
@@ -231,10 +232,10 @@ fn stage4_files_that_cannot_be_inserted_change_nothing() {
         folder.0.clone(),
     ];
     let mut app = PlingDrawApp::default();
-    insert(&mut app, "one,fff", (0, 0), false);
+    insert(&mut app, "one,fff", (0, 0));
     let before = app.objects().to_vec();
     for file in &bad {
-        app.insert_files(std::slice::from_ref(file), (0, 0), true);
+        app.insert_files(std::slice::from_ref(file), (0, 0));
         assert_eq!(app.objects(), before, "{}", file.display());
         assert_eq!(app.select_tool().selection().objects(), [0]);
     }
@@ -242,7 +243,7 @@ fn stage4_files_that_cannot_be_inserted_change_nothing() {
     assert!(!app.can_undo(), "no extra steps");
 
     // The rest are still inserted if one of them is bad.
-    app.insert_files(&[bad[0].clone(), input("spr,ff9")], (0, 0), true);
+    app.insert_files(&[bad[0].clone(), input("spr,ff9")], (0, 0));
     assert_eq!(app.objects().len(), 1);
 }
 
@@ -250,7 +251,7 @@ fn stage4_files_that_cannot_be_inserted_change_nothing() {
 fn stage4_a_drawfile_inserted_into_an_empty_drawing_becomes_the_drawing() {
     let mut app = PlingDrawApp::default();
     let path = tests().join("data/draw147_insert_4.aff");
-    app.insert_files(&[path], (640, 640), true);
+    app.insert_files(&[path], (640, 640));
     assert_eq!(app.objects(), drawn(&reference(4).objects), "not moved");
     assert!(!app.is_modified());
     assert!(!app.select_tool().selection().is_empty());
@@ -258,8 +259,8 @@ fn stage4_a_drawfile_inserted_into_an_empty_drawing_becomes_the_drawing() {
     assert!(app.objects().is_empty() && app.is_modified());
 
     let mut app = PlingDrawApp::default();
-    insert(&mut app, "sign,aff", (640, 640), true);
-    insert(&mut app, "spr,ff9", (640, 640), true);
+    insert(&mut app, "sign,aff", (640, 640));
+    insert(&mut app, "spr,ff9", (640, 640));
     assert!(app.is_modified());
 }
 
@@ -532,10 +533,11 @@ fn stage4_dropped_files_go_to_the_pointer() {
     let first = driver.corner();
     assert_ne!(first, (0, 0));
 
-    // This one replaces it, and takes its place.
+    // This one goes to the pointer too, although the first is selected.
     let elsewhere = Event::PointerMoved(Pos2::new(400.0, 200.0));
     driver.frame(NONE, vec![elsewhere.clone()], &["d72,c85"]);
-    assert_eq!((driver.app.objects().len(), driver.corner()), (1, first));
+    assert_eq!(driver.app.objects().len(), 2);
+    assert_ne!(driver.corner(), first);
 
     driver.app.new_drawing();
     driver.frame(NONE, vec![elsewhere], &["spr,ff9", "d72,c85"]);
@@ -568,7 +570,7 @@ fn stage4_inserting_completes_the_line_being_typed() {
     driver.frame(NONE, vec![Event::Text("typed".into())], &[]);
     assert!(!driver.app.text_entry().is_empty());
     let tool = driver.app.tool();
-    insert(&mut driver.app, "spr,ff9", (0, 0), false);
+    insert(&mut driver.app, "spr,ff9", (0, 0));
     assert!(driver.app.text_entry().is_empty());
     assert_eq!((driver.app.objects().len(), driver.app.tool()), (2, tool));
     let typed = |app: &PlingDrawApp| matches!(app.objects(), [DrawObject::Text(t), ..] if t.text == "typed");
@@ -592,6 +594,6 @@ fn stage4_inserting_completes_the_line_being_typed() {
         driver.frame(NONE, vec![Event::PointerMoved(at), event], &[]);
     }
     driver.frame(NONE, vec![Event::Text("typed".into())], &[]);
-    insert(&mut driver.app, "sign,aff", (0, 0), false);
+    insert(&mut driver.app, "sign,aff", (0, 0));
     assert!(typed(&driver.app) && driver.app.is_modified());
 }
