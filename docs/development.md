@@ -254,6 +254,7 @@ pixels in some screen modes, and whether rotating by hand follows a locked grid 
   Ubuntu 22.04, 24.04, 24.10 and 26.04.
 - The licence is Apache-2.0. [NOTICE](../NOTICE) says where the program comes from and which files are from RISC OS.
 - No version has been released yet.
+- Software centres get [screenshot.png](screenshot.png) from the main branch on GitHub.
 
 ## What has been checked
 

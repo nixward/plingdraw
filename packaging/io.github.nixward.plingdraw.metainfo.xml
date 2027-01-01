@@ -34,4 +34,10 @@
     <mediatype>image/x-drawfile</mediatype>
   </provides>
   <content_rating type="oars-1.1"/>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A drawing with one object selected</caption>
+      <image type="source" width="1024" height="768">https://raw.githubusercontent.com/nixward/plingdraw/main/docs/screenshot.png</image>
+    </screenshot>
+  </screenshots>
 </component>

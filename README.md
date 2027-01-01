@@ -3,6 +3,8 @@
 A vector drawing program for Linux that opens, edits and saves the drawings of `!Draw`, the drawing program of RISC OS.
 It works like `!Draw`, with the keys and menus of current Linux programs.
 
+![A drawing of a house on a hill, with the roof selected](docs/screenshot.png)
+
 - **Draw** lines, curves, rectangles, ellipses and text, and edit the points of paths.
 - **Change** objects: move, scale, rotate, style, group, align, interpolate and grade them.
 - **Open and insert** DrawFiles, sprites, JPEGs and text files.
