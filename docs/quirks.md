@@ -47,8 +47,8 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Quirk | `!Draw` | Port | Known from | Test |
 |---|---|---|---|---|
 | Path edit: everything from entering to leaving is one undo step once it is finished | `0x10EA4` | `PointTool::finish` in `src/point_tool.rs` | Code | `stage4_a_session_is_one_undo_step_if_it_changes_anything` |
-| Path edit: the path is only shown as a thin outline, without its fill, width or colours, until editing finishes | `0x8DF0` | `PlingDrawApp::render` in `src/app.rs` | Code | `stage4_the_edited_path_is_only_shown_as_an_outline_like_draw` |
-| Path edit: if a control point is picked, it is the end of its segment that is red | `0xF1D0` | `PlingDrawApp::points_overlay` in `src/app.rs` | Code | None |
+| Path edit: the path is only shown as a thin outline, without its fill, width or colours, until editing finishes | `0x8DF0` | `PlingDrawApp::render` in `src/app/canvas.rs` | Code | `stage4_the_edited_path_is_only_shown_as_an_outline_like_draw` |
+| Path edit: if a control point is picked, it is the end of its segment that is red | `0xF1D0` | `PlingDrawApp::points_overlay` in `src/app/canvas.rs` | Code | None |
 | Text entry: Return starts another line, although the `HelpT2` message says it finishes | `0x1CC04` | `new_line` in `src/text_entry.rs` | Live | `stage3_text_session_matches_draw` |
 | Convert to path: text with only spaces becomes an empty group, which can still be selected | `0x236E4` | `outlined` in `src/to_path.rs` | Live | `stage3_converted_spaces_leave_an_empty_group_like_draw` |
 | Paste over a selection that is the whole drawing: goes where it was copied from, not where the selection was | `0x164A8` | `paste` in `src/clipboard.rs` | Live | `stage3_paste_over_everything_ignores_the_selection_like_draw` |
@@ -70,7 +70,7 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Text areas: a word split at a soft hyphen can stick out by the hyphen, which is not checked to fit | `0x25448` | `src/text_area.rs` | Code | `stage3_words_are_split_at_soft_hyphens` |
 | Text areas: if spaces before the end of a paragraph do not fit, the gap after the paragraph is left out | `0x25448` | `src/text_area.rs` | Code | None |
 | Text areas: a column too narrow for one character is skipped | `0x25A28` | `src/text_area.rs` | Code | None |
-| A DrawFile inserted into an empty drawing stays where it was made, and the drawing takes its settings | `0x164A8` | `PlingDrawApp::add_contents` in `src/app.rs` | Code | `stage4_a_drawfile_inserted_into_an_empty_drawing_stays_where_it_was_made` |
+| A DrawFile inserted into an empty drawing stays where it was made, and the drawing takes its settings | `0x164A8` | `PlingDrawApp::add_contents` in `src/app/files.rs` | Code | `stage4_a_drawfile_inserted_into_an_empty_drawing_stays_where_it_was_made` |
 | Only the first sprite in a file is loaded | `0x14934` | `sprite` in `src/import.rs` | Code | None |
 | JPEGs: the size of a pixel is rounded down to a whole unit, so at 300 dpi and above they are a little too small | `0x14AF8` | `jpeg` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |
 | JPEGs that do not give dots per inch or centimetre are taken to have 90 per inch, and the shape of their pixels is ignored | `JPEG_Info` in RISC OS | `jpeg_density` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |

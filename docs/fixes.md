@@ -144,7 +144,7 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
 - **Cause:** `0x164A8` deletes the selection (`0x13E54`) before it starts a step (`0x296BC`).
 - **Known from:** the live program.
 - **Port:** the whole insertion is one step, and [the selected objects stay](#dropping-a-file-with-a-selection).
-  `PlingDrawApp::add_contents` in `src/app.rs`.
+  `PlingDrawApp::add_contents` in `src/app/files.rs`.
 - **Tests:** `stage4_an_insertion_is_one_step`, `stage4_inserting_keeps_the_selected_objects`.
 
 ### Dropping a file that cannot be loaded
@@ -153,7 +153,7 @@ How `!Draw` works in general is in [re-draw-binary.md](re-draw-binary.md).
   type leaves the drawing without the selected objects.
 - **Cause:** the order in `0x164A8`, as above.
 - **Known from:** the code only.
-- **Port:** reads the file first, and changes nothing if it cannot be used. `PlingDrawApp::insert_files` in `src/app.rs`.
+- **Port:** reads the file first, and changes nothing if it cannot be used. `PlingDrawApp::insert_files` in `src/app/files.rs`.
 - **Test:** `stage4_files_that_cannot_be_inserted_change_nothing`.
 
 ### Undoing a change of tool after path edit
@@ -349,7 +349,7 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
   back.
 - **Known from:** the code only.
 - **Port:** completes it first, as changing the tool does. It is a step of its own. `PlingDrawApp::add_contents` in
-  `src/app.rs`.
+  `src/app/files.rs`.
 - **Test:** `stage4_inserting_completes_the_line_being_typed`.
 
 ### Pasting objects while typing
@@ -365,7 +365,7 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
   from there without the drawing moving.
 - **Known from:** the code only.
 - **Port:** scrolls once the pointer has been away from the edges, or outside the window. `PlingDrawApp::scroll_at_edge`
-  in `src/app.rs`.
+  in `src/app/input.rs`.
 - **Test:** `stage4_a_drag_that_starts_at_the_edge_does_not_scroll_at_once`.
 
 ### Moving objects to the edge of the window
@@ -373,7 +373,7 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
 - **`!Draw`:** every drag scrolls the window at its edges except moving objects (`0x88F0`), so an object can only be
   moved as far as can be seen.
 - **Known from:** the code only.
-- **Port:** moving scrolls too. `PlingDrawApp::mouse` in `src/app.rs`.
+- **Port:** moving scrolls too. `PlingDrawApp::mouse` in `src/app/input.rs`.
 - **Test:** `stage4_a_move_scrolls_at_the_edge`.
 
 ### Where a drawing opens
@@ -399,7 +399,7 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
   save (`0x1449C`).
 - **Known from:** the code only.
 - **Port:** they are those of the window used to save. If that is closed before a file is chosen, another one is used.
-  `PlingDrawApp::save_file` in `src/app.rs`.
+  `PlingDrawApp::save_file` in `src/app/files.rs`.
 - **Test:** `stage4_the_settings_of_the_view_used_to_save_are_saved`.
 
 ### Zoom lock with the key
@@ -451,7 +451,7 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
   with `⇧F2` is added to the selection instead (`0x164A8`).
 - **Known from:** the live program, in `tests/data/draw147_insert_3.aff` and `draw147_insert_1.aff`.
 - **Port:** both only add objects, and select what was added, as Paste does. A dropped file always goes to the pointer.
-  `PlingDrawApp::add_contents` in `src/app.rs`.
+  `PlingDrawApp::add_contents` in `src/app/files.rs`.
 - **Tests:** `stage4_inserting_keeps_the_selected_objects`, `stage4_dropped_files_go_to_the_pointer`.
 
 ### Where a file is inserted
@@ -479,7 +479,7 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
 - **Known from:** the code only.
 - **Port:** the drawing keeps its own name, or has none, and counts as changed. It still takes the settings of the file, and
   the objects stay where they were made. Open is for working on the file itself. `PlingDrawApp::add_contents` in
-  `src/app.rs`.
+  `src/app/files.rs`.
 - **Test:** `stage4_saving_does_not_replace_a_file_that_was_inserted`.
 
 ## Keys changed to those of other programs
@@ -516,7 +516,7 @@ Duplicate with a selection and zoom 1:1 without one.
 
 The user asked for this too. `!Draw` has one menu that opens at the pointer, with Save, Misc, Style, Enter, Select, Zoom
 and Grid in it. The app has a menu bar with File, Edit, View, Tools, Object and Style, so that commands are where people
-look for them. The commands do the same as in `!Draw`. The menus are in `src/app.rs`.
+look for them. The commands do the same as in `!Draw`. The menus are in `src/app/menus.rs`.
 
 | `!Draw` | Port |
 |---|---|
@@ -532,7 +532,7 @@ look for them. The commands do the same as in `!Draw`. The menus are in `src/app
 The middle button, which is Menu in RISC OS, opens a short menu at the pointer with the clipboard and the order of
 objects. If nothing is selected, it first selects the object there. While points are edited it has the path edit menu, and
 first picks the point there if none is. The right button is still Adjust.
-`PlingDrawApp::show_context_menu` in `src/app.rs`.
+`PlingDrawApp::show_context_menu` in `src/app/menus.rs`.
 
 - **Tests:** `stage4_every_menu_opens_and_has_its_commands`,
   `stage4_the_middle_button_opens_a_menu_about_the_object_there`,
@@ -541,11 +541,11 @@ first picks the point there if none is. The right button is still Adjust.
 ## Hints added to the window
 
 - The handle for rotating is a circle, and both handles are filled. In `!Draw` both are empty squares that look the same.
-  They are where they were, and the same size to click on. `PlingDrawApp::overlay` in `src/app.rs`.
+  They are where they were, and the same size to click on. `PlingDrawApp::overlay` in `src/app/canvas.rs`.
 - The outlines of a drag, and the path or shape being entered, are dark grey (`0x60`) with a white edge. In `!Draw` they
-  are light grey (`0xBB`), with a contrast of only 1.9:1 on white. `skeleton` in `src/app.rs`.
-- The marks on the points of a path being entered or edited have a dark edge. `point_mark` in `src/app.rs`.
-- The pointer changes with the tool, and over handles and selected objects. `PlingDrawApp::cursor` in `src/app.rs`.
+  are light grey (`0xBB`), with a contrast of only 1.9:1 on white. `skeleton` in `src/app/canvas.rs`.
+- The marks on the points of a path being entered or edited have a dark edge. `point_mark` in `src/app/canvas.rs`.
+- The pointer changes with the tool, and over handles and selected objects. `PlingDrawApp::cursor` in `src/app/canvas.rs`.
 - The status bar says what to do next with the tool in use. `!Draw` leaves this to the Help application.
 - **Tests:** `stage4_the_outline_of_a_drag_can_be_seen_on_white_and_on_black`,
   `stage4_the_pointer_shows_what_a_drag_would_do`, `stage4_the_status_bar_says_what_to_do_next`.

@@ -348,7 +348,7 @@ selected. OK is handled at `0x22620`.
 - An empty string deletes the object.
 - The dialog holds 254 characters.
 
-In the app, characters that a DrawFile cannot hold are left out as they are typed. `PlingDrawApp::text_prompt` in `src/app.rs`.
+In the app, characters that a DrawFile cannot hold are left out as they are typed. `PlingDrawApp::text_prompt` in `src/app/prompts.rs`.
 
 ## Messages and menus
 
@@ -860,7 +860,7 @@ down and left each time it is rotated.
 ### Transform menu
 
 Implemented as `transform` in `src/transform.rs`, and in the app as Transform in the Object menu
-(`PlingDrawApp::transform_menu` in `src/app.rs`). **Verified** by typing a number into each entry in the live
+(`PlingDrawApp::transform_menu` in `src/app/menus.rs`). **Verified** by typing a number into each entry in the live
 program: `tests/data/draw147_transform_menu_1.aff` to `_6.aff`. Every object matches, apart from boxes that
 depend on real fonts and six numbers that are a unit lower because of
 [RPCEmu floating point](#rpcemu-floating-point). The limit on line widths, the limit on
@@ -1098,7 +1098,7 @@ port. The entries are in the File menu, and use the same window for choosing a f
 
 ## Printing
 
-Implemented in `src/print.rs` and `PlingDrawApp::print` in `src/app.rs`. `!Draw` prints the page inside the outer paper limits
+Implemented in `src/print.rs` and `PlingDrawApp::print` in `src/app/files.rs`. `!Draw` prints the page inside the outer paper limits
 through the printer driver, after its `printerInfo` window has asked for the number of copies. In the port:
 
 - `^P` makes a PDF of that page at its real size. Objects outside it are not printed.
