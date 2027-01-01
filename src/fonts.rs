@@ -300,9 +300,7 @@ impl Font {
             if let ([first, _], [glyph, _]) = (shaped.glyph_positions(), shaped.glyph_infos())
                 && let Ok(id) = u16::try_from(glyph.glyph_id)
             {
-                let advance = face
-                    .glyph_hor_advance(rustybuzz::ttf_parser::GlyphId(id))
-                    .unwrap_or(0);
+                let advance = face.glyph_hor_advance(GlyphId(id)).unwrap_or(0);
                 *kerning = f64::from(first.x_advance - i32::from(advance)) / em;
             }
         }

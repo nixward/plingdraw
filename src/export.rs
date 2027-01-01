@@ -137,9 +137,7 @@ fn pdf_of(objects: &[DrawObject], fonts: &DrawingFonts, area: Rect) -> Vec<u8> {
 /// The part of the drawing with objects in it.
 fn bounds(objects: &[DrawObject]) -> Result<Rect, ExportError> {
     let boxes = objects.iter().filter_map(selectable_bbox);
-    let all = boxes
-        .map(|bbox| bbox.to_kurbo_rect())
-        .reduce(|a, b| a.union(b));
+    let all = boxes.map(DrawBBox::to_kurbo_rect).reduce(|a, b| a.union(b));
     Ok(all.ok_or(ExportError::Empty)?.inflate(MARGIN, MARGIN))
 }
 

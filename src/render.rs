@@ -689,10 +689,7 @@ impl Surface for Canvas<'_, '_> {
     }
 }
 
-pub(crate) fn kurbo_to_skia_path(
-    path: &kurbo::BezPath,
-    view: ViewTransform,
-) -> Option<tiny_skia::Path> {
+pub(crate) fn kurbo_to_skia_path(path: &BezPath, view: ViewTransform) -> Option<tiny_skia::Path> {
     let mut pb = PathBuilder::new();
     for el in path.elements() {
         match *el {

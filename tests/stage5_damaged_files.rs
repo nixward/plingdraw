@@ -174,7 +174,10 @@ fn stage5_damaged_files_do_not_stop_the_app() {
             .map(|thread| scope.spawn(move || try_files(thread)))
             .collect();
         // A thread cannot be stopped, so the whole test is.
-        while !threads.iter().all(|thread| thread.is_finished()) {
+        while !threads
+            .iter()
+            .all(std::thread::ScopedJoinHandle::is_finished)
+        {
             std::thread::sleep(Duration::from_millis(50));
             let too_much = memory() > TOO_MUCH;
             for file in &busy {

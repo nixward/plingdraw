@@ -55,7 +55,9 @@ impl Pictures for Separate {
                     let pixel = pixel.demultiply();
                     [pixel.red(), pixel.green(), pixel.blue()]
                 });
-                let is_solid = pixels.iter().all(|pixel| pixel.is_opaque());
+                let is_solid = pixels
+                    .iter()
+                    .all(tiny_skia::PremultipliedColorU8::is_opaque);
                 let alpha = || pixels.iter().map(|pixel| pixel.alpha()).collect::<Vec<_>>();
                 Stored {
                     width,

@@ -29,7 +29,7 @@ impl Folder {
 
     /// How many files there are for recovery: two for each copy.
     fn count(&self) -> usize {
-        fs::read_dir(self.copies()).map_or(0, |files| files.count())
+        fs::read_dir(self.copies()).map_or(0, Iterator::count)
     }
 }
 
