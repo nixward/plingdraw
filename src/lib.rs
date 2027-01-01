@@ -5,6 +5,7 @@ pub mod area_check;
 pub mod arrange;
 pub mod blend;
 pub mod clipboard;
+pub mod draw_tool;
 pub mod drawdefs;
 pub mod drawfile;
 pub mod export;

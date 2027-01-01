@@ -171,7 +171,7 @@ New keys: `^N` for New, `^⇧S` for Save as, `^Y` and `^⇧Z` for Redo, and `^+`
 Duplicate with a selection and zoom 1:1 without one.
 
 - **Undo while typing:** in `!Draw` it does nothing while there is a text caret. `^Z` and the menu remove the last
-  letter, then the caret. `F8` still does nothing. `PlingDrawApp::undo_typing_or_step` in `src/app.rs`.
+  letter, then the caret. In a path `^Z` removes the last point, and it abandons a shape. `F8` still does nothing. `PlingDrawApp::undo_typing_or_step` in `src/app.rs`.
 - **Pasting while typing:** text from another program goes into the line, and each line break starts a new one.
 - **Pasting with a selection:** in `!Draw` the pasted objects replace the selection, at its bottom left (`0x2B398`), so
   pasting straight after Copy seems to do nothing. The app keeps the selected objects, and puts the new ones beside

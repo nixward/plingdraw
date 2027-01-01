@@ -3,8 +3,9 @@
 //! How steps are undone differs from `!Draw` on purpose: see `docs/fixes.md`.
 
 use crate::drawfile::DrawObject;
-use crate::path_entry::Coord;
+use crate::path_entry::{Coord, PathTool};
 use crate::selection::Selection;
+use crate::shape_entry::ShapeTool;
 use crate::transform::translate;
 use undo::{Edit, Merged, Record};
 
@@ -14,6 +15,8 @@ pub enum Tool {
     #[default]
     Select,
     Text,
+    Path(PathTool),
+    Shape(ShapeTool),
 }
 
 /// Something that was done to the drawing, with what is needed to reverse it.

@@ -6,7 +6,9 @@ use crate::drawfile::{
 };
 use crate::fonts::DrawingFonts;
 use crate::history::Tool;
+use crate::path_entry::PathTool;
 use crate::selection::selectable_bbox;
+use crate::shape_entry::ShapeTool;
 use crate::text_area::uses_font;
 use crate::transform::{TEXT_AREA, union};
 use crate::view::View;
@@ -31,6 +33,9 @@ pub fn document(
     let mut options = options.unwrap_or_default();
     view.store(&mut options);
     options.entry_mode = match tool {
+        Tool::Path(PathTool { curved, closed }) => 1 << (u32::from(curved) * 2 + u32::from(closed)),
+        Tool::Shape(ShapeTool::Rectangle) => 1 << 4,
+        Tool::Shape(ShapeTool::Ellipse) => 1 << 5,
         Tool::Text => 1 << 6,
         Tool::Select => 1 << 7,
     };

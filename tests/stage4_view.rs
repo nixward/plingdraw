@@ -247,8 +247,7 @@ impl Driver {
         for _ in 0..2 {
             driver.frame(Modifiers::NONE, vec![]);
         }
-        let bar = egui::containers::panel::PanelState::load(&driver.ctx, "top_bar".into());
-        driver.origin = bar.unwrap().rect.left_bottom();
+        driver.origin = driver.app.canvas_rect().min;
         driver
     }
 

@@ -375,6 +375,10 @@ and `+0x90` its first segment. `+0x20` bit 0 is curved and bit 1 is closed.
 | Move | `0x13760` | From state 3 up, end the subpath |
 | Double-click, Return | `0x12F7C` | End the subpath and complete the object |
 
+In the app, `src/draw_tool.rs` connects these tools and the shapes to the mouse and keys. Changing from a path tool to
+another kind of tool completes the path, as for shapes (`0x8774`, from the code only). ADJUST completes the path, but
+does not go on to edit it yet. The app starts with the Select tool and Auto-close off, not with closed lines.
+
 Ending an open subpath removes the last segment. Ending a closed one (`0x12EB4`) moves its end to
 the start, adds a close and smooths both its nodes without fitting it again.
 
@@ -1071,7 +1075,7 @@ These are choices of the port:
 
 ## Undo and redo
 
-Implemented in `src/history.rs`, for the Select and Text tools and the Style menu so far. Tried in the live program: undoing a rotation,
+Implemented in `src/history.rs`, for the Select, Text, path and shape tools and the Style menu so far. Tried in the live program: undoing a rotation,
 a move, a change of tool and a click that added to the selection, and that undoing, making a change and undoing that
 needs no extra `F8`. The rest is from the code only.
 

@@ -213,11 +213,10 @@ fn stage4_select_menu_keys_work_and_each_is_one_undo_step() {
 
 /// The middle of a square on the screen, given by its place in [`BOXES`].
 fn on_screen(driver: &Driver, index: usize) -> Pos2 {
-    let bar = egui::containers::panel::PanelState::load(&driver.ctx, "top_bar".into());
     let (x, y) = BOXES[index];
     let middle = (f64::from(x + SIZE / 2), f64::from(y + SIZE / 2));
     let at = driver.app.view().transform(0.5).map_point(middle.into());
-    bar.unwrap().rect.left_bottom() + egui::vec2(at.x as f32, at.y as f32)
+    driver.app.canvas_rect().min + egui::vec2(at.x as f32, at.y as f32)
 }
 
 fn pick(driver: &mut Driver, index: usize) {

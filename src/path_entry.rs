@@ -118,11 +118,16 @@ impl PathEntry {
         }
     }
 
+    /// Whether the subpath has a fixed segment, so that [`Self::end_subpath`] does something.
+    pub fn can_end_subpath(&self) -> bool {
+        self.subpath_len() >= 3
+    }
+
     /// Ends the current subpath so that the next click starts another (`0x13760`).
     ///
     /// Does nothing until the subpath has at least one fixed segment.
     pub fn end_subpath(&mut self) {
-        if self.subpath_len() < 3 {
+        if !self.can_end_subpath() {
             return;
         }
         if self.tool.closed {

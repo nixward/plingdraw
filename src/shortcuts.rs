@@ -22,6 +22,10 @@ pub enum Command {
     UndoStep,
     Redo,
     Tool(Tool),
+    /// The line or curve tool, open or closed as Auto-close says.
+    Path {
+        curved: bool,
+    },
     View(ViewCommand),
     SelectAll,
     ClearSelection,
@@ -52,6 +56,7 @@ impl Command {
                 | Self::SaveAs
                 | Self::Quit
                 | Self::Tool(_)
+                | Self::Path { .. }
                 | Self::View(_)
         )
     }
@@ -80,6 +85,8 @@ const SHORTCUTS: &[(Modifiers, Key, Command)] = &[
     (NONE, Key::F9, Command::Redo),
     (NONE, Key::F6, Command::Tool(Tool::Select)),
     (CTRL, Key::F7, Command::Tool(Tool::Text)),
+    (CTRL, Key::F8, Command::Path { curved: true }),
+    (CTRL, Key::F9, Command::Path { curved: false }),
     // Plus needs Shift on some keyboards, and has a key of its own on others.
     (CTRL, Key::Plus, Command::View(ViewCommand::ZoomIn)),
     (CTRL_SHIFT, Key::Plus, Command::View(ViewCommand::ZoomIn)),

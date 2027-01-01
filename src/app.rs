@@ -3,9 +3,10 @@
 use crate::arrange::{self, Justify};
 use crate::blend::{Blend, MAX_GRADATIONS, blend, can_blend};
 use crate::clipboard::{self, is_pasted, renumber_fonts};
+use crate::draw_tool::DrawTool;
 use crate::drawdefs::ZOOM_MAX;
 use crate::drawfile::{
-    DRAW_MAJOR_VERSION, DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, TextObject,
+    DRAW_MAJOR_VERSION, DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, PathObject,
 };
 use crate::export::Format;
 use crate::fonts::DrawingFonts;
@@ -13,11 +14,12 @@ use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUni
 use crate::history::{History, Step, Tool};
 use crate::import::{self, Contents, ImportError};
 use crate::paper::{LimitCorner, PaperSize, Printer};
-use crate::path_entry::Coord;
+use crate::path_entry::{Coord, PathTool};
 use crate::render::{render_grid, render_objects, render_paper_limits};
 use crate::save;
 use crate::select_tool::{Pointer, SelectTool};
 use crate::selection::{HANDLE_SIZE, HitScale, Selection, can_rotate, selectable_bbox};
+use crate::shape_entry::ShapeTool;
 use crate::shortcuts::{self, Command, label};
 use crate::sprite::DESKTOP_COLOURS;
 use crate::style::{CurrentStyle, ShownStyle, StyleChange, change_selection};
@@ -34,6 +36,7 @@ use egui::{
     Color32, ColorImage, Event, Key, Modal, Modifiers, Painter, PointerButton, Pos2, ScrollArea,
     Sense, Shape, TextureHandle, TextureOptions, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
+use kurbo::{Affine, BezPath, PathEl, Shape as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -62,6 +65,9 @@ const SELECTION: Color32 = Color32::from_rgb(0xdd, 0, 0);
 const CARET: usize = 11;
 /// How far the ends of the caret stick out on each side, in points.
 const CARET_ENDS: f32 = 2.0;
+
+/// How far a curve being entered can be from its lines, in points.
+const FLATNESS: f64 = 0.2;
 
 /// What a drag with the mouse will do.
 #[derive(Debug, Clone, Copy)]
@@ -155,6 +161,9 @@ pub struct PlingDrawApp {
     tool: Tool,
     select: SelectTool,
     text: TextEntry,
+    draw: DrawTool,
+    /// Whether the keys and menu entries for lines and curves choose the closed tools.
+    auto_close: bool,
     /// The style given to new objects.
     style: CurrentStyle,
     /// The colour being mixed in the Style menu.
@@ -166,6 +175,8 @@ pub struct PlingDrawApp {
     last_justify: Justify,
     /// The number in the Interpolate and Grade menus.
     gradations: u32,
+    /// Where the drawing was on the screen in the last frame, without the scroll bars.
+    canvas_rect: egui::Rect,
     /// Where the pointer last was in the window, from the top left.
     pointer: Vec2,
     drag: Option<Drag>,
@@ -202,6 +213,8 @@ impl Default for PlingDrawApp {
             tool: Tool::default(),
             select: SelectTool::default(),
             text: TextEntry::default(),
+            draw: DrawTool::default(),
+            auto_close: false,
             style: CurrentStyle::default(),
             mixed_colour: None,
             history: History::default(),
@@ -209,6 +222,7 @@ impl Default for PlingDrawApp {
             copies: 0,
             last_justify: Justify::Left,
             gradations: 8,
+            canvas_rect: egui::Rect::ZERO,
             pointer: Vec2::ZERO,
             drag: None,
             next_edge_scroll: 0.0,
@@ -232,12 +246,21 @@ impl PlingDrawApp {
         &self.view
     }
 
+    pub fn canvas_rect(&self) -> egui::Rect {
+        self.canvas_rect
+    }
+
     pub fn tool(&self) -> Tool {
         self.tool
     }
 
     pub fn text_entry(&self) -> &TextEntry {
         &self.text
+    }
+
+    /// The path or shape being entered.
+    pub fn draw_tool(&self) -> &DrawTool {
+        &self.draw
     }
 
     pub fn select_tool(&self) -> &SelectTool {
@@ -272,6 +295,7 @@ impl PlingDrawApp {
         self.tool = Tool::default();
         self.select = SelectTool::default();
         self.text = TextEntry::default();
+        self.draw = DrawTool::default();
         self.style = CurrentStyle::default();
         self.history = History::default();
         self.drag = None;
@@ -475,10 +499,12 @@ impl PlingDrawApp {
         self.ask_what_to_open = Arc::new(ask);
     }
 
-    /// Whether anything would be lost without saving, which includes a line being typed.
+    /// Whether anything would be lost without saving, which includes what is being entered.
     pub fn is_modified(&self) -> bool {
         let typed = self.text.preview(&self.fonts);
-        typed.is_some_and(|line| !line.text.is_empty()) || self.objects() != self.saved
+        typed.is_some_and(|line| !line.text.is_empty())
+            || self.draw.clone().finish().is_some()
+            || self.objects() != self.saved
     }
 
     /// Replaces the window that asks what to insert.
@@ -492,8 +518,7 @@ impl PlingDrawApp {
     /// Saves the drawing as a DrawFile. Returns whether it worked.
     pub fn save_file(&mut self, path: &Path) -> bool {
         // The line being typed is not one of the objects yet.
-        let line = self.text.finish(&self.fonts);
-        self.add_text(line);
+        self.complete_entry();
         let document = save::document(self.objects(), &self.fonts, &self.view, self.tool);
         match save::write_file(path, &document.to_bytes()) {
             Ok(()) => {
@@ -626,8 +651,7 @@ impl PlingDrawApp {
     /// it worked.
     pub fn export_file(&mut self, path: &Path, format: Format) -> bool {
         // As when saving, the line being typed is part of the drawing.
-        let line = self.text.finish(&self.fonts);
-        self.add_text(line);
+        self.complete_entry();
         let exported = format.export(self.objects(), &self.fonts);
         let written = exported
             .map_err(|error| error.to_string())
@@ -771,7 +795,7 @@ impl PlingDrawApp {
                     if entry(ui, true, &label("Insert file", Command::Insert)) {
                         self.insert(ui.ctx());
                     }
-                    let can_undo = self.can_undo() || !self.text.is_empty();
+                    let can_undo = self.can_undo() || self.is_entering();
                     if entry(ui, can_undo, &label("Undo", Command::Undo)) {
                         self.undo_typing_or_step();
                     }
@@ -865,6 +889,10 @@ impl PlingDrawApp {
                             self.set_tool(Tool::Text);
                             return true;
                         }
+                        Key::Enter if !self.draw.is_empty() => {
+                            self.complete_entry();
+                            return true;
+                        }
                         Key::Escape => {
                             self.cancel();
                             return true;
@@ -909,6 +937,10 @@ impl PlingDrawApp {
             Command::UndoStep => self.undo(),
             Command::Redo => self.redo(),
             Command::Tool(tool) => self.set_tool(tool),
+            Command::Path { curved } => self.set_tool(Tool::Path(PathTool {
+                curved,
+                closed: self.auto_close,
+            })),
             Command::View(command) => self.apply(command),
             Command::SelectAll => self.select_all(),
             Command::ClearSelection => self.change_selection(Selection::default()),
@@ -929,6 +961,7 @@ impl PlingDrawApp {
                 self.copy(ctx);
             }
             Command::Paste => self.paste(),
+            Command::Delete if !self.draw.is_empty() => self.draw.delete_point(),
             Command::Delete => self.arrange(|doc, selection, _| arrange::delete(doc, selection)),
             Command::Front => {
                 self.arrange(|doc, selection, _| arrange::bring_to_front(doc, selection));
@@ -1083,7 +1116,7 @@ impl PlingDrawApp {
                 for (index, letters) in text.lines().enumerate() {
                     if index > 0 {
                         let line = self.text.new_line(&self.fonts);
-                        self.add_text(line);
+                        self.add_entered(line.map(DrawObject::Text));
                     }
                     for c in letters.chars() {
                         self.text.type_char(c);
@@ -1099,7 +1132,7 @@ impl PlingDrawApp {
                 Key::Backspace | Key::Delete => self.text.delete_char(),
                 Key::Enter => {
                     let line = self.text.new_line(&self.fonts);
-                    self.add_text(line);
+                    self.add_entered(line.map(DrawObject::Text));
                 }
                 _ => return false,
             },
@@ -1108,18 +1141,19 @@ impl PlingDrawApp {
         true
     }
 
-    /// Drops the drag or the line of text in progress (`0x8518`). The tool stays.
+    /// Drops the drag or whatever is being entered (`0x8518`). The tool stays.
     fn cancel(&mut self) {
         self.select.cancel();
         self.drag = None;
+        self.draw.cancel();
         if !self.text.is_empty() {
             self.text.cancel();
             self.canvas = None;
         }
     }
 
-    /// Changes the tool (`0x8668`). The line of text in progress is completed in the same
-    /// step, and leaving the Select tool clears the selection.
+    /// Changes the tool (`0x8668`). What is being entered is completed in the same step, except
+    /// that a path goes on with another path tool, and leaving the Select tool clears the selection.
     fn set_tool(&mut self, tool: Tool) {
         if self.tool == tool {
             return;
@@ -1128,7 +1162,16 @@ impl PlingDrawApp {
         if let Some(line) = self.text.finish(&self.fonts) {
             steps.push(self.add_object(DrawObject::Text(line)));
         }
-        self.cancel();
+        if let Some(path) = self.draw.set_tool(tool) {
+            steps.push(self.add_object(DrawObject::Path(path)));
+        }
+        if let Tool::Path(path) = tool {
+            self.auto_close = path.closed;
+        }
+        // A path that goes on is not abandoned.
+        if self.draw.is_empty() {
+            self.cancel();
+        }
         self.last_press = None;
         steps.push(Step::Tool(std::mem::replace(&mut self.tool, tool)));
         if !self.select.selection().is_empty() {
@@ -1137,12 +1180,28 @@ impl PlingDrawApp {
         self.history.push(Step::All(steps));
     }
 
-    /// Adds a completed line of text, if there is one, as a step.
-    fn add_text(&mut self, line: Option<TextObject>) {
-        if let Some(line) = line {
-            let step = self.add_object(DrawObject::Text(line));
+    /// Adds something that was completed, if there is anything, as a step.
+    fn add_entered(&mut self, object: Option<DrawObject>) {
+        if let Some(object) = object {
+            let step = self.add_object(object);
             self.history.push(step);
         }
+    }
+
+    fn add_path(&mut self, path: Option<PathObject>) {
+        self.add_entered(path.map(DrawObject::Path));
+    }
+
+    /// Completes the line of text, path or shape in progress. The tool stays.
+    fn complete_entry(&mut self) {
+        let line = self.text.finish(&self.fonts);
+        self.add_entered(line.map(DrawObject::Text));
+        let path = self.draw.finish();
+        self.add_path(path);
+    }
+
+    fn is_entering(&self) -> bool {
+        !self.text.is_empty() || !self.draw.is_empty()
     }
 
     fn add_object(&mut self, object: DrawObject) -> Step {
@@ -1152,29 +1211,65 @@ impl PlingDrawApp {
         Step::Add(None)
     }
 
-    /// The part of `!Draw`'s Enter menu that is ported.
+    /// `!Draw`'s Enter menu.
     fn enter_menu(&mut self, ui: &mut Ui) {
-        let typing = !self.text.is_empty();
-        if ui
-            .selectable_label(
-                self.tool == Tool::Text,
-                label("Text", Command::Tool(Tool::Text)),
-            )
-            .clicked()
-        {
-            self.set_tool(Tool::Text);
+        let path = |curved: bool| matches!(self.tool, Tool::Path(p) if p.curved == curved);
+        let shape = Tool::Shape;
+        let mut chosen = None;
+        for (ticked, text, command) in [
+            (path(false), "Line", Command::Path { curved: false }),
+            (path(true), "Curve", Command::Path { curved: true }),
+            (
+                self.tool == shape(ShapeTool::Ellipse),
+                "Ellipse",
+                Command::Tool(shape(ShapeTool::Ellipse)),
+            ),
+            (
+                self.tool == shape(ShapeTool::Rectangle),
+                "Rectangle",
+                Command::Tool(shape(ShapeTool::Rectangle)),
+            ),
+            (self.tool == Tool::Text, "Text", Command::Tool(Tool::Text)),
+        ] {
+            if ui.selectable_label(ticked, label(text, command)).clicked() {
+                chosen = Some(command);
+            }
+        }
+        if let Some(command) = chosen {
+            self.run(ui.ctx(), command);
             ui.close_menu();
         }
         ui.separator();
+        let entering = self.is_entering();
         let button = |text: &str| egui::Button::new(text.to_owned());
-        if ui.add_enabled(typing, button("Complete  Return")).clicked() {
-            let line = self.text.finish(&self.fonts);
-            self.add_text(line);
+        let can_move = self.draw.can_end_subpath();
+        if ui.add_enabled(can_move, button("Move")).clicked() {
+            self.draw.end_subpath();
             ui.close_menu();
         }
-        if ui.add_enabled(typing, button("Abandon  Esc")).clicked() {
+        if ui
+            .add_enabled(entering, button("Complete  Return"))
+            .clicked()
+        {
+            self.complete_entry();
+            ui.close_menu();
+        }
+        if ui.selectable_label(self.auto_close, "Auto-close").clicked() {
+            self.toggle_auto_close();
+            ui.close_menu();
+        }
+        if ui.add_enabled(entering, button("Abandon  Esc")).clicked() {
             self.cancel();
             ui.close_menu();
+        }
+    }
+
+    /// Changes between the open and closed tools, also for the path being entered.
+    fn toggle_auto_close(&mut self) {
+        self.auto_close = !self.auto_close;
+        if let Tool::Path(path) = self.tool {
+            let closed = self.auto_close;
+            self.set_tool(Tool::Path(PathTool { closed, ..path }));
         }
     }
 
@@ -1315,7 +1410,7 @@ impl PlingDrawApp {
     }
 
     fn is_idle(&self) -> bool {
-        !self.select.is_dragging() && self.text.is_empty()
+        !self.select.is_dragging() && !self.is_entering()
     }
 
     /// Reverses the last change to the objects or the selection.
@@ -1326,8 +1421,13 @@ impl PlingDrawApp {
     }
 
     /// Undo for those who expect it to work while typing, which it does not in `!Draw`: see
-    /// `docs/fixes.md`. It removes the last letter, or the caret if there are none.
+    /// `docs/fixes.md`. It removes the last letter, or the caret if there are none. In a path it
+    /// removes the last point.
     fn undo_typing_or_step(&mut self) {
+        if !self.draw.is_empty() {
+            self.draw.delete_point();
+            return;
+        }
         let Some(line) = self.text.preview(&self.fonts) else {
             self.undo();
             return;
@@ -1355,6 +1455,8 @@ impl PlingDrawApp {
         let objects = self.document.as_mut().map_or(&mut none, |d| &mut d.objects);
         let selection = self.select.selection_mut();
         step(&mut self.history, objects, selection, &mut self.tool);
+        // Nothing was being entered, so nothing is completed.
+        let _ = self.draw.set_tool(self.tool);
         // The next press is not the second half of a double-click on what was there before.
         self.last_press = None;
         self.canvas = None;
@@ -1367,6 +1469,7 @@ impl PlingDrawApp {
 
     fn canvas(&mut self, ui: &mut Ui) {
         let rect = self.scroll_area(ui);
+        self.canvas_rect = rect;
         let size = rect.size();
         let response = ui.interact(rect, ui.id().with("canvas"), Sense::click_and_drag());
         self.mouse(ui, rect, &response);
@@ -1468,6 +1571,9 @@ impl PlingDrawApp {
             let corners = corners.map(|corner| self.on_screen(origin, corner.x, corner.y));
             painter.add(Shape::closed_line(corners.to_vec(), (1.0, SKELETON)));
         }
+        if let Some(path) = self.draw.preview() {
+            self.skeleton(painter, origin, path);
+        }
         if let Some(caret) = self.text.caret(&self.fonts) {
             let (x, y) = caret.bottom;
             let bottom = self.on_screen(origin, x.into(), y.into());
@@ -1481,6 +1587,22 @@ impl PlingDrawApp {
         }
     }
 
+    /// Draws the path being entered as a thin line.
+    fn skeleton(&self, painter: &Painter, origin: Pos2, mut path: BezPath) {
+        let pixels = self.view.transform(1.0 / f64::from(OS_UNITS_PER_POINT));
+        let to_screen = Affine::translate((origin.x.into(), origin.y.into())) * pixels.affine;
+        path.apply_affine(to_screen);
+        for segment in path.segments() {
+            let mut points = Vec::new();
+            kurbo::flatten(segment.path_elements(FLATNESS), FLATNESS, |element| {
+                if let PathEl::MoveTo(p) | PathEl::LineTo(p) = element {
+                    points.push(pos2(p.x as f32, p.y as f32));
+                }
+            });
+            painter.add(Shape::line(points, (1.0, SKELETON)));
+        }
+    }
+
     fn mouse(&mut self, ui: &Ui, rect: egui::Rect, response: &egui::Response) {
         let (modifiers, origin) = ui.input(|input| (input.modifiers, input.pointer.press_origin()));
         let view = self.view;
@@ -1490,6 +1612,7 @@ impl PlingDrawApp {
         let adjust = PointerButton::Secondary;
         if let Some(at) = response.hover_pos() {
             self.pointer = at - rect.min;
+            self.draw.pointer_moved(pointer(at).snapped);
         }
         if self.drag.is_none() && response.contains_pointer() {
             self.press(ui, modifiers, scale, pointer);
@@ -1609,9 +1732,16 @@ impl PlingDrawApp {
         }
 
         let pointer = to_drawing(press.at);
-        if self.tool == Tool::Text {
-            self.press_text(press.button, double, modifiers, pointer.snapped);
-            return;
+        match self.tool {
+            Tool::Select => {}
+            Tool::Text => {
+                self.press_text(press.button, double, modifiers, pointer.snapped);
+                return;
+            }
+            Tool::Path(_) | Tool::Shape(_) => {
+                self.press_draw(press.button, double, modifiers, pointer.snapped);
+                return;
+            }
         }
         let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
         let at = pointer.at;
@@ -1641,7 +1771,24 @@ impl PlingDrawApp {
             }
             _ => None,
         };
-        self.add_text(line);
+        self.add_entered(line.map(DrawObject::Text));
+    }
+
+    /// Handles a button pressed with a path or shape tool (`0x128cc`, `0x12f7c`, `0x13698`).
+    ///
+    /// In `!Draw` ADJUST also starts to edit the path, which the app cannot do yet.
+    fn press_draw(&mut self, button: PointerButton, double: bool, modifiers: Modifiers, at: Coord) {
+        let path = match (button, double) {
+            (PointerButton::Primary, false) if !modifiers.ctrl => {
+                self.draw.click(at, &self.style.path)
+            }
+            (PointerButton::Primary, true) => self.draw.finish(),
+            (PointerButton::Secondary, false) if !modifiers.ctrl && !modifiers.shift => {
+                self.draw.finish()
+            }
+            _ => None,
+        };
+        self.add_path(path);
     }
 
     /// Ends a drag of the Select tool.
