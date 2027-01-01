@@ -289,29 +289,62 @@ impl Marks {
     }
 }
 
+/// Somewhere to draw objects. All positions are in Draw units.
+pub(crate) trait Surface {
+    /// Fills a path, only inside `clip` if there is one.
+    fn fill(&mut self, path: &BezPath, rule: WindingRule, colour: DrawColor, clip: Option<Rect>);
+
+    /// Draws a path's line.
+    fn stroke(&mut self, path: &PathObject);
+
+    /// Draws a picture. `place` is the transform from a square of size 1, with its origin at the
+    /// bottom left, to the drawing.
+    fn picture(&mut self, picture: &Picture<'_>, place: Affine);
+}
+
+/// A picture that can be drawn.
+pub(crate) enum Picture<'a> {
+    /// Pixels are not smoothed when it is scaled, as in `!Draw`.
+    Sprite(&'a Pixmap),
+    /// The pixels, and the file that they came from.
+    Jpeg(&'a Pixmap, &'a [u8]),
+}
+
 pub fn render_objects(
     pixmap: &mut PixmapMut<'_>,
     objects: &[DrawObject],
     fonts: &DrawingFonts,
     view: ViewTransform,
 ) {
+    let clip = None;
+    draw_objects(&mut Canvas { pixmap, view, clip }, objects, fonts);
+}
+
+pub(crate) fn draw_objects(
+    surface: &mut impl Surface,
+    objects: &[DrawObject],
+    fonts: &DrawingFonts,
+) {
     for obj in objects {
         match obj {
-            DrawObject::Path(path_obj) => render_path_object(pixmap, path_obj, view),
-            DrawObject::Group(group) => render_objects(pixmap, &group.children, fonts, view),
-            DrawObject::Text(text) => render_text(pixmap, text, fonts, view),
+            DrawObject::Path(path) => {
+                surface.fill(&path.path, path.style.winding, path.fill, None);
+                surface.stroke(path);
+            }
+            DrawObject::Group(group) => draw_objects(surface, &group.children, fonts),
+            DrawObject::Text(text) => draw_text(surface, text, fonts),
             DrawObject::Raw {
                 object_type: TRANSFORMED_TEXT,
                 bbox: Some(bbox),
                 payload,
             } if payload.len() >= field::TEXT_STRING => {
-                render_transformed_text(pixmap, payload, *bbox, fonts, view);
+                draw_transformed_text(surface, payload, *bbox, fonts);
             }
             DrawObject::Raw {
                 object_type: TEXT_AREA,
                 payload,
                 ..
-            } => render_text_area(pixmap, payload, view),
+            } => draw_text_area(surface, payload),
             DrawObject::Raw {
                 object_type: SPRITE,
                 bbox: Some(bbox),
@@ -323,7 +356,7 @@ pub fn render_objects(
                     Affine::translate(area.origin().to_vec2())
                         * Affine::scale_non_uniform(area.width(), area.height())
                 };
-                render_sprite(pixmap, &payload[field::SPRITE..], *bbox, place, view);
+                draw_sprite(surface, &payload[field::SPRITE..], *bbox, place);
             }
             DrawObject::Raw {
                 object_type: TRANSFORMED_SPRITE,
@@ -337,39 +370,35 @@ pub fn render_objects(
                     matrix * Affine::scale_non_uniform(size.x, size.y)
                 };
                 let sprite = &payload[field::TRANSFORMED_SPRITE..];
-                render_sprite(pixmap, sprite, *bbox, place, view);
+                draw_sprite(surface, sprite, *bbox, place);
             }
             DrawObject::Raw {
                 object_type: JPEG,
                 bbox: Some(bbox),
                 payload,
-            } if payload.len() >= field::JPEG_DATA => render_jpeg(pixmap, payload, *bbox, view),
+            } if payload.len() >= field::JPEG_DATA => draw_jpeg(surface, payload, *bbox),
             // Only the object in it is drawn, not what follows (`0xde0c`).
             DrawObject::Raw {
                 object_type: TAGGED,
                 payload,
                 ..
-            } => render_objects(pixmap, tagged_contents(payload).as_slice(), fonts, view),
+            } => draw_objects(surface, tagged_contents(payload).as_slice(), fonts),
             _ => {}
         }
     }
 }
 
-/// Draws a sprite. `place` gives the transform from a square of size 1, with its origin at the
-/// bottom left, to the drawing.
-///
-/// Pixels are not smoothed when the sprite is scaled, as in `!Draw`. One that cannot be
-/// decoded becomes an error.
-fn render_sprite(
-    pixmap: &mut PixmapMut<'_>,
+/// Draws a sprite. `place` is as for [`Surface::picture`]. One that cannot be decoded becomes
+/// an error.
+fn draw_sprite(
+    surface: &mut impl Surface,
     sprite: &[u8],
     bbox: DrawBBox,
     place: impl FnOnce(&Sprite) -> Affine,
-    view: ViewTransform,
 ) {
     let sprite = match Sprite::parse(sprite) {
         Ok(sprite) => sprite,
-        Err(error) => return render_error(pixmap, &error.to_string(), bbox, view),
+        Err(error) => return draw_error(surface, &error.to_string(), bbox),
     };
     let Some(mut picture) = Pixmap::new(sprite.width as u32, sprite.height as u32) else {
         return;
@@ -379,53 +408,37 @@ fn render_sprite(
         let [r, g, b, a] = [0, 1, 2, 3].map(|channel| colour[channel]);
         *pixel = tiny_skia::ColorU8::from_rgba(r, g, b, a).premultiply();
     }
-    draw_picture(pixmap, &picture, place(&sprite), view);
+    surface.picture(&Picture::Sprite(&picture), place(&sprite));
 }
 
 /// Draws a JPEG. `payload` is the object without its type and
 /// size. One that cannot be decoded becomes an error.
-fn render_jpeg(pixmap: &mut PixmapMut<'_>, payload: &[u8], bbox: DrawBBox, view: ViewTransform) {
+fn draw_jpeg(surface: &mut impl Surface, payload: &[u8], bbox: DrawBBox) {
     let length = read_u32(payload, field::JPEG_DATA - 4) as usize;
     let data = &payload[field::JPEG_DATA..];
-    let picture = match jpeg::decode(data.get(..length).unwrap_or(data)) {
+    let data = data.get(..length).unwrap_or(data);
+    let picture = match jpeg::decode(data) {
         Ok(picture) => picture,
-        Err(error) => return render_error(pixmap, &error, bbox, view),
+        Err(error) => return draw_error(surface, &error, bbox),
     };
     // The matrix is for the picture at the size in the object.
     let (width, height) = read_coord(payload, field::JPEG_SIZE);
     let matrix = affine(read_matrix(payload, field::JPEG_MATRIX));
     let place = matrix * Affine::scale_non_uniform(width.into(), height.into());
-    draw_picture(pixmap, &picture, place, view);
-}
-
-/// Draws a picture. `place` is as for [`render_sprite`].
-fn draw_picture(pixmap: &mut PixmapMut<'_>, picture: &Pixmap, place: Affine, view: ViewTransform) {
-    // Rows go down from the top.
-    let (width, height) = (f64::from(picture.width()), f64::from(picture.height()));
-    let from_pixels = Affine::new([1.0 / width, 0.0, 0.0, -1.0 / height, 0.0, 1.0]);
-    let at = (view.affine * place * from_pixels).as_coeffs();
-    let [a, b, c, d, e, f] = at.map(|value| value as f32);
-    let paint = PixmapPaint::default();
-    let transform = Transform::from_row(a, b, c, d, e, f);
-    pixmap.draw_pixmap(0, 0, picture.as_ref(), &paint, transform, None);
+    surface.picture(&Picture::Jpeg(&picture, data), place);
 }
 
 /// Draws a text area (`0x25a28`). Text can go outside its columns.
-fn render_text_area(pixmap: &mut PixmapMut<'_>, payload: &[u8], view: ViewTransform) {
+fn draw_text_area(surface: &mut impl Surface, payload: &[u8]) {
     for line in text_area::layout(payload) {
         for (shape, colour) in line.shapes {
-            fill_letters(pixmap, &[shape], colour, None, view);
+            fill_letters(surface, &[shape], colour, None);
         }
     }
 }
 
 /// Draws a line of text, in the system font if its own is missing (`0xd1cc`).
-fn render_text(
-    pixmap: &mut PixmapMut<'_>,
-    text: &TextObject,
-    fonts: &DrawingFonts,
-    view: ViewTransform,
-) {
+fn draw_text(surface: &mut impl Surface, text: &TextObject, fonts: &DrawingFonts) {
     let size = (text.font_size_x, text.font_size_y);
     let baseline = point((text.baseline_x, text.baseline_y));
     let at = Affine::translate(baseline.to_vec2());
@@ -434,17 +447,16 @@ fn render_text(
         id => fonts.outlines(id, size, at, TextFlags::default(), &text.text),
     }
     .unwrap_or_else(|| system_outlines(size, baseline, &text.text));
-    fill_letters(pixmap, &letters, text.fill, None, view);
+    fill_letters(surface, &letters, text.fill, None);
 }
 
 /// Draws transformed text (`0xd840`). If its font is missing, `!Draw` shows the Font Manager's
 /// error instead.
-fn render_transformed_text(
-    pixmap: &mut PixmapMut<'_>,
+fn draw_transformed_text(
+    surface: &mut impl Surface,
     payload: &[u8],
     bbox: DrawBBox,
     fonts: &DrawingFonts,
-    view: ViewTransform,
 ) {
     let font_id = payload[field::TEXT_FONT];
     let fill = DrawColor(read_u32(payload, field::TEXT_FILL));
@@ -458,35 +470,22 @@ fn render_transformed_text(
     match fonts.outlines(font_id, size, at, flags, &text) {
         Some(mut letters) => {
             letters.extend(fonts.underline(font_id, size, at, flags, &text));
-            fill_letters(pixmap, &letters, fill, None, view);
+            fill_letters(surface, &letters, fill, None);
         }
         None => {
             let name = fonts.name(font_id).unwrap_or_default();
-            render_error(pixmap, &format!("{name} font not found"), bbox, view);
+            draw_error(surface, &format!("{name} font not found"), bbox);
         }
     }
 }
 
 /// Fills an object's box with an error that stopped it being drawn (`0xdefc`).
-fn render_error(pixmap: &mut PixmapMut<'_>, error: &str, bbox: DrawBBox, view: ViewTransform) {
-    let Some(area) = kurbo_to_skia_path(&bbox.to_kurbo_rect().to_path(0.1), view) else {
-        return;
-    };
-    let mut paint = Paint::default();
+fn draw_error(surface: &mut impl Surface, error: &str, bbox: DrawBBox) {
+    let area = bbox.to_kurbo_rect();
     let [r, g, b] = DESKTOP_COLOURS[1];
-    paint.set_color_rgba8(r, g, b, 255);
-    pixmap.fill_path(
-        &area,
-        &paint,
-        FillRule::Winding,
-        Transform::identity(),
-        None,
-    );
+    let grey = DrawColor::from_rgb(r, g, b);
+    surface.fill(&area.to_path(0.1), WindingRule::NonZero, grey, None);
 
-    let Some(mut clip) = Mask::new(pixmap.width(), pixmap.height()) else {
-        return;
-    };
-    clip.fill_path(&area, FillRule::Winding, false, Transform::identity());
     let (width, height) = ERROR_TEXT_SIZE;
     let columns = ((bbox.x1 - bbox.x0) / width).max(1) as usize;
     let characters: Vec<char> = error.chars().collect();
@@ -494,80 +493,92 @@ fn render_error(pixmap: &mut PixmapMut<'_>, error: &str, bbox: DrawBBox, view: V
     for line in characters.chunks(columns) {
         let line: String = line.iter().collect();
         let letters = system_outlines(ERROR_TEXT_SIZE, baseline, &line);
-        fill_letters(pixmap, &letters, DrawColor::BLACK, Some(&clip), view);
+        fill_letters(surface, &letters, DrawColor::BLACK, Some(area));
         baseline.y -= f64::from(height);
     }
 }
 
 /// Fills each letter by itself, so that letters which overlap do not leave holes.
 fn fill_letters(
-    pixmap: &mut PixmapMut<'_>,
+    surface: &mut impl Surface,
     letters: &[BezPath],
     fill: DrawColor,
-    clip: Option<&Mask>,
-    view: ViewTransform,
+    clip: Option<Rect>,
 ) {
-    let Some([r, g, b, a]) = fill.to_rgba8() else {
-        return;
-    };
-    let mut paint = Paint::default();
-    paint.set_color_rgba8(r, g, b, a);
     for letter in letters {
-        if let Some(path) = kurbo_to_skia_path(letter, view) {
-            pixmap.fill_path(
-                &path,
-                &paint,
-                FillRule::Winding,
-                Transform::identity(),
-                clip,
-            );
-        }
+        surface.fill(letter, WindingRule::NonZero, fill, clip);
     }
 }
 
-fn render_path_object(pixmap: &mut PixmapMut<'_>, obj: &PathObject, view: ViewTransform) {
-    let Some(skia_path) = kurbo_to_skia_path(&obj.path, view) else {
-        return;
-    };
+/// Draws on pixels.
+struct Canvas<'a, 'b> {
+    pixmap: &'a mut PixmapMut<'b>,
+    view: ViewTransform,
+    /// The last clip used, as one is shared by many letters.
+    clip: Option<(Rect, Mask)>,
+}
 
-    if let Some([r, g, b, a]) = obj.fill.to_rgba8() {
+impl Canvas<'_, '_> {
+    fn paint(colour: DrawColor) -> Option<Paint<'static>> {
+        let [r, g, b, a] = colour.to_rgba8()?;
         let mut paint = Paint::default();
         paint.set_color_rgba8(r, g, b, a);
-        paint.anti_alias = true;
-        let fill_rule = match obj.style.winding {
+        Some(paint)
+    }
+
+    fn mask(&self, area: Rect) -> Option<Mask> {
+        let area = kurbo_to_skia_path(&area.to_path(0.1), self.view)?;
+        let mut mask = Mask::new(self.pixmap.width(), self.pixmap.height())?;
+        mask.fill_path(&area, FillRule::Winding, false, Transform::identity());
+        Some(mask)
+    }
+}
+
+impl Surface for Canvas<'_, '_> {
+    fn fill(&mut self, path: &BezPath, rule: WindingRule, colour: DrawColor, clip: Option<Rect>) {
+        let Some(paint) = Self::paint(colour) else {
+            return;
+        };
+        let Some(path) = kurbo_to_skia_path(path, self.view) else {
+            return;
+        };
+        if let Some(area) = clip
+            && self.clip.as_ref().is_none_or(|(last, _)| *last != area)
+        {
+            self.clip = self.mask(area).map(|mask| (area, mask));
+        }
+        let mask = clip.and(self.clip.as_ref()).map(|(_, mask)| mask);
+        let rule = match rule {
             WindingRule::NonZero => FillRule::Winding,
             WindingRule::EvenOdd => FillRule::EvenOdd,
         };
-        pixmap.fill_path(&skia_path, &paint, fill_rule, Transform::identity(), None);
+        let identity = Transform::identity();
+        self.pixmap.fill_path(&path, &paint, rule, identity, mask);
     }
 
-    if let Some([r, g, b, a]) = obj.outline.to_rgba8() {
-        let mut paint = Paint::default();
-        paint.set_color_rgba8(r, g, b, a);
-        paint.anti_alias = true;
-
-        // Outline width == 0 in RISC OS Draw means "thin" (1 pixel hairline).
-        let width_px = if obj.outline_width <= 0 {
-            1.0
-        } else {
-            ((obj.outline_width as f32) * view.scale).max(1.0)
+    fn stroke(&mut self, obj: &PathObject) {
+        let Some(paint) = Self::paint(obj.outline) else {
+            return;
         };
-
-        // `tiny-skia` has the same cap at both ends, and no triangles.
-        let (start, end) = (obj.style.start_cap, obj.style.end_cap);
-        if obj.outline_width > 0 && (start != end || start == CapStyle::Triangle) {
-            let pixel = 1.0 / f64::from(view.scale);
+        let scale = self.view.scale;
+        if obj.outline_width > 0 && !stroke::has_simple_caps(&obj.style) {
+            let pixel = 1.0 / f64::from(scale);
             let width = f64::from(obj.outline_width).max(pixel);
             let outline = stroke::outline(&obj.path, &obj.style, width, 0.1 * pixel);
-            if let Some(path) = kurbo_to_skia_path(&outline, view) {
-                let rule = FillRule::Winding;
-                pixmap.fill_path(&path, &paint, rule, Transform::identity(), None);
-            }
+            self.fill(&outline, WindingRule::NonZero, obj.outline, None);
             return;
         }
 
+        let Some(path) = kurbo_to_skia_path(&obj.path, self.view) else {
+            return;
+        };
         let mut stroke = Stroke {
-            width: width_px,
+            // Outline width == 0 in RISC OS Draw means "thin" (1 pixel hairline).
+            width: if obj.outline_width <= 0 {
+                1.0
+            } else {
+                ((obj.outline_width as f32) * scale).max(1.0)
+            },
             miter_limit: stroke::MITRE_LIMIT as f32,
             line_cap: match obj.style.start_cap {
                 CapStyle::Round => LineCap::Round,
@@ -586,7 +597,7 @@ fn render_path_object(pixmap: &mut PixmapMut<'_>, obj: &PathObject, view: ViewTr
             let intervals: Vec<f32> = dash
                 .elements
                 .iter()
-                .map(|&d| ((d as f32) * view.scale).max(1.0))
+                .map(|&d| ((d as f32) * scale).max(1.0))
                 .collect();
             if intervals.len() >= 2 {
                 let mut even_intervals = intervals;
@@ -594,11 +605,25 @@ fn render_path_object(pixmap: &mut PixmapMut<'_>, obj: &PathObject, view: ViewTr
                     let clone = even_intervals.clone();
                     even_intervals.extend(clone);
                 }
-                stroke.dash = StrokeDash::new(even_intervals, (dash.offset as f32) * view.scale);
+                stroke.dash = StrokeDash::new(even_intervals, (dash.offset as f32) * scale);
             }
         }
 
-        pixmap.stroke_path(&skia_path, &paint, &stroke, Transform::identity(), None);
+        self.pixmap
+            .stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+    }
+
+    fn picture(&mut self, picture: &Picture<'_>, place: Affine) {
+        let (Picture::Sprite(pixels) | Picture::Jpeg(pixels, _)) = picture;
+        // Rows go down from the top.
+        let (width, height) = (f64::from(pixels.width()), f64::from(pixels.height()));
+        let from_pixels = Affine::new([1.0 / width, 0.0, 0.0, -1.0 / height, 0.0, 1.0]);
+        let at = (self.view.affine * place * from_pixels).as_coeffs();
+        let [a, b, c, d, e, f] = at.map(|value| value as f32);
+        let paint = PixmapPaint::default();
+        let transform = Transform::from_row(a, b, c, d, e, f);
+        self.pixmap
+            .draw_pixmap(0, 0, pixels.as_ref(), &paint, transform, None);
     }
 }
 

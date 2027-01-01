@@ -8,6 +8,12 @@ pub(crate) const MITRE_LIMIT: f64 = 10.0;
 /// A line with more dashes than this is treated as solid, as only a damaged file has one.
 const MAX_DASHES: f64 = 100_000.0;
 
+/// Whether both ends have the same cap, and it is not a triangle. Other libraries can only draw
+/// those, so the rest need [`outline`].
+pub(crate) fn has_simple_caps(style: &PathStyle) -> bool {
+    style.start_cap == style.end_cap && style.start_cap != CapStyle::Triangle
+}
+
 /// The area covered by a path's line, to be filled with the non-zero rule.
 ///
 /// Empty if the width is 0, or if the path has no length.
