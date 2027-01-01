@@ -502,7 +502,7 @@ impl PlingDrawApp {
         match import::read_file(path) {
             Ok(Contents::Drawing(doc)) => {
                 let count = doc.objects.len();
-                self.window.view = View::open(&doc, &mut self.new_drawing, &self.printer);
+                self.window.view = View::open(&doc, &self.new_drawing, &self.printer);
                 self.fonts = DrawingFonts::new(&doc.objects);
                 self.document = Some(doc);
                 self.loaded_path = Some(path.to_path_buf());
@@ -599,7 +599,7 @@ impl PlingDrawApp {
                     add_area_fonts(&mut self.fonts, &added);
                     if first {
                         // The drawing becomes that file, so nothing is moved.
-                        self.window.view = View::open(&doc, &mut self.new_drawing, &self.printer);
+                        self.window.view = View::open(&doc, &self.new_drawing, &self.printer);
                         self.loaded_path = Some(path.to_path_buf());
                         steps.extend(added.iter().map(|_| Step::Add(None)));
                         objects.extend(added);

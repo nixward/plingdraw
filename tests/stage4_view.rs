@@ -81,8 +81,8 @@ fn stage4_new_drawings_use_the_last_settings() {
 }
 
 #[test]
-fn stage4_opening_a_drawing_keeps_only_its_zoom_for_new_ones_like_draw() {
-    let (mut defaults, printer) = (NewDrawing::default(), Printer::default());
+fn stage4_opening_a_drawing_does_not_change_the_settings_of_new_ones() {
+    let (defaults, printer) = (NewDrawing::default(), Printer::default());
     let options = OptionsObject {
         paper_size: 0x400,
         paper_options: 0x111,
@@ -93,31 +93,28 @@ fn stage4_opening_a_drawing_keeps_only_its_zoom_for_new_ones_like_draw() {
     };
     let view = View::open(
         &document(area(0, 0, 1, 1), Some(options)),
-        &mut defaults,
+        &defaults,
         &printer,
     );
     assert_eq!(numbers(&view), (1, 2));
     assert!(view.zoom().locked && view.paper().is_shown());
     assert_eq!(view.paper().size(), Some(PaperSize::A3));
 
-    let expected = NewDrawing {
-        zoom: ZoomFactor::new(1, 2),
-        ..NewDrawing::default()
-    };
-    assert_eq!(defaults, expected);
+    // In `!Draw` they would start at 1:2.
+    assert_eq!(numbers(&View::new(&defaults, &printer)), (1, 1));
 }
 
 #[test]
 fn stage4_paper_is_fitted_only_without_saved_settings() {
-    let (mut defaults, printer) = (NewDrawing::default(), Printer::default());
+    let (defaults, printer) = (NewDrawing::default(), Printer::default());
     let bbox = area(0, 0, 700_000, 500_000);
-    let view = View::open(&document(bbox, None), &mut defaults, &printer);
+    let view = View::open(&document(bbox, None), &defaults, &printer);
     assert_eq!(view.paper().size(), Some(PaperSize::A3));
     assert!(view.paper().is_landscape());
     assert_eq!(defaults, NewDrawing::default());
 
     let saved = document(bbox, Some(OptionsObject::default()));
-    let view = View::open(&saved, &mut defaults, &printer);
+    let view = View::open(&saved, &defaults, &printer);
     assert_eq!(view.paper().size(), Some(PaperSize::A4));
 }
 
@@ -137,7 +134,7 @@ fn stage4_drawings_open_at_the_top_of_the_sheet() {
         Some(options(1 << 4, 1)),
     ] {
         let saved = document(area(0, 0, 300_000, 500_000), options);
-        let view = View::open(&saved, &mut NewDrawing::default(), &printer);
+        let view = View::open(&saved, &NewDrawing::default(), &printer);
         assert_eq!(scroll(&view), (0, view.sheet_size().1));
     }
 }
@@ -635,7 +632,7 @@ fn stage4_each_grid_axis_remembers_a_size_for_each_unit() {
 
 #[test]
 fn stage4_the_grid_is_loaded_and_stored() {
-    let (mut defaults, printer) = (NewDrawing::default(), Printer::default());
+    let (defaults, printer) = (NewDrawing::default(), Printer::default());
     let options = OptionsObject {
         grid_spacing: 0.5,
         grid_divisions: 8,
@@ -647,7 +644,7 @@ fn stage4_the_grid_is_loaded_and_stored() {
         ..OptionsObject::default()
     };
     let saved = document(area(0, 0, 1, 1), Some(options.clone()));
-    let view = View::open(&saved, &mut defaults, &printer);
+    let view = View::open(&saved, &defaults, &printer);
     assert_eq!(view.grid().settings().y, axis(GridUnit::Inch, 0.5, 8));
     let mut stored = OptionsObject::default();
     view.grid().store(&mut stored);
@@ -676,7 +673,7 @@ fn stage4_grid_in_a_damaged_file_is_brought_into_range() {
                 ..OptionsObject::default()
             };
             let saved = document(area(0, 0, 1, 1), Some(options));
-            let view = View::open(&saved, &mut NewDrawing::default(), &printer);
+            let view = View::open(&saved, &NewDrawing::default(), &printer);
             let (x, y) = view.snap((100_000, 100_000));
             assert!(x >= 0 && y >= 0);
             grid_rows(&view.resolved_grid(), 24);

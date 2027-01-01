@@ -408,6 +408,15 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
 - **Port:** they keep it either way, so there is one command for both. `View::apply` in `src/view.rs`.
 - **Test:** `stage4_keys_zoom_and_new_keeps_the_zoom_and_its_lock`.
 
+### Zoom of new drawings after opening a file
+
+- **`!Draw`:** the zoom saved in a file that is opened is used for new drawings too (`0xB72C`), but not its paper, grid or
+  Zoom lock.
+- **Known from:** the code only.
+- **Port:** a file changes none of them. A zoom that the user chooses is still kept for new drawings. `View::open` in
+  `src/view.rs`.
+- **Test:** `stage4_opening_a_drawing_does_not_change_the_settings_of_new_ones`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

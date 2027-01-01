@@ -48,7 +48,7 @@ impl Drop for Folder {
 
 /// Opens and saves without changing anything.
 fn resaved(document: &DrawDocument) -> DrawDocument {
-    let view = View::open(document, &mut NewDrawing::default(), &Printer::default());
+    let view = View::open(document, &NewDrawing::default(), &Printer::default());
     let fonts = DrawingFonts::new(&document.objects);
     save::document(&document.objects, &fonts, &view, Tool::Select)
 }
@@ -133,7 +133,7 @@ fn stage4_both_grid_axes_and_the_colour_are_saved() {
     }
     let document = save::document(&[], &DrawingFonts::default(), &view, Tool::Text);
     let document = DrawDocument::parse(&document.to_bytes()).unwrap();
-    let opened = View::open(&document, &mut NewDrawing::default(), &printer);
+    let opened = View::open(&document, &NewDrawing::default(), &printer);
     assert_eq!(opened.grid(), view.grid());
     assert_eq!(opened.paper(), view.paper());
     assert_eq!(opened.zoom().factor(), view.zoom().factor());

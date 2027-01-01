@@ -110,9 +110,9 @@ impl View {
 
     /// A window on a drawing that was loaded (`0x164a8`).
     ///
-    /// The zoom saved in the drawing is also used for new drawings, but not its paper,
-    /// grid or Zoom lock. Without saved settings, the paper is chosen to fit.
-    pub fn open(document: &DrawDocument, defaults: &mut NewDrawing, printer: &Printer) -> Self {
+    /// New drawings do not get any of its settings. In `!Draw` they get its zoom (`0xb72c`): see
+    /// `docs/fixes.md`. Without saved settings, the paper is chosen to fit.
+    pub fn open(document: &DrawDocument, defaults: &NewDrawing, printer: &Printer) -> Self {
         let mut view = Self::new(defaults, printer);
         let options = document.objects.iter().find_map(|object| match object {
             DrawObject::Options(options) => Some(options),
@@ -122,7 +122,7 @@ impl View {
             view.paper.load(options, printer);
             view.grid.load(options);
             view.grid.load_view_settings(&document.objects);
-            view.change_zoom(defaults, |zoom| zoom.load(options));
+            view.zoom.load(options);
         } else {
             view.paper.fit(document.bbox.x1, document.bbox.y1, printer);
         }
