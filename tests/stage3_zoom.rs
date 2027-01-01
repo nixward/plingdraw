@@ -52,21 +52,36 @@ fn stage3_zoom_steps_through_every_factor() {
     assert_eq!(numbers(&view), (1, 8));
 }
 
-/// Fractions such as 2:3 are never simplified.
+/// In `!Draw`, 2:3 zooms in to 3:3 and out to 1:3, and 8:3 and 8:8 do not zoom in at all.
 #[test]
-fn stage3_zoom_steps_only_change_the_multiplier_of_a_fraction_like_draw() {
-    let step = |start: (i32, i32), inwards: bool| {
-        let mut view = zoom(start.0, start.1, false);
-        if inwards {
-            view.zoom_in();
-        } else {
-            view.zoom_out();
-        }
-        numbers(&view)
+fn stage3_zoom_steps_from_a_fraction_go_to_the_next_whole_step() {
+    let steps = |multiplier, divider| {
+        let (mut closer, mut further) = (
+            zoom(multiplier, divider, false),
+            zoom(multiplier, divider, false),
+        );
+        closer.zoom_in();
+        further.zoom_out();
+        (numbers(&closer), numbers(&further))
     };
-    assert_eq!(step((2, 3), true), (3, 3));
-    assert_eq!(step((2, 3), false), (1, 3));
-    assert_eq!(step((8, 3), true), (8, 3));
+    assert_eq!(steps(2, 3), ((1, 1), (1, 2)));
+    assert_eq!(steps(3, 8), ((1, 2), (1, 3)));
+    assert_eq!(steps(8, 3), ((3, 1), (2, 1)));
+    assert_eq!(steps(8, 8), ((2, 1), (1, 2)));
+
+    // Every step makes a difference, except at the limits.
+    for multiplier in 1..=8 {
+        for divider in 1..=8 {
+            let value = |(m, d): (i32, i32)| f64::from(m) / f64::from(d);
+            let (closer, further) = steps(multiplier, divider);
+            let now = value((multiplier, divider));
+            assert!(value(closer) > now || now == 8.0, "{multiplier}:{divider}");
+            assert!(
+                value(further) < now || now == 0.125,
+                "{multiplier}:{divider}"
+            );
+        }
+    }
 }
 
 #[test]

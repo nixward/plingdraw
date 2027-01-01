@@ -59,7 +59,6 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | A scale that is too large: the maximum in the message is worked out from the top of the selection, although the bottom is what moves | `0x28610` | `check_size` in `src/transform.rs` | Code | `stage3_a_stretch_that_is_too_large_changes_nothing` |
 | Typed grid settings: the limits for X use the height of a pixel and of the screen, not the width | `0x1AFF0` | `GridAxis::typed` in `src/grid.rs` | Code | `stage3_typed_grid_spacing_is_limited_by_the_screen` |
 | Rotating by hand ignores a locked grid, although moving and stretching follow it | `0x17234` | `SelectTool::drag_to` in `src/select_tool.rs` | Code | `stage4_rotation_ignores_a_locked_grid_like_draw` |
-| Zoom: fractions are not simplified, so zooming in from 2:3 gives 3:3, and zooming out gives 1:3 | `0xB9F4` | `stepped_in` in `src/zoom.rs` | Code | `stage3_zoom_steps_only_change_the_multiplier_of_a_fraction_like_draw` |
 | Zoom dialog: Zoom lock has no effect on it | `0x1C2DC` | `Zoom::set` in `src/zoom.rs` | Code | `stage3_zoom_dialog_limits_numbers_and_ignores_the_lock_like_draw` |
 | Zoom to a box: a factor that fits exactly is not used, only a smaller one | `0xB8D0` | `ZoomFactor::fitting` in `src/zoom.rs` | Code | `stage3_zoom_to_box_never_fits_exactly_like_draw` |
 | Paper limits: with a printer, which the app does not have yet, the paper size does not change the limits shown | `0xBD2C` | `use_printer_limits` in `src/paper.rs` | Code | `stage3_paper_size_only_changes_the_limits_without_a_printer` |
@@ -119,6 +118,7 @@ for each of these changes. The addresses, code and tests are in [fixes.md](fixes
 | One menu at the pointer has all the commands | There is a menu bar, and a short menu at the pointer | People look for commands there | [Menus changed to those of other programs](fixes.md#menus-changed-to-those-of-other-programs) |
 | Zoom lock is kept for new drawings if it is chosen in the menu, but not with `^L` | It is kept either way | A key and a menu entry with the same name should do the same | [Zoom lock with the key](fixes.md#zoom-lock-with-the-key) |
 | Opening a file changes the zoom of new drawings | It does not | New drawings should start as the user left them, not as the last file was saved | [Zoom of new drawings after opening a file](fixes.md#zoom-of-new-drawings-after-opening-a-file) |
+| Zooming in or out from a fraction only changes its first number, so 2:3 zooms out to 1:3, and 8:3 does not zoom in | It goes to the next of the usual steps, such as 1:2 or 3:1 | After zooming to a box, steps were uneven, and zooming in could stop at 1:1 | [Zoom steps from a fraction](fixes.md#zoom-steps-from-a-fraction) |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
 when the part is ported.

@@ -417,6 +417,15 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
   `src/view.rs`.
 - **Test:** `stage4_opening_a_drawing_does_not_change_the_settings_of_new_ones`.
 
+### Zoom steps from a fraction
+
+- **`!Draw`:** a step only changes the multiplier of a fraction (`0xB9F4`). From 2:3 it zooms in to 3:3 and out to 1:3, half the
+  size. At a multiplier of 8 it cannot zoom in, even at 8:8, which is 1:1. Zooming to a box often leaves such a fraction.
+- **Known from:** the code only.
+- **Port:** goes to the next of 1:8 to 1:2, 1:1 and 2:1 to 8:1 in that direction. Steps between those are as in `!Draw`, and
+  fractions can still be typed. `ZoomFactor::stepped_in` and `ZoomFactor::stepped_out` in `src/zoom.rs`.
+- **Test:** `stage3_zoom_steps_from_a_fraction_go_to_the_next_whole_step`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

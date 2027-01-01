@@ -5,7 +5,7 @@ use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, OptionsObject};
 
 /// A zoom of `multiplier : divider`, each from 1 to [`ZOOM_MAX`].
 ///
-/// The numbers are kept as they are, because 2:2 zooms in to 3:2 but 1:1 to 2:1.
+/// The numbers are kept as they are, for the Zoom dialog and for files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ZoomFactor {
     multiplier: i32,
@@ -50,33 +50,23 @@ impl ZoomFactor {
         }
     }
 
-    /// One step in, or `None` at the limit (`0xb9f4`).
-    fn stepped_in(self) -> Option<Self> {
-        let Self {
-            multiplier,
-            divider,
-        } = self;
-        if multiplier == 1 && divider != 1 {
-            Some(Self::new(1, divider - 1))
-        } else if multiplier != ZOOM_MAX {
-            Some(Self::new(multiplier + 1, divider))
+    /// The next of 1:8 to 1:2, 1:1 and 2:1 to 8:1 that is closer, or the same at the limit.
+    ///
+    /// From another fraction, `!Draw` only changes the multiplier (`0xb9f4`): see `docs/fixes.md`.
+    fn stepped_in(self) -> Self {
+        if self.multiplier < self.divider {
+            Self::new(1, (self.divider - 1) / self.multiplier)
         } else {
-            None
+            Self::new(self.multiplier / self.divider + 1, 1)
         }
     }
 
-    /// One step out, or `None` at the limit.
-    fn stepped_out(self) -> Option<Self> {
-        let Self {
-            multiplier,
-            divider,
-        } = self;
-        if multiplier != 1 {
-            Some(Self::new(multiplier - 1, divider))
-        } else if divider != ZOOM_MAX {
-            Some(Self::new(1, divider + 1))
+    /// The next of them that is further away, or the same at the limit.
+    fn stepped_out(self) -> Self {
+        if self.multiplier > self.divider {
+            Self::new((self.multiplier - 1) / self.divider, 1)
         } else {
-            None
+            Self::new(1, self.divider / self.multiplier + 1)
         }
     }
 
@@ -198,8 +188,8 @@ impl Zoom {
             } else {
                 ZoomFactor::new(factor.multiplier * 2, 1)
             });
-        } else if let Some(factor) = self.factor.stepped_in() {
-            self.set(factor);
+        } else {
+            self.set(self.factor.stepped_in());
         }
     }
 
@@ -212,8 +202,8 @@ impl Zoom {
             } else {
                 ZoomFactor::new(1, factor.divider * 2)
             });
-        } else if let Some(factor) = self.factor.stepped_out() {
-            self.set(factor);
+        } else {
+            self.set(self.factor.stepped_out());
         }
     }
 
