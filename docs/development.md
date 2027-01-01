@@ -1,7 +1,7 @@
 # How `plingdraw` was developed
 
 This document describes how the app was built, how it differs from RISC OS `!Draw`, and what was fixed and improved on
-the way. It covers all 112 commits from 31 December 2026 to 1 January 2027, up to `e151f03`.
+the way. It covers all 124 commits from 31 December 2026 to 1 January 2027, up to `8a5a03e`.
 
 It is a summary. The details are kept in:
 
@@ -17,9 +17,9 @@ saves the same DrawFiles.
 
 - **Compatibility:** files saved by `!Draw` are saved again byte for byte, apart from the tool that was in use, which
   the test does not compare. A drawing with every type of object, saved by the port, loads in the real `!Draw` without errors.
-- **Differences:** 16 mistakes in `!Draw` are fixed, and 22 of its quirks were changed to help users. 49 other quirks
+- **Differences:** 16 mistakes in `!Draw` are fixed, and 23 of its quirks were changed to help users. 48 other quirks
   are still copied. The keys and menus follow current Linux programs.
-- **Tests:** 382 pass. One more is ignored because it only writes the file for the check in `!Draw`.
+- **Tests:** 404 pass. One more is ignored because it only writes the file for the check in `!Draw`.
 - **Not confirmed:** some behaviour was only read from the code of `!Draw`, and much of the app has only been tested
   without a window. See [What has been checked](#what-has-been-checked).
 
@@ -28,7 +28,7 @@ saves the same DrawFiles.
 ### Who did what
 
 Nick Ward directed the work and made the decisions. AI coding agents did the reverse engineering and wrote the code,
-tests and documents. Gemini Carbon made the first four commits, and Claude made the other 109.
+tests and documents. Gemini Carbon made the first four commits, and Claude made the other 122.
 
 ### Method
 
@@ -72,6 +72,7 @@ Times are local (UTC+11).
 | 1 Jan, 14:54–15:24 | Changes from a review of the interface, screen scaling, and editing points in the app | `310e9a9`–`3e43c75` | |
 | 1 Jan, 15:26–15:41 | Review of every quirk, with 22 changed in a commit each | `2ab9c42`–`080c3ac` | 382 |
 | 1 Jan, 17:39 | Licences of the crates and fonts in the package | `e151f03` | 382 |
+| 1 Jan, 17:43–18:22 | Known gaps: desktop scaling, editing text in a window, tagged objects, text columns, saving parts of a drawing, clipboard, windows, printing | `5153c1a`–`8a5a03e` | 404 |
 
 ### Decisions that shaped the app
 
@@ -111,7 +112,7 @@ font is a stretched DejaVu Sans Mono, which takes the same space but does not lo
 
 ### Quirks that are copied
 
-49 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
+48 quirks are still copied, for one of three reasons: changing them would make drawings look or measure differently in
 `!Draw`, they need something that a DrawFile cannot hold, or a change would hardly help anyone. For example:
 
 - Rotating a path also moves it one unit down and left each time.
@@ -252,16 +253,20 @@ Even for features in the first column, some details are only from the code.
 [re-draw-binary.md](re-draw-binary.md) says which.
 
 **Not tried by hand, as far as the records show:** the file windows of the desktop, dropping files from a file manager,
-double-clicking a DrawFile, and a package on a real desktop. The tests use stand-ins for the first two.
+double-clicking a DrawFile, and a package on a real desktop. The tests use stand-ins for the first two. The window for
+editing text and the selection of single columns have only been tested without a window.
 
 ## Known gaps
 
 - A drawing can only be shown in one window. New view in `!Draw` opens a second one, for example to see the whole drawing
   while working on a part of it.
-- It is not known whether `!Draw` 1.46, in the ROM of RISC OS 5.30, differs from 1.47.
+- The Transform menu is ported in `src/transform.rs`, but is not in the app. Objects can be rotated and scaled by hand, but
+  not by typed amounts.
+- `!Draw` 1.46, in the ROM of RISC OS 5.30, is a different build from 1.47. It is not known whether it behaves differently.
+- Printing was only tried by printing to a file, and not with a printer.
 
 ## Sources
 
 This document was written from the Git history, the other documents in this folder and the saved logs of the sessions with
 the AI agents. The logs are not in the repository. What they say about checks by hand may be incomplete, and the test count is
-from a run at `e151f03`.
+from a run at `8a5a03e`.

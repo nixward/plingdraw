@@ -1222,4 +1222,7 @@ box, and a check function. The function at `0xC880` uses it.
 
 ## Open questions
 
-- Whether 1.46 in ROM differs from 1.47 in any of the above.
+- Whether 1.46 in ROM behaves differently from 1.47 in any of the above. It is not the same build: only 28 to 48% of its
+  short runs of instructions are also in 1.47, and it has 554 functions with a standard start against 910. They share 244 strings,
+  54 are only in 1.47 and 171 only in 1.46, which has help messages written out in the program. None of this shows
+  that it behaves differently. That needs the same sessions in both.
