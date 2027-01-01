@@ -78,6 +78,8 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Text areas: a word split at a soft hyphen can stick out by the hyphen, which is not checked to fit | `0x25448` | `src/text_area.rs` | Code | `stage3_words_are_split_at_soft_hyphens` |
 | Text areas: if spaces before the end of a paragraph do not fit, the gap after the paragraph is left out | `0x25448` | `src/text_area.rs` | Code | None |
 | Text areas: a column too narrow for one character is skipped | `0x25A28` | `src/text_area.rs` | Code | None |
+| Undo: changing tool is a step, together with the line of text it completes and the selection it clears, so one undo removes the text | `0x8668` | `PlingDrawApp::set_tool` in `src/app.rs` | Live | `stage4_changing_tool_is_one_step_with_the_line_and_the_selection_like_draw` |
+| Undo does nothing while there is a text caret, even if nothing has been typed | `0x29F38` | `PlingDrawApp::can_undo` in `src/app.rs` | Live | `stage4_changing_tool_is_one_step_with_the_line_and_the_selection_like_draw` |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
 when the part is ported.

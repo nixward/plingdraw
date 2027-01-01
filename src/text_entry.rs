@@ -40,6 +40,13 @@ struct Line {
     text: String,
 }
 
+/// Where to draw the caret, in Draw units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Caret {
+    pub bottom: Coord,
+    pub height: i32,
+}
+
 /// The text tool, and the line being typed with it if there is one.
 ///
 /// The tool stays active after each line. Methods that complete a line return its
@@ -71,7 +78,7 @@ impl TextEntry {
 
     /// The line as it would be if completed now. Its text may be empty.
     ///
-    /// The caret goes after the text.
+    /// [`Self::caret`] goes after the text.
     pub fn preview(&self, fonts: &dyn FontMetrics) -> Option<TextObject> {
         let line = self.line.as_ref()?;
         let mut object = TextObject {
@@ -92,6 +99,30 @@ impl TextEntry {
         };
         object.bbox = text_bbox(&object, fonts);
         Some(object)
+    }
+
+    /// The caret, after the text (`0x103fc`).
+    pub fn caret(&self, fonts: &dyn FontMetrics) -> Option<Caret> {
+        let line = self.line.as_ref()?;
+        let TextStyle {
+            font_id,
+            font_size: size,
+            ..
+        } = self.style;
+        let width = fonts.text_width(font_id, size, &line.text);
+        // The system font has an eighth of its height below the baseline.
+        let bottom = fonts.line_bottom(font_id, size).unwrap_or(-size.1 / 8);
+        let width = width.map_or_else(
+            || size.0.saturating_mul(line.text.chars().count() as i32),
+            |width| width.round() as i32,
+        );
+        Some(Caret {
+            bottom: (
+                line.start.0.saturating_add(width),
+                line.start.1.saturating_add(bottom),
+            ),
+            height: self.line_height(fonts),
+        })
     }
 
     /// SELECT click: completes the line, then starts one at `at` (`0x12d70`).

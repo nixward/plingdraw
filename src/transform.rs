@@ -111,6 +111,11 @@ pub trait FontMetrics {
         None
     }
 
+    /// Bottom of the same box, measured from the baseline. It is negative for most fonts.
+    fn line_bottom(&self, _font_id: u8, _size: (i32, i32)) -> Option<i32> {
+        None
+    }
+
     /// Outlines of the text after `transform`, in Draw units, for Convert to path.
     ///
     /// There is one path for each character, which is empty if it has no ink. Holes are

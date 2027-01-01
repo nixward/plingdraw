@@ -308,6 +308,12 @@ View field `+0x18` is 5. Field `+0x1C` is 5 with no caret, 6 with a caret and no
 - New text is black on white, in the system font, 4096 × 8192 units (`0xAE88`).
 - Changing the font, size or colours also changes the line being typed (`0x182BC`).
 
+- The caret (`0x103FC`) is after the text, as high as the line spacing. In the system font it starts an eighth of the
+  font size below the baseline.
+- The tool is chosen with `^F7` or Tab, and Select with `F6`. Choosing the tool in use does nothing, even during a line.
+- Each completed line is one undo step (`0x1D194`).
+- The Style menu is not in the app yet, so it can only type black text in the system font.
+
 ### Editing text
 
 Edit in the Select menu opens the `text` dialog (`0x12514`) if one text or transformed text object is
@@ -881,9 +887,9 @@ program, as was `Map,aff`: the lines break in the same places.
 
 ## Undo and redo
 
-Implemented in `src/history.rs`, for the Select tool so far. Tried in the live program: undoing a rotation, a move
-and a click that added to the selection, and that undoing, making a change and undoing that needs no extra `F8`. The
-rest is from the code only.
+Implemented in `src/history.rs`, for the Select and Text tools so far. Tried in the live program: undoing a rotation,
+a move, a change of tool and a click that added to the selection, and that undoing, making a change and undoing that
+needs no extra `F8`. The rest is from the code only.
 
 Each drawing has a ring buffer at `+0x14`, whose size comes from the Choices when the drawing is made (`0x28F08`).
 `0x296BC` starts a step, and `0x291EC` adds an entry to it. `0x29D18` undoes the entries back to the start of the
@@ -903,7 +909,8 @@ step, and `0x29E24` does them again. `0x29F38` says whether each is possible.
 | `0x7F` | Start of a step | |
 
 - A step that adds nothing is not kept: `0x296BC` uses the mark that is already there.
-- `F8` and `F9` do nothing during a drag.
+- `F8` and `F9` do nothing during a drag, or while there is a text caret.
+- Changing tool is one step with the line of text it completes, and the selection it clears (`0x20868`).
 - A box pulled out with SELECT belongs to the step of the click that started it. With ADJUST it is a step by
   itself (`0x20E94`).
 - A click on a selected object, or with ADJUST on a handle or on nothing, is not a step.

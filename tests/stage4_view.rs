@@ -3,6 +3,7 @@
 //! - Drawing the paper limits
 //! - The grid, and the Select tool
 //! - Undo and redo
+//! - The Text tool
 //! - Scroll bars, and scrolling during a drag
 //! - Menu keys and mouse gestures of the app
 //!
@@ -14,12 +15,14 @@ use plingdraw::drawfile::{
     DrawBBox, DrawColor, DrawDocument, DrawObject, FontEntry, OptionsObject, PathObject, PathStyle,
     TextObject,
 };
+use plingdraw::fonts::DrawingFonts;
 use plingdraw::grid::{Grid, GridAxes, GridAxis, GridKind, GridUnit, ResolvedAxis};
-use plingdraw::history::{History, Step};
+use plingdraw::history::{History, Step, Tool};
 use plingdraw::paper::{PaperSize, Printer};
 use plingdraw::render::{ViewTransform, render_grid, render_paper_limits};
 use plingdraw::selection::Selection;
-use plingdraw::transform::{NoFonts, TransformEntry, transform};
+use plingdraw::text_entry::{TextEntry, TextStyle};
+use plingdraw::transform::{FontMetrics, NoFonts, TransformEntry, transform};
 use plingdraw::view::{NewDrawing, View, ViewCommand};
 use plingdraw::zoom::ZoomFactor;
 use tiny_skia::{Color, Pixmap};
@@ -220,6 +223,10 @@ struct Driver {
     time: f64,
     /// The top left of the canvas.
     origin: Pos2,
+    /// The last picture of the canvas.
+    picture: Option<std::sync::Arc<egui::ColorImage>>,
+    /// How many red lines were drawn in the last frame. The caret has three.
+    red_lines: usize,
 }
 
 impl Driver {
@@ -229,6 +236,8 @@ impl Driver {
             ctx: egui::Context::default(),
             time: 0.0,
             origin: Pos2::ZERO,
+            picture: None,
+            red_lines: 0,
         };
         for _ in 0..2 {
             driver.frame(Modifiers::NONE, vec![]);
@@ -250,7 +259,17 @@ impl Driver {
             events,
             ..Default::default()
         };
-        let _ = self.ctx.run(input, |ctx| self.app.show(ctx));
+        let output = self.ctx.run(input, |ctx| self.app.show(ctx));
+        for (_, delta) in output.textures_delta.set {
+            // The other textures are of letters.
+            if let egui::ImageData::Color(image) = delta.image {
+                self.picture = Some(image);
+            }
+        }
+        let red = egui::Color32::from_rgb(0xdd, 0, 0);
+        let is_red = |shape: &egui::Shape| matches!(shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == red);
+        let shapes = output.shapes.iter();
+        self.red_lines = shapes.filter(|clipped| is_red(&clipped.shape)).count();
     }
 
     fn key(&mut self, key: Key) {
@@ -1218,6 +1237,265 @@ fn stage4_undoing_a_rotation_does_not_move_objects_like_draw() {
 
     let mut history = History::default();
     history.push(step);
-    history.undo(&mut objects, &mut selection);
+    history.undo(&mut objects, &mut selection, &mut Tool::default());
     assert_eq!(objects, before);
+}
+
+fn type_keys(driver: &mut Driver, text: &str) {
+    for c in text.chars() {
+        driver.frame(Modifiers::NONE, vec![Event::Text(c.into())]);
+    }
+}
+
+/// The text of each text object, and where it is.
+fn texts(driver: &Driver) -> Vec<(String, (i32, i32))> {
+    let objects = driver.app.objects().iter();
+    objects
+        .filter_map(|object| match object {
+            DrawObject::Text(t) => Some((t.text.clone(), (t.baseline_x, t.baseline_y))),
+            _ => None,
+        })
+        .collect()
+}
+
+fn words(driver: &Driver) -> Vec<String> {
+    texts(driver).into_iter().map(|(text, _)| text).collect()
+}
+
+const NONE: Modifiers = Modifiers::NONE;
+const SELECT: PointerButton = PointerButton::Primary;
+const ADJUST: PointerButton = PointerButton::Secondary;
+
+#[test]
+fn stage4_typed_text_is_added_to_a_new_drawing() {
+    let mut driver = Driver::new();
+    type_keys(&mut driver, "lost");
+    driver.press_key(Key::F7, Modifiers::CTRL);
+    assert_eq!(driver.app.tool(), Tool::Text);
+    // There is no caret yet.
+    type_keys(&mut driver, "lost");
+    assert!(driver.app.objects().is_empty());
+
+    let at = driver.origin + egui::vec2(100.0, 100.0);
+    driver.click(at, SELECT, NONE);
+    type_keys(&mut driver, "One £x");
+    driver.press_key(Key::Backspace, NONE);
+    assert!(driver.app.objects().is_empty(), "not completed yet");
+    driver.press_key(Key::Enter, NONE);
+    type_keys(&mut driver, "two");
+    driver.press_key(Key::Enter, NONE);
+    driver.press_key(Key::Enter, NONE);
+    // Keys in one frame are used in order.
+    let enter = Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: NONE,
+    };
+    let keys = vec![Event::Text("a".into()), enter, Event::Text("b".into())];
+    driver.frame(NONE, keys);
+    driver.press_key(Key::Escape, NONE);
+
+    let found = texts(&driver);
+    let (x, y) = found[0].1;
+    // Each line is the height of the system font below, and an empty one only moves down.
+    let expected = [("One £", 0), ("two", 1), ("a", 3)];
+    let expected = expected.map(|(text, line)| (text.to_owned(), (x, y - line * 8192)));
+    assert_eq!(found, expected);
+    let start = on_screen(&driver, x, y);
+    assert!(start.distance(at) <= 1.0, "{start:?}");
+    assert_eq!(driver.app.tool(), Tool::Text);
+    assert!(driver.app.text_entry().is_empty());
+}
+
+#[test]
+fn stage4_buttons_complete_lines_of_text() {
+    let mut driver = Driver::new();
+    driver.press_key(Key::Tab, NONE);
+    let at = |x: f32| driver.origin + egui::vec2(x, 100.0);
+    let (a, b, c) = (at(50.0), at(150.0), at(250.0));
+    driver.click(a, SELECT, NONE);
+    type_keys(&mut driver, "a");
+    driver.click(b, SELECT, NONE);
+    assert_eq!(words(&driver), ["a"]);
+    type_keys(&mut driver, "b");
+    // With Shift it is the start of a zoom.
+    driver.click(c, ADJUST, Modifiers::SHIFT);
+    assert_eq!(words(&driver), ["a"]);
+    // Somewhere else, or it would be a double-click.
+    driver.click(a, ADJUST, NONE);
+    assert_eq!(words(&driver), ["a", "b"]);
+    assert!(driver.app.text_entry().is_empty());
+
+    driver.click(c, SELECT, NONE);
+    assert!(!driver.app.text_entry().is_empty());
+    driver.click(c, SELECT, NONE);
+    assert!(driver.app.text_entry().is_empty(), "a double-click");
+    assert_eq!(words(&driver), ["a", "b"]);
+}
+
+#[test]
+fn stage4_text_starts_on_a_locked_grid_but_lines_below_do_not_like_draw() {
+    let mut driver = Driver::new();
+    driver.press_key(Key::F1, Modifiers::SHIFT);
+    driver.press_key(Key::Tab, NONE);
+    driver.click(driver.origin + egui::vec2(103.0, 107.0), SELECT, NONE);
+    type_keys(&mut driver, "a");
+    driver.press_key(Key::Enter, NONE);
+    type_keys(&mut driver, "b");
+    driver.press_key(Key::F6, NONE);
+    let found = texts(&driver);
+    let (a, b) = (found[0].1, found[1].1);
+    assert_eq!(driver.app.view().snap(a), a);
+    assert_eq!(b, (a.0, a.1 - 8192));
+    assert_ne!(driver.app.view().snap(b), b);
+}
+
+/// Seen in the live program, with the same keys.
+#[test]
+fn stage4_changing_tool_is_one_step_with_the_line_and_the_selection_like_draw() {
+    let mut driver = with_squares();
+    let left = middle(&driver, LEFT);
+    driver.click(left, SELECT, NONE);
+    driver.press_key(Key::Tab, NONE);
+    assert!(picked(&driver).is_empty());
+    driver.click(left, SELECT, NONE);
+    type_keys(&mut driver, "abc");
+    // Nothing can be undone while there is a caret.
+    assert!(!driver.app.can_undo());
+    undo(&mut driver);
+    assert_eq!(driver.app.tool(), Tool::Text);
+    assert!(!driver.app.text_entry().is_empty());
+
+    driver.press_key(Key::F6, NONE);
+    assert_eq!((driver.app.tool(), words(&driver).len()), (Tool::Select, 1));
+    let done = driver.app.objects().to_vec();
+
+    undo(&mut driver);
+    assert_eq!((driver.app.tool(), words(&driver).len()), (Tool::Text, 0));
+    undo(&mut driver);
+    assert_eq!(driver.app.tool(), Tool::Select);
+    assert_eq!(picked(&driver), [1]);
+
+    redo(&mut driver);
+    assert_eq!(driver.app.tool(), Tool::Text);
+    assert!(picked(&driver).is_empty());
+    redo(&mut driver);
+    assert_eq!(driver.app.tool(), Tool::Select);
+    assert_eq!(driver.app.objects(), done);
+}
+
+#[test]
+fn stage4_each_line_of_text_is_a_step() {
+    let mut driver = Driver::new();
+    driver.press_key(Key::Tab, NONE);
+    driver.click(driver.origin + egui::vec2(100.0, 100.0), SELECT, NONE);
+    for line in ["a", "b"] {
+        type_keys(&mut driver, line);
+        driver.press_key(Key::Enter, NONE);
+    }
+    // The tool in use can be chosen again without completing the line.
+    type_keys(&mut driver, "c");
+    driver.press_key(Key::Tab, NONE);
+    assert_eq!(words(&driver), ["a", "b"]);
+    driver.press_key(Key::Escape, NONE);
+    undo(&mut driver);
+    assert_eq!(words(&driver), ["a"]);
+    undo(&mut driver);
+    assert!(words(&driver).is_empty());
+    redo(&mut driver);
+    redo(&mut driver);
+    assert_eq!(words(&driver), ["a", "b"]);
+}
+
+#[test]
+fn stage4_tab_and_view_keys_do_not_disturb_typing() {
+    let mut driver = Driver::new();
+    driver.press_key(Key::Tab, NONE);
+    assert!(!driver.ctx.wants_keyboard_input());
+    driver.click(driver.origin + egui::vec2(100.0, 100.0), SELECT, NONE);
+    type_keys(&mut driver, "a");
+    driver.key(Key::W);
+    assert_eq!(numbers(driver.app.view()), (2, 1));
+    type_keys(&mut driver, "b");
+    driver.press_key(Key::F6, NONE);
+    assert_eq!(words(&driver), ["ab"]);
+    // Only the Select tool moves things.
+    let before = driver.app.objects().to_vec();
+    driver.press_key(Key::Tab, NONE);
+    let (x, y) = texts(&driver)[0].1;
+    let from = on_screen(&driver, x + 2000, y + 2000);
+    driver.drag(from, from + egui::vec2(40.0, 40.0), SELECT, NONE);
+    assert_eq!(driver.app.objects(), before);
+}
+
+#[test]
+fn stage4_a_new_drawing_has_no_line_of_text() {
+    let mut driver = Driver::new();
+    driver.press_key(Key::Tab, NONE);
+    driver.click(driver.origin + egui::vec2(100.0, 100.0), SELECT, NONE);
+    type_keys(&mut driver, "a");
+    driver.app.new_drawing();
+    assert_eq!(driver.app.tool(), Tool::Select);
+    assert!(driver.app.text_entry().is_empty() && !driver.app.can_undo());
+}
+
+#[test]
+fn stage4_the_caret_follows_the_text() {
+    let fonts = DrawingFonts::new(&[DrawObject::FontTable(vec![FontEntry {
+        id: 1,
+        name: "Trinity.Medium".to_owned(),
+    }])]);
+    let mut entry = TextEntry::default();
+    assert_eq!(entry.caret(&fonts), None);
+    entry.click((1000, 9000), &fonts);
+    entry.type_char('a');
+    entry.type_char(' ');
+    let caret = entry.caret(&fonts).unwrap();
+    assert_eq!(
+        (caret.bottom, caret.height),
+        ((1000 + 2 * 4096, 9000 - 1024), 8192)
+    );
+
+    entry.set_style(TextStyle {
+        font_id: 1,
+        font_size: (12800, 12800),
+        ..TextStyle::default()
+    });
+    let caret = entry.caret(&fonts).unwrap();
+    let width = fonts.text_width(1, (12800, 12800), "a ").unwrap();
+    assert!((f64::from(caret.bottom.0) - 1000.0 - width).abs() <= 1.0);
+    // The same height as the distance between lines.
+    assert_eq!(caret.height, 60 * 256);
+    assert!(caret.bottom.1 < 9000 && caret.bottom.1 + caret.height > 9000 + 6400);
+}
+
+#[test]
+fn stage4_text_and_the_caret_are_drawn_while_typing() {
+    let mut driver = Driver::new();
+    let black = |driver: &Driver| {
+        let picture = driver.picture.as_ref().unwrap();
+        let dark = picture.pixels.iter().filter(|pixel| pixel.r() < 64);
+        dark.count()
+    };
+    driver.press_key(Key::Tab, NONE);
+    assert_eq!((black(&driver), driver.red_lines), (0, 0));
+    driver.click(driver.origin + egui::vec2(100.0, 100.0), SELECT, NONE);
+    assert_eq!((black(&driver), driver.red_lines), (0, 3));
+    type_keys(&mut driver, "H");
+    let one = black(&driver);
+    type_keys(&mut driver, "H");
+    assert!(one > 0 && black(&driver) > one);
+    driver.press_key(Key::Backspace, NONE);
+    assert_eq!((black(&driver), driver.red_lines), (one, 3));
+    driver.press_key(Key::F6, NONE);
+    assert_eq!((black(&driver), driver.red_lines), (one, 0));
+    undo(&mut driver);
+    assert_eq!(black(&driver), 0);
+
+    driver.click(driver.origin + egui::vec2(100.0, 100.0), SELECT, NONE);
+    type_keys(&mut driver, "H");
+    driver.press_key(Key::Escape, NONE);
+    assert_eq!((black(&driver), driver.red_lines), (0, 0));
 }

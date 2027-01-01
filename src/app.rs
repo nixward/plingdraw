@@ -1,23 +1,26 @@
 //! Native Xubuntu desktop shell (`eframe` + `egui`) displaying `tiny-skia` rendered DrawFiles.
 
 use crate::drawdefs::ZOOM_MAX;
-use crate::drawfile::{DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject};
+use crate::drawfile::{
+    DRAW_MAJOR_VERSION, DRAW_UNITS_PER_OS_UNIT, DrawBBox, DrawDocument, DrawObject, TextObject,
+};
 use crate::fonts::DrawingFonts;
 use crate::grid::{DrawingGrid, GridAxes, GridAxis, GridKind, GridScreen, GridUnit};
-use crate::history::{History, Step};
+use crate::history::{History, Step, Tool};
 use crate::paper::{LimitCorner, PaperSize, Printer};
 use crate::path_entry::Coord;
 use crate::render::{render_grid, render_objects, render_paper_limits};
 use crate::select_tool::{Pointer, SelectTool};
 use crate::selection::{HANDLE_SIZE, HitScale, Selection, can_rotate, selectable_bbox};
 use crate::sprite::DESKTOP_COLOURS;
+use crate::text_entry::TextEntry;
 use crate::view::{NewDrawing, View, ViewCommand};
 use crate::zoom::ZoomFactor;
 use egui::scroll_area::ScrollBarVisibility;
 use egui::style::ScrollStyle;
 use egui::{
-    Color32, ColorImage, Key, Modifiers, Painter, PointerButton, Pos2, ScrollArea, Sense, Shape,
-    TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
+    Color32, ColorImage, Event, Key, Modifiers, Painter, PointerButton, Pos2, ScrollArea, Sense,
+    Shape, TextureHandle, TextureOptions, Ui, Vec2, pos2, vec2,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -36,6 +39,11 @@ const SKELETON: Color32 = Color32::from_gray(0xbb);
 
 /// Colour of the `bboxcol` icon in the same template.
 const SELECTION: Color32 = Color32::from_rgb(0xdd, 0, 0);
+
+/// The Wimp's caret is red, which is desktop colour 11.
+const CARET: usize = 11;
+/// How far the ends of the caret stick out on each side, in points.
+const CARET_ENDS: f32 = 2.0;
 
 /// What a drag with the mouse will do.
 #[derive(Debug, Clone, Copy)]
@@ -77,13 +85,17 @@ pub struct PlingDrawApp {
     view: View,
     new_drawing: NewDrawing,
     printer: Printer,
+    tool: Tool,
     select: SelectTool,
+    text: TextEntry,
     history: History,
     drag: Option<Drag>,
     /// When a drag at the edge can scroll the window again.
     next_edge_scroll: f64,
     last_press: Option<Press>,
     canvas: Option<(RenderKey, TextureHandle)>,
+    /// Whether the last frame ended with the keys going to a box in a menu.
+    keys_in_menu: bool,
 }
 
 impl Default for PlingDrawApp {
@@ -97,12 +109,15 @@ impl Default for PlingDrawApp {
             view: View::new(&new_drawing, &printer),
             new_drawing,
             printer,
+            tool: Tool::default(),
             select: SelectTool::default(),
+            text: TextEntry::default(),
             history: History::default(),
             drag: None,
             next_edge_scroll: 0.0,
             last_press: None,
             canvas: None,
+            keys_in_menu: false,
         }
     }
 }
@@ -120,6 +135,14 @@ impl PlingDrawApp {
         &self.view
     }
 
+    pub fn tool(&self) -> Tool {
+        self.tool
+    }
+
+    pub fn text_entry(&self) -> &TextEntry {
+        &self.text
+    }
+
     pub fn select_tool(&self) -> &SelectTool {
         &self.select
     }
@@ -134,11 +157,18 @@ impl PlingDrawApp {
         self.fonts = DrawingFonts::default();
         self.loaded_path = None;
         self.view = View::new(&self.new_drawing, &self.printer);
+        self.reset_tools();
+        self.status_message = "New drawing".to_owned();
+    }
+
+    /// Forgets what was being done to the last drawing.
+    fn reset_tools(&mut self) {
+        self.tool = Tool::default();
         self.select = SelectTool::default();
+        self.text = TextEntry::default();
         self.history = History::default();
         self.drag = None;
         self.canvas = None;
-        self.status_message = "New drawing".to_owned();
     }
 
     pub fn load_file(&mut self, path: &Path) {
@@ -150,10 +180,7 @@ impl PlingDrawApp {
                     self.fonts = DrawingFonts::new(&doc.objects);
                     self.document = Some(doc);
                     self.loaded_path = Some(path.to_path_buf());
-                    self.select = SelectTool::default();
-                    self.history = History::default();
-                    self.drag = None;
-                    self.canvas = None;
+                    self.reset_tools();
                     self.status_message =
                         format!("Loaded {} ({count} top-level objects)", path.display());
                 }
@@ -179,10 +206,7 @@ impl PlingDrawApp {
         if let Some(command) = key_command(ctx) {
             self.apply(command);
         }
-        if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
-            self.select.cancel();
-            self.drag = None;
-        }
+        let tab = self.tool_keys(ctx);
 
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
@@ -219,6 +243,11 @@ impl PlingDrawApp {
                 if let Some(command) = command {
                     self.apply(command);
                 }
+                ui.menu_button("Enter", |ui| self.enter_menu(ui));
+                let selecting = self.tool == Tool::Select;
+                if ui.selectable_label(selecting, "Select  F6").clicked() {
+                    self.set_tool(Tool::Select);
+                }
                 if let Some(path) = &self.loaded_path {
                     ui.separator();
                     ui.label(path.display().to_string());
@@ -233,15 +262,162 @@ impl PlingDrawApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| self.canvas(ui));
+
+        ctx.memory_mut(|memory| {
+            // `egui` also takes Tab as a move to the first button.
+            if tab && let Some(id) = memory.focused() {
+                memory.surrender_focus(id);
+            }
+            self.keys_in_menu = memory.focused().is_some();
+        });
     }
 
-    /// Like `!Draw`, nothing can be undone or redone during a drag (`0x29f38`).
+    /// Handles the keys that choose a tool, and those that go to it. Returns whether one of
+    /// them was Tab.
+    fn tool_keys(&mut self, ctx: &egui::Context) -> bool {
+        let pressed = |modifiers, key| ctx.input_mut(|input| input.consume_key(modifiers, key));
+        if pressed(Modifiers::NONE, Key::F6) {
+            self.set_tool(Tool::Select);
+        }
+        if pressed(Modifiers::CTRL, Key::F7) {
+            self.set_tool(Tool::Text);
+        }
+        // `egui` has already handled an Escape that leaves a box.
+        if self.keys_in_menu || ctx.wants_keyboard_input() {
+            return false;
+        }
+        let tab = pressed(Modifiers::NONE, Key::Tab);
+        if tab {
+            self.set_tool(Tool::Text);
+        }
+        if pressed(Modifiers::NONE, Key::Escape) {
+            self.cancel();
+        }
+        if !self.text.is_empty() {
+            self.type_text(ctx);
+        }
+        tab
+    }
+
+    /// Passes what was typed to the line of text, in the order it was typed.
+    fn type_text(&mut self, ctx: &egui::Context) {
+        let events = ctx.input(|input| input.events.clone());
+        for event in events {
+            match event {
+                Event::Text(text) => {
+                    for c in text.chars() {
+                        self.text.type_char(c);
+                    }
+                }
+                Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if !modifiers.ctrl => match key {
+                    Key::Backspace | Key::Delete => self.text.delete_char(),
+                    Key::Enter => {
+                        let line = self.text.new_line(&self.fonts);
+                        self.add_text(line);
+                    }
+                    _ => continue,
+                },
+                _ => continue,
+            }
+            self.canvas = None;
+        }
+    }
+
+    /// Drops the drag or the line of text in progress (`0x8518`). The tool stays.
+    fn cancel(&mut self) {
+        self.select.cancel();
+        self.drag = None;
+        if !self.text.is_empty() {
+            self.text.cancel();
+            self.canvas = None;
+        }
+    }
+
+    /// Changes the tool (`0x8668`). The line of text in progress is completed in the same
+    /// step, and leaving the Select tool clears the selection.
+    fn set_tool(&mut self, tool: Tool) {
+        if self.tool == tool {
+            return;
+        }
+        let mut steps = Vec::new();
+        if let Some(line) = self.text.finish(&self.fonts) {
+            steps.push(self.add_object(DrawObject::Text(line)));
+        }
+        self.cancel();
+        self.last_press = None;
+        steps.push(Step::Tool(std::mem::replace(&mut self.tool, tool)));
+        if !self.select.selection().is_empty() {
+            steps.push(Step::Select(std::mem::take(self.select.selection_mut())));
+        }
+        self.history.push(Step::All(steps));
+    }
+
+    /// Adds a completed line of text, if there is one, as a step.
+    fn add_text(&mut self, line: Option<TextObject>) {
+        if let Some(line) = line {
+            let step = self.add_object(DrawObject::Text(line));
+            self.history.push(step);
+        }
+    }
+
+    fn add_object(&mut self, object: DrawObject) -> Step {
+        let document = self.document.get_or_insert_with(|| DrawDocument {
+            major_version: DRAW_MAJOR_VERSION,
+            minor_version: 0,
+            creator: *b"Draw        ",
+            bbox: DrawBBox {
+                x0: 0,
+                y0: 0,
+                x1: 0,
+                y1: 0,
+            },
+            objects: Vec::new(),
+        });
+        document.objects.push(object);
+        self.canvas = None;
+        Step::Add(None)
+    }
+
+    /// The part of `!Draw`'s Enter menu that is ported.
+    fn enter_menu(&mut self, ui: &mut Ui) {
+        let typing = !self.text.is_empty();
+        if ui
+            .selectable_label(self.tool == Tool::Text, "Text  ^F7")
+            .clicked()
+        {
+            self.set_tool(Tool::Text);
+            ui.close_menu();
+        }
+        ui.separator();
+        let button = |text: &str| egui::Button::new(text.to_owned());
+        if ui.add_enabled(typing, button("Complete  Return")).clicked() {
+            let line = self.text.finish(&self.fonts);
+            self.add_text(line);
+            ui.close_menu();
+        }
+        if ui.add_enabled(typing, button("Abandon  Esc")).clicked() {
+            self.cancel();
+            ui.close_menu();
+        }
+    }
+
+    /// Like `!Draw`, nothing can be undone or redone during a drag or while there is a caret
+    /// (`0x29f38`).
     pub fn can_undo(&self) -> bool {
-        !self.select.is_dragging() && self.history.can_undo()
+        self.is_idle() && self.history.can_undo()
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.select.is_dragging() && self.history.can_redo()
+        self.is_idle() && self.history.can_redo()
+    }
+
+    fn is_idle(&self) -> bool {
+        !self.select.is_dragging() && self.text.is_empty()
     }
 
     /// Reverses the last change to the objects or the selection.
@@ -259,12 +435,13 @@ impl PlingDrawApp {
 
     fn step_history(
         &mut self,
-        step: impl FnOnce(&mut History, &mut Vec<DrawObject>, &mut Selection),
+        step: impl FnOnce(&mut History, &mut Vec<DrawObject>, &mut Selection, &mut Tool),
     ) {
         // Without a document there are no objects, but clicks are still steps.
         let mut none = Vec::new();
         let objects = self.document.as_mut().map_or(&mut none, |d| &mut d.objects);
-        step(&mut self.history, objects, self.select.selection_mut());
+        let selection = self.select.selection_mut();
+        step(&mut self.history, objects, selection, &mut self.tool);
         // The next press is not the second half of a double-click on what was there before.
         self.last_press = None;
         self.canvas = None;
@@ -377,6 +554,17 @@ impl PlingDrawApp {
             let corners = corners.map(|corner| self.on_screen(origin, corner.x, corner.y));
             painter.add(Shape::closed_line(corners.to_vec(), (1.0, SKELETON)));
         }
+        if let Some(caret) = self.text.caret(&self.fonts) {
+            let (x, y) = caret.bottom;
+            let bottom = self.on_screen(origin, x.into(), y.into());
+            let top = self.on_screen(origin, x.into(), f64::from(y) + f64::from(caret.height));
+            let [r, g, b] = DESKTOP_COLOURS[CARET];
+            let stroke = (1.0, Color32::from_rgb(r, g, b));
+            let ends = vec2(CARET_ENDS, 0.0);
+            painter.line_segment([bottom, top], stroke);
+            painter.line_segment([bottom - ends, bottom + ends], stroke);
+            painter.line_segment([top - ends, top + ends], stroke);
+        }
     }
 
     fn mouse(&mut self, ui: &Ui, rect: egui::Rect, response: &egui::Response) {
@@ -387,7 +575,7 @@ impl PlingDrawApp {
         let select = PointerButton::Primary;
         let adjust = PointerButton::Secondary;
         if self.drag.is_none() && response.contains_pointer() {
-            self.press(ui, modifiers, scale, |position| pointer(position).at);
+            self.press(ui, modifiers, scale, pointer);
         }
 
         if response.drag_started()
@@ -401,6 +589,8 @@ impl PlingDrawApp {
                 Some(Drag::Box(BoxDrag::OuterLimits, start.snapped))
             } else if response.drag_started_by(adjust) && modifiers.ctrl {
                 Some(Drag::Box(BoxDrag::InnerLimits, start.snapped))
+            } else if self.tool != Tool::Select {
+                None
             } else {
                 let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
                 if response.drag_started_by(select) {
@@ -472,7 +662,7 @@ impl PlingDrawApp {
         ui: &Ui,
         modifiers: Modifiers,
         scale: HitScale,
-        to_drawing: impl Fn(Pos2) -> Coord,
+        to_drawing: impl Fn(Pos2) -> Pointer,
     ) {
         let press = ui.input(|input| {
             [PointerButton::Primary, PointerButton::Secondary]
@@ -501,8 +691,13 @@ impl PlingDrawApp {
             self.last_press = Some(press);
         }
 
+        let pointer = to_drawing(press.at);
+        if self.tool == Tool::Text {
+            self.press_text(press.button, double, modifiers, pointer.snapped);
+            return;
+        }
         let objects = self.document.as_ref().map_or(&[][..], |doc| &doc.objects);
-        let at = to_drawing(press.at);
+        let at = pointer.at;
         let step = match (press.button, double) {
             // `!Draw` does not look at Shift or Ctrl here (`0x92c4`).
             (PointerButton::Primary, true) => self.select.double_click(objects, at, scale),
@@ -517,6 +712,19 @@ impl PlingDrawApp {
         if let Some(step) = step {
             self.history.push(step);
         }
+    }
+
+    /// Handles a button pressed with the Text tool (`0x12d70`, `0x12e04`, `0x13698`).
+    fn press_text(&mut self, button: PointerButton, double: bool, modifiers: Modifiers, at: Coord) {
+        let line = match (button, double) {
+            (PointerButton::Primary, false) if !modifiers.ctrl => self.text.click(at, &self.fonts),
+            (PointerButton::Primary, true) => self.text.finish(&self.fonts),
+            (PointerButton::Secondary, false) if !modifiers.ctrl && !modifiers.shift => {
+                self.text.finish(&self.fonts)
+            }
+            _ => None,
+        };
+        self.add_text(line);
     }
 
     /// Ends a drag of the Select tool.
@@ -613,6 +821,11 @@ impl PlingDrawApp {
                 &self.fonts,
                 transform,
             );
+        }
+        // The caret alone has no text to draw.
+        if let Some(line) = self.text.preview(&self.fonts) {
+            let line = [DrawObject::Text(line)];
+            render_objects(&mut pixmap.as_mut(), &line, &self.fonts, transform);
         }
         let grid = key.view.grid();
         if grid.shown {

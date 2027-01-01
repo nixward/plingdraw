@@ -8,6 +8,14 @@ use crate::selection::Selection;
 use crate::transform::translate;
 use undo::{Edit, Merged, Record};
 
+/// What the mouse and keys do to the drawing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Tool {
+    #[default]
+    Select,
+    Text,
+}
+
 /// Something that was done to the drawing, with what is needed to reverse it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
@@ -19,6 +27,12 @@ pub enum Step {
     Move(Selection, Coord),
     /// These objects were different on the other side of the step.
     Change(Vec<(usize, DrawObject)>),
+    /// An object was added at the front. It is kept here while the step is undone.
+    Add(Option<DrawObject>),
+    /// The tool was this on the other side of the step.
+    Tool(Tool),
+    /// These were done in this order, and are undone together.
+    All(Vec<Step>),
 }
 
 impl Step {
@@ -32,7 +46,8 @@ impl Step {
         )
     }
 
-    /// Exchanges what is stored with what is in the drawing, which works both ways.
+    /// Exchanges what is stored with what is in the drawing, which works both ways, except
+    /// for the order of [`Step::All`].
     fn swap(&mut self, drawing: &mut Drawing) {
         match self {
             Self::Select(other) | Self::SelectMore(other) => {
@@ -49,6 +64,16 @@ impl Step {
                 *by = (-by.0, -by.1);
                 translate(&mut drawing.objects, moved, *by);
             }
+            Self::Add(object) => match object.take() {
+                Some(object) => drawing.objects.push(object),
+                None => *object = drawing.objects.pop(),
+            },
+            Self::Tool(other) => std::mem::swap(other, &mut drawing.tool),
+            Self::All(steps) => {
+                for step in steps {
+                    step.swap(drawing);
+                }
+            }
         }
     }
 }
@@ -58,6 +83,7 @@ impl Step {
 pub struct Drawing {
     objects: Vec<DrawObject>,
     selection: Selection,
+    tool: Tool,
 }
 
 impl Edit for Step {
@@ -68,7 +94,13 @@ impl Edit for Step {
     fn edit(&mut self, _: &mut Drawing) {}
 
     fn undo(&mut self, drawing: &mut Drawing) {
-        self.swap(drawing);
+        if let Self::All(steps) = self {
+            for step in steps.iter_mut().rev() {
+                step.undo(drawing);
+            }
+        } else {
+            self.swap(drawing);
+        }
     }
 
     fn redo(&mut self, drawing: &mut Drawing) {
@@ -105,15 +137,25 @@ impl History {
     }
 
     /// Reverses the last step, if there is one.
-    pub fn undo(&mut self, objects: &mut Vec<DrawObject>, selection: &mut Selection) {
-        self.with_drawing(objects, selection, |record, drawing| {
+    pub fn undo(
+        &mut self,
+        objects: &mut Vec<DrawObject>,
+        selection: &mut Selection,
+        tool: &mut Tool,
+    ) {
+        self.with_drawing(objects, selection, tool, |record, drawing| {
             record.undo(drawing);
         });
     }
 
     /// Does the last step that was undone again, if there is one.
-    pub fn redo(&mut self, objects: &mut Vec<DrawObject>, selection: &mut Selection) {
-        self.with_drawing(objects, selection, |record, drawing| {
+    pub fn redo(
+        &mut self,
+        objects: &mut Vec<DrawObject>,
+        selection: &mut Selection,
+        tool: &mut Tool,
+    ) {
+        self.with_drawing(objects, selection, tool, |record, drawing| {
             record.redo(drawing);
         });
     }
@@ -123,14 +165,17 @@ impl History {
         &mut self,
         objects: &mut Vec<DrawObject>,
         selection: &mut Selection,
+        tool: &mut Tool,
         action: impl FnOnce(&mut Record<Step>, &mut Drawing),
     ) {
         let mut drawing = Drawing {
             objects: std::mem::take(objects),
             selection: std::mem::take(selection),
+            tool: *tool,
         };
         action(&mut self.record, &mut drawing);
         *objects = drawing.objects;
         *selection = drawing.selection;
+        *tool = drawing.tool;
     }
 }

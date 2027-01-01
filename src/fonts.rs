@@ -368,6 +368,11 @@ impl FontMetrics for DrawingFonts {
         Some(((top - bottom) * OS_UNIT) as i32)
     }
 
+    fn line_bottom(&self, font_id: u8, size: (i32, i32)) -> Option<i32> {
+        let (bottom, _) = self.extent(font_id, size)?;
+        Some((bottom * OS_UNIT) as i32)
+    }
+
     fn outlines(
         &self,
         font_id: u8,
