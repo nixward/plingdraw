@@ -341,7 +341,7 @@ fn stage4_exporting_does_not_count_as_saving() {
         let folder = Folder::new(&format!("export {}", format.name()));
         let file = folder.0.join("exported");
         let mut driver = Driver::new(Some(file.clone()));
-        driver.choose("Save");
+        driver.choose("File");
         driver.choose(&format!("Export {}", format.name()));
         driver.wait_for(|driver| {
             let error = "there is nothing in the drawing";
@@ -350,7 +350,7 @@ fn stage4_exporting_does_not_count_as_saving() {
         assert!(folder.files().is_empty());
 
         driver.type_line("exported");
-        driver.choose("Save");
+        driver.choose("File");
         driver.choose(&format!("Export {}", format.name()));
         driver.wait_for(|_| file.exists());
         driver.frames();
@@ -407,14 +407,16 @@ fn stage4_closing_asks_before_changes_are_lost() {
 fn stage4_changes_can_be_discarded() {
     let mut driver = Driver::new(None);
     driver.type_line("gone");
-    driver.choose("New");
+    driver.choose("File");
+    driver.choose("New  Ctrl+N");
     assert!(driver.app.is_modified(), "asks first");
     driver.choose("Discard");
     assert!(!driver.app.is_modified());
 
     // If no place to save is chosen, the drawing stays.
     driver.type_line("stays");
-    driver.choose("New");
+    driver.choose("File");
+    driver.choose("New  Ctrl+N");
     driver.choose("Save");
     std::thread::sleep(Duration::from_millis(50));
     driver.frames();
@@ -464,6 +466,7 @@ fn stage4_open_replaces_a_drawing_without_changes() {
 
     // The menu bar does the same.
     driver.app.new_drawing();
+    driver.choose("File");
     driver.choose("Open  Ctrl+O");
     driver.wait_for(|driver| has_text(driver, "other"));
 }
@@ -531,7 +534,8 @@ fn stage4_open_waits_for_another_prompt() {
         .set_ask_what_to_open(move |_| chosen.lock().unwrap().recv().ok());
     driver.key(Key::O, Modifiers::CTRL);
     // The file is chosen while the prompt for New is shown.
-    driver.choose("New");
+    driver.choose("File");
+    driver.choose("New  Ctrl+N");
     choose.send(file).unwrap();
     std::thread::sleep(Duration::from_millis(50));
     driver.frames();

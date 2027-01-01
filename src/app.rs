@@ -773,74 +773,12 @@ impl PlingDrawApp {
 
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
-                if ui.button("New").clicked() {
-                    self.run(ui.ctx(), Command::New);
-                }
-                if ui.button(label("Open", Command::Open)).clicked() {
-                    self.open(ui.ctx());
-                }
-                ui.menu_button("Save", |ui| {
-                    for (text, command) in [("Save", Command::Save), ("Save as", Command::SaveAs)] {
-                        if ui.button(label(text, command)).clicked() {
-                            self.run(ui.ctx(), command);
-                            ui.close_menu();
-                        }
-                    }
-                    ui.separator();
-                    for format in Format::ALL {
-                        if ui.button(format!("Export {}", format.name())).clicked() {
-                            self.export(ui.ctx(), format);
-                            ui.close_menu();
-                        }
-                    }
-                });
-                let mut command = None;
-                ui.menu_button("Misc", |ui| {
-                    command = misc_menu(ui, &self.view);
-                    let entry = |ui: &mut Ui, enabled: bool, text: &str| {
-                        let clicked = ui.add_enabled(enabled, egui::Button::new(text)).clicked();
-                        if clicked {
-                            ui.close_menu();
-                        }
-                        clicked
-                    };
-                    let toolbox = label("Toolbox", Command::Toolbox);
-                    if ui.selectable_label(self.toolbox_shown, toolbox).clicked() {
-                        self.toolbox_shown = !self.toolbox_shown;
-                        ui.close_menu();
-                    }
-                    let shown = &mut self.style_panel_shown;
-                    if ui.selectable_label(*shown, "Style panel").clicked() {
-                        *shown = !*shown;
-                        ui.close_menu();
-                    }
-                    if entry(ui, true, &label("Insert file", Command::Insert)) {
-                        self.insert(ui.ctx());
-                    }
-                    let can_undo = self.can_undo() || self.is_entering();
-                    if entry(ui, can_undo, &label("Undo", Command::Undo)) {
-                        self.undo_typing_or_step();
-                    }
-                    if entry(ui, self.can_redo(), &label("Redo", Command::Redo)) {
-                        self.redo();
-                    }
-                });
-                if let Some(command) = command.take() {
-                    self.apply(command);
-                }
-                ui.menu_button("Grid", |ui| command = grid_menu(ui, self.view.grid()));
-                if let Some(command) = command.take() {
-                    self.apply(command);
-                }
-                let factor = self.view.zoom().factor();
-                let title = format!("Zoom {}:{}", factor.multiplier(), factor.divider());
-                ui.menu_button(title, |ui| command = zoom_menu(ui, factor));
-                if let Some(command) = command {
-                    self.apply(command);
-                }
+                ui.menu_button("File", |ui| self.file_menu(ui));
+                ui.menu_button("Edit", |ui| self.edit_menu(ui));
+                ui.menu_button("View", |ui| self.view_menu(ui));
+                ui.menu_button("Tools", |ui| self.tools_menu(ui));
+                ui.menu_button("Object", |ui| self.object_menu(ui));
                 ui.menu_button("Style", |ui| self.style_menu(ui));
-                ui.menu_button("Enter", |ui| self.enter_menu(ui));
-                ui.menu_button("Select", |ui| self.select_menu(ui));
                 let modified = if self.is_modified() { " *" } else { "" };
                 if let Some(path) = &self.loaded_path {
                     ui.separator();
@@ -850,7 +788,12 @@ impl PlingDrawApp {
         });
 
         egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
-            ui.label(&self.status_message);
+            ui.horizontal(|ui| {
+                ui.label(&self.status_message);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(zoom_title(self.view.zoom().factor()));
+                });
+            });
         });
 
         if self.toolbox_shown {
@@ -1257,34 +1200,107 @@ impl PlingDrawApp {
         Step::Add(None)
     }
 
-    /// `!Draw`'s Enter menu.
-    fn enter_menu(&mut self, ui: &mut Ui) {
+    fn file_menu(&mut self, ui: &mut Ui) {
+        let mut chosen = None;
+        for (text, command) in [
+            ("New", Command::New),
+            ("Open", Command::Open),
+            ("Insert file", Command::Insert),
+        ] {
+            item(ui, true, text, command, &mut chosen);
+        }
+        ui.separator();
+        item(ui, true, "Save", Command::Save, &mut chosen);
+        item(ui, true, "Save as", Command::SaveAs, &mut chosen);
+        for format in Format::ALL {
+            if ui.button(format!("Export {}", format.name())).clicked() {
+                self.export(ui.ctx(), format);
+                ui.close_menu();
+            }
+        }
+        ui.separator();
+        item(ui, true, "Quit", Command::Quit, &mut chosen);
+        self.run_chosen(ui, chosen);
+    }
+
+    fn edit_menu(&mut self, ui: &mut Ui) {
+        let mut chosen = None;
+        let can_undo = self.can_undo() || self.is_entering();
+        item(ui, can_undo, "Undo", Command::Undo, &mut chosen);
+        item(ui, self.can_redo(), "Redo", Command::Redo, &mut chosen);
+        ui.separator();
+        self.clipboard_items(ui, &mut chosen);
+        ui.separator();
+        let any = !self.select.selection().is_empty();
+        let can_select = self.objects().iter().any(|o| selectable_bbox(o).is_some());
+        let all = Command::SelectAll;
+        item(ui, can_select, "Select all", all, &mut chosen);
+        let none = Command::ClearSelection;
+        item(ui, any, "Clear selection", none, &mut chosen);
+        self.run_chosen(ui, chosen);
+    }
+
+    fn clipboard_items(&self, ui: &mut Ui, chosen: &mut Option<Command>) {
+        let any = !self.select.selection().is_empty();
+        for (enabled, text, command) in [
+            (any, "Cut", Command::Cut),
+            (any, "Copy", Command::Copy),
+            (self.clipboard.is_some(), "Paste", Command::Paste),
+            (any, "Duplicate", Command::Duplicate),
+            (any, "Delete", Command::Delete),
+        ] {
+            item(ui, enabled, text, command, chosen);
+        }
+    }
+
+    fn view_menu(&mut self, ui: &mut Ui) {
+        let mut chosen = None;
+        let factor = self.view.zoom().factor();
+        ui.menu_button(zoom_title(factor), |ui| chosen = zoom_menu(ui, factor));
+        let by_key = Command::View(ViewCommand::ToggleZoomLockByKey);
+        let locked = self.view.zoom().locked;
+        if ticked_item(ui, locked, "Zoom lock", by_key) {
+            chosen = Some(ViewCommand::ToggleZoomLock);
+        }
+        ui.separator();
+        let grid = self.view.grid();
+        ui.menu_button("Grid", |ui| chosen = chosen.or(grid_menu(ui, grid)));
+        let view = &self.view;
+        ui.menu_button("Paper", |ui| chosen = chosen.or(paper_menu(ui, view)));
+        ui.separator();
+        if ticked_item(ui, self.toolbox_shown, "Toolbox", Command::Toolbox) {
+            self.toolbox_shown = !self.toolbox_shown;
+        }
+        let shown = &mut self.style_panel_shown;
+        if ui.selectable_label(*shown, "Style panel").clicked() {
+            *shown = !*shown;
+            ui.close_menu();
+        }
+        if let Some(command) = chosen {
+            self.apply(command);
+        }
+    }
+
+    /// `!Draw`'s Enter menu, and Select.
+    fn tools_menu(&mut self, ui: &mut Ui) {
         let path = |curved: bool| matches!(self.tool, Tool::Path(p) if p.curved == curved);
-        let shape = Tool::Shape;
+        let is = |tool: Tool| self.tool == tool;
+        let ellipse = Tool::Shape(ShapeTool::Ellipse);
+        let rectangle = Tool::Shape(ShapeTool::Rectangle);
         let mut chosen = None;
         for (ticked, text, command) in [
+            (is(Tool::Select), "Select", Command::Tool(Tool::Select)),
             (path(false), "Line", Command::Path { curved: false }),
             (path(true), "Curve", Command::Path { curved: true }),
-            (
-                self.tool == shape(ShapeTool::Ellipse),
-                "Ellipse",
-                Command::Tool(shape(ShapeTool::Ellipse)),
-            ),
-            (
-                self.tool == shape(ShapeTool::Rectangle),
-                "Rectangle",
-                Command::Tool(shape(ShapeTool::Rectangle)),
-            ),
-            (self.tool == Tool::Text, "Text", Command::Tool(Tool::Text)),
+            (is(ellipse), "Ellipse", Command::Tool(ellipse)),
+            (is(rectangle), "Rectangle", Command::Tool(rectangle)),
+            (is(Tool::Text), "Text", Command::Tool(Tool::Text)),
         ] {
-            if ui.selectable_label(ticked, label(text, command)).clicked() {
+            if ticked_item(ui, ticked, text, command) {
                 chosen = Some(command);
             }
         }
-        if let Some(command) = chosen {
-            self.run(ui.ctx(), command);
-            ui.close_menu();
-        }
+        self.run_chosen(ui, chosen);
         ui.separator();
         let entering = self.is_entering();
         let button = |text: &str| egui::Button::new(text.to_owned());
@@ -1310,6 +1326,25 @@ impl PlingDrawApp {
         }
     }
 
+    fn arrange_items(&self, ui: &mut Ui, chosen: &mut Option<Command>) {
+        let (objects, selection) = (self.objects(), self.select.selection());
+        let any = !selection.is_empty();
+        let several = selection.objects().len() > 1;
+        let has_group = has_group(objects, selection);
+        item(ui, any, "Bring to front", Command::Front, chosen);
+        item(ui, any, "Send to back", Command::Back, chosen);
+        ui.separator();
+        item(ui, several, "Group", Command::Group, chosen);
+        item(ui, has_group, "Ungroup", Command::Ungroup, chosen);
+    }
+
+    fn run_chosen(&mut self, ui: &mut Ui, chosen: Option<Command>) {
+        if let Some(command) = chosen {
+            self.run(ui.ctx(), command);
+            ui.close_menu();
+        }
+    }
+
     /// Changes between the open and closed tools, also for the path being entered.
     fn toggle_auto_close(&mut self) {
         self.auto_close = !self.auto_close;
@@ -1319,52 +1354,21 @@ impl PlingDrawApp {
         }
     }
 
-    /// `!Draw`'s Select menu, except for Edit. `0x18fa4` decides what can be chosen.
-    fn select_menu(&mut self, ui: &mut Ui) {
-        let selecting = self.tool == Tool::Select;
-        let select = label("Select tool", Command::Tool(Tool::Select));
-        if ui.selectable_label(selecting, select).clicked() {
-            self.set_tool(Tool::Select);
-            ui.close_menu();
-        }
+    /// The part of `!Draw`'s Select menu that is about how objects are arranged. `0x18fa4`
+    /// decides what can be chosen.
+    fn object_menu(&mut self, ui: &mut Ui) {
+        let mut chosen = None;
+        self.arrange_items(ui, &mut chosen);
         ui.separator();
-
         let (objects, selection) = (self.objects(), self.select.selection());
         let any = !selection.is_empty();
-        let several = selection.objects().len() > 1;
-        let is_group = |&i: &usize| matches!(objects.get(i), Some(DrawObject::Group(_)));
-        let has_group = selection.objects().iter().any(is_group);
+        let has_group = has_group(objects, selection);
         let can_blend = can_blend(objects, selection);
         let can_convert = can_convert(objects, selection);
-        let can_select = objects.iter().any(|o| selectable_bbox(o).is_some());
-        let can_paste = self.clipboard.is_some();
         let can_snap = any && self.can_snap();
-
-        let mut chosen = None;
-        let mut entry = |ui: &mut Ui, enabled: bool, text: &str, command: Command| {
-            let button = egui::Button::new(label(text, command));
-            if ui.add_enabled(enabled, button).clicked() {
-                chosen = Some(command);
-            }
-        };
-        entry(ui, can_select, "Select all", Command::SelectAll);
-        entry(ui, any, "Clear", Command::ClearSelection);
-        entry(ui, any, "Duplicate", Command::Duplicate);
-        entry(ui, any, "Cut", Command::Cut);
-        entry(ui, any, "Copy", Command::Copy);
-        entry(ui, can_paste, "Paste", Command::Paste);
-        entry(ui, any, "Delete", Command::Delete);
-        entry(ui, any, "Front", Command::Front);
-        entry(ui, any, "Back", Command::Back);
-        ui.separator();
-        entry(ui, several, "Group", Command::Group);
-        entry(ui, has_group, "Ungroup", Command::Ungroup);
-        ui.separator();
-        entry(ui, can_snap, "Snap to grid", Command::SnapToGrid);
-        if let Some(command) = chosen {
-            self.run(ui.ctx(), command);
-            ui.close_menu();
-        }
+        let snap = Command::SnapToGrid;
+        item(ui, can_snap, "Snap to grid", snap, &mut chosen);
+        self.run_chosen(ui, chosen);
 
         ui.add_enabled_ui(has_group, |ui| {
             ui.menu_button(label("Justify", Command::Justify), |ui| {
@@ -2069,7 +2073,34 @@ fn pointer_in(view: &View, rect: egui::Rect, position: Pos2) -> Pointer {
     }
 }
 
-fn misc_menu(ui: &mut Ui, view: &View) -> Option<ViewCommand> {
+/// The text of a menu entry with its key. Sets `chosen` if it is clicked.
+fn item(ui: &mut Ui, enabled: bool, text: &str, command: Command, chosen: &mut Option<Command>) {
+    let button = egui::Button::new(label(text, command));
+    if ui.add_enabled(enabled, button).clicked() {
+        *chosen = Some(command);
+    }
+}
+
+/// The same for something that can be in use. Returns whether it was clicked.
+fn ticked_item(ui: &mut Ui, ticked: bool, text: &str, command: Command) -> bool {
+    let clicked = ui.selectable_label(ticked, label(text, command)).clicked();
+    if clicked {
+        ui.close_menu();
+    }
+    clicked
+}
+
+fn has_group(objects: &[DrawObject], selection: &Selection) -> bool {
+    let mut selected = selection.objects().iter().filter_map(|&i| objects.get(i));
+    selected.any(|object| matches!(object, DrawObject::Group(_)))
+}
+
+fn zoom_title(factor: ZoomFactor) -> String {
+    format!("Zoom {}:{}", factor.multiplier(), factor.divider())
+}
+
+/// `!Draw`'s Paper limits menu.
+fn paper_menu(ui: &mut Ui, view: &View) -> Option<ViewCommand> {
     let mut chosen = None;
     let mut entry = |ui: &mut Ui, ticked: bool, text: &str, command: ViewCommand| {
         if ui.selectable_label(ticked, text).clicked() {
@@ -2078,26 +2109,25 @@ fn misc_menu(ui: &mut Ui, view: &View) -> Option<ViewCommand> {
         }
     };
     let paper = view.paper();
-    ui.menu_button("Paper limits", |ui| {
-        entry(ui, paper.is_shown(), "Show", ViewCommand::ToggleLimitsShown);
-        let reset = ViewCommand::TogglePrinterLimits;
-        entry(ui, paper.has_printer_limits(), "Reset", reset);
-        ui.separator();
-        for (text, landscape) in [("Portrait", false), ("Landscape", true)] {
-            let ticked = paper.is_landscape() == landscape;
-            entry(ui, ticked, text, ViewCommand::SetLandscape(landscape));
-        }
-        ui.separator();
-        for size in PaperSize::ALL {
-            let ticked = paper.size() == Some(size);
-            let text = format!("{size:?}");
-            entry(ui, ticked, &text, ViewCommand::SetPaperSize(size));
-        }
-    });
-    let locked = view.zoom().locked;
-    let by_key = Command::View(ViewCommand::ToggleZoomLockByKey);
-    let zoom_lock = label("Zoom lock", by_key);
-    entry(ui, locked, &zoom_lock, ViewCommand::ToggleZoomLock);
+    entry(
+        ui,
+        paper.is_shown(),
+        "Show limits",
+        ViewCommand::ToggleLimitsShown,
+    );
+    let reset = ViewCommand::TogglePrinterLimits;
+    entry(ui, paper.has_printer_limits(), "Reset limits", reset);
+    ui.separator();
+    for (text, landscape) in [("Portrait", false), ("Landscape", true)] {
+        let ticked = paper.is_landscape() == landscape;
+        entry(ui, ticked, text, ViewCommand::SetLandscape(landscape));
+    }
+    ui.separator();
+    for size in PaperSize::ALL {
+        let ticked = paper.size() == Some(size);
+        let text = format!("{size:?}");
+        entry(ui, ticked, &text, ViewCommand::SetPaperSize(size));
+    }
     chosen
 }
 

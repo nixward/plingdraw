@@ -1711,7 +1711,7 @@ fn stage4_the_style_panel_is_about_new_objects_with_other_tools() {
     driver.frame(NONE, vec![]);
     assert!(shows(&driver, "New objects") && shows(&driver, "Font name"));
     let narrow = canvas_size(&driver).x;
-    driver.choose("Misc");
+    driver.choose("View");
     driver.choose("Style panel");
     assert!(!shows(&driver, "New objects") && canvas_size(&driver).x > narrow);
 }

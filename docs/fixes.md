@@ -183,6 +183,23 @@ Duplicate with a selection and zoom 1:1 without one.
   `stage4_ctrl_n_q_and_w_ask_before_changes_are_lost`, `stage4_zoom_keys_zoom_the_drawing_and_not_the_menus`,
   `stage4_text_from_other_programs_is_pasted_into_the_line_being_typed`.
 
+## Menus changed to those of other programs
+
+The user asked for this too. `!Draw` has one menu that opens at the pointer, with Save, Misc, Style, Enter, Select, Zoom
+and Grid in it. The app has a menu bar with File, Edit, View, Tools, Object and Style, so that commands are where people
+look for them. The commands do the same as in `!Draw`. The menus are in `src/app.rs`.
+
+| `!Draw` | Port |
+|---|---|
+| Save, and Insert file in Misc | File |
+| Undo and Redo in Misc; Select all, Clear, Cut, Copy, Paste, Duplicate and Delete in Select | Edit |
+| Zoom, Grid, Toolbox; Paper limits and Zoom lock in Misc | View |
+| Enter, and Select itself | Tools |
+| The rest of Select | Object, with Front and Back named Bring to front and Send to back |
+| Style | Style, and the panel beside the drawing |
+
+- **Test:** `stage4_every_menu_opens_and_has_its_commands`.
+
 ## Not covered here
 
 JPEGs that are turned or mirrored are drawn by the port. `!Draw` shows the error "Transformed JPEG plotting is not supported

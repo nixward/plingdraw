@@ -257,6 +257,7 @@ fn stage4_duplicate_moves_the_copy_and_is_a_zoom_key_without_a_selection() {
     assert_eq!(driver.picked(), [4]);
     driver.app.redo();
     let count = driver.app.objects().len();
+    driver.choose("View");
     driver.choose("Zoom 1:1");
     driver.choose("Zoom in  Ctrl+Plus");
     assert_ne!(driver.app.view().zoom().factor().value(), 1.0);
@@ -396,13 +397,13 @@ fn stage4_delete_removes_letters_while_typing_and_objects_otherwise() {
 }
 
 #[test]
-fn stage4_the_select_menu_groups_justifies_and_blends() {
+fn stage4_the_object_menu_groups_justifies_and_blends() {
     let mut driver = Driver::with_squares();
     driver.key(CTRL, Key::A);
-    driver.choose("Select");
+    driver.choose("Object");
     driver.choose("Group  Ctrl+G");
     assert_eq!(driver.corners(), [BOXES[0]]);
-    driver.choose("Select");
+    driver.choose("Object");
     driver.choose("Justify  Ctrl+J");
     driver.choose("Bottom");
     driver.key(CTRL, Key::U);
@@ -422,7 +423,7 @@ fn stage4_the_select_menu_groups_justifies_and_blends() {
     let mut driver = Driver::open(vec![square(0), square(1)]);
     driver.key(CTRL, Key::A);
     driver.key(CTRL, Key::G);
-    driver.choose("Select");
+    driver.choose("Object");
     driver.choose("Interpolate");
     driver.choose("OK");
     let objects = driver.app.objects();
@@ -450,6 +451,7 @@ fn stage4_snap_to_grid_needs_a_grid() {
 fn stage4_keys_in_a_box_do_not_change_the_drawing() {
     let mut driver = Driver::with_squares();
     pick(&mut driver, 0);
+    driver.choose("View");
     driver.choose("Zoom 1:1");
     // Clicking on a number lets one be typed.
     driver.choose("1");
@@ -534,7 +536,7 @@ fn stage4_ctrl_z_removes_letters_while_typing() {
     assert_eq!(typed(&driver).as_deref(), Some("ab"));
     driver.key(CTRL, Key::Z);
     assert_eq!(typed(&driver).as_deref(), Some("a"));
-    driver.choose("Misc");
+    driver.choose("Edit");
     driver.choose("Undo  Ctrl+Z");
     assert_eq!(typed(&driver).as_deref(), Some(""));
     // Then the caret, and then what was done before.
@@ -582,4 +584,28 @@ fn stage4_zoom_keys_zoom_the_drawing_and_not_the_menus() {
     assert_eq!(zoom(&driver), 1.0);
     driver.frames();
     assert_eq!(driver.ctx.zoom_factor(), 1.0);
+}
+
+#[test]
+fn stage4_every_menu_opens_and_has_its_commands() {
+    for (menu, command) in [
+        ("File", "Insert file"),
+        ("File", "Export PNG"),
+        ("File", "Quit"),
+        ("Edit", "Redo"),
+        ("Edit", "Duplicate"),
+        ("Edit", "Clear selection"),
+        ("View", "Grid"),
+        ("View", "Paper"),
+        ("View", "Toolbox"),
+        ("Tools", "Rectangle"),
+        ("Object", "Bring to front"),
+        ("Object", "Convert to path"),
+        ("Style", "Winding rule"),
+    ] {
+        let mut driver = Driver::new();
+        driver.choose(menu);
+        let found = |(text, _): &(String, _)| text.starts_with(command);
+        assert!(driver.labels.iter().any(found), "{menu}: {command}");
+    }
 }

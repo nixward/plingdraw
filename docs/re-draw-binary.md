@@ -1071,7 +1071,7 @@ These are choices of the port:
 - Text in UTF-8 is converted, with `?` for characters that RISC OS does not have. Other text is taken as Latin-1. New
   lines from other systems are changed.
 - An empty file is refused.
-- Insert file is also in the Misc menu.
+- Insert file is also in the File menu.
 - On X11 the position of the pointer is not known while files are dragged. The port waits until it moves, or for half a
   second.
 - Several files dropped together are one step. Together they replace the selection, and all go in the same place.

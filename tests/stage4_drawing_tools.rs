@@ -212,19 +212,19 @@ fn stage4_delete_and_ctrl_z_remove_the_last_point() {
 }
 
 #[test]
-fn stage4_the_enter_menu_moves_closes_and_completes() {
+fn stage4_the_tools_menu_moves_closes_and_completes() {
     let mut driver = Driver::with_tool(CTRL, Key::F9);
     driver.click(A);
     driver.click(B);
-    driver.choose("Enter");
+    driver.choose("Tools");
     driver.choose("Move");
     for at in [A, B, C] {
         driver.click(at + egui::vec2(0.0, 150.0));
     }
-    driver.choose("Enter");
+    driver.choose("Tools");
     driver.choose("Auto-close");
     assert_eq!(driver.app.tool(), path_tool(false, true));
-    driver.choose("Enter");
+    driver.choose("Tools");
     driver.choose("Complete  Return");
     assert_eq!(kinds(driver.paths()[0]), "MLMLLLZ");
 }
@@ -232,7 +232,7 @@ fn stage4_the_enter_menu_moves_closes_and_completes() {
 #[test]
 fn stage4_shapes_take_two_clicks_and_are_kept_when_the_tool_changes() {
     let mut driver = Driver::new();
-    driver.choose("Enter");
+    driver.choose("Tools");
     driver.choose("Rectangle");
     assert_eq!(driver.app.tool(), Tool::Shape(ShapeTool::Rectangle));
     driver.click(A);
