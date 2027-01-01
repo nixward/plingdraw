@@ -472,6 +472,16 @@ objects of a drawing from `!Draw` when it is saved. The quirks that were kept, a
   is added. `text_area_at` in `src/import.rs`.
 - **Test:** `stage4_text_only_replaces_that_of_a_text_area_it_is_dropped_on`.
 
+### Name of a file inserted into an empty drawing
+
+- **`!Draw`:** an empty drawing takes the name of a DrawFile that is inserted into it, and counts as unchanged (`0x164A8`). Its
+  Save always asks, but here `^S` saves to the same file, so it would replace the one that was inserted.
+- **Known from:** the code only.
+- **Port:** the drawing keeps its own name, or has none, and counts as changed. It still takes the settings of the file, and
+  the objects stay where they were made. Open is for working on the file itself. `PlingDrawApp::add_contents` in
+  `src/app.rs`.
+- **Test:** `stage4_saving_does_not_replace_a_file_that_was_inserted`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

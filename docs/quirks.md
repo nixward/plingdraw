@@ -20,7 +20,7 @@ Mistakes that the port does fix are in [fixes.md](fixes.md), and how
   the disassembly, so it is worth trying in the live program before relying on it.
 - If the user decides to fix a quirk, move its row to [Changed to conventional behaviour](#changed-to-conventional-behaviour)
   with the reason, and describe the change in `fixes.md`.
-- On 1 January 2027 the user had all of these reviewed. Those that are still copied were kept because fixing them would make drawings
+- On 1 January 2027 the user had all of these reviewed, twice. Those that are still copied were kept because fixing them would make drawings
   look or measure differently in `!Draw`, would need something that a DrawFile cannot hold, or would hardly help anyone.
 
 ## Results that look slightly wrong
@@ -69,7 +69,7 @@ Correcting any of these would make files differ from those `!Draw` saves.
 | Text areas: a word split at a soft hyphen can stick out by the hyphen, which is not checked to fit | `0x25448` | `src/text_area.rs` | Code | `stage3_words_are_split_at_soft_hyphens` |
 | Text areas: if spaces before the end of a paragraph do not fit, the gap after the paragraph is left out | `0x25448` | `src/text_area.rs` | Code | None |
 | Text areas: a column too narrow for one character is skipped | `0x25A28` | `src/text_area.rs` | Code | None |
-| A DrawFile inserted into an empty drawing stays where it was made, and the drawing takes its name and settings | `0x164A8` | `PlingDrawApp::add_contents` in `src/app.rs` | Code | `stage4_a_drawfile_inserted_into_an_empty_drawing_becomes_the_drawing` |
+| A DrawFile inserted into an empty drawing stays where it was made, and the drawing takes its settings | `0x164A8` | `PlingDrawApp::add_contents` in `src/app.rs` | Code | `stage4_a_drawfile_inserted_into_an_empty_drawing_stays_where_it_was_made` |
 | Only the first sprite in a file is loaded | `0x14934` | `sprite` in `src/import.rs` | Code | None |
 | JPEGs: the size of a pixel is rounded down to a whole unit, so at 300 dpi and above they are a little too small | `0x14AF8` | `jpeg` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |
 | JPEGs that do not give dots per inch or centimetre are taken to have 90 per inch, and the shape of their pixels is ignored | `JPEG_Info` in RISC OS | `jpeg_density` in `src/import.rs` | Live | `stage4_inserted_files_match_draw` |
@@ -120,6 +120,7 @@ for each of these changes. The addresses, code and tests are in [fixes.md](fixes
 | A file dropped on the window replaces the selection, wherever it is dropped. One inserted with `⇧F2` is added to it | It goes where it is dropped. Nothing is removed, and only what was inserted is selected | The selected objects were deleted without being asked for, and the file did not go to the pointer | [Dropping a file with a selection](fixes.md#dropping-a-file-with-a-selection) |
 | Inserting with `⇧F2` puts the file at the origin | It goes at the bottom left of what can be seen | The bottom of the sheet is often out of sight, so nothing seemed to happen | [Where a file is inserted](fixes.md#where-a-file-is-inserted) |
 | Inserting text where there is a text area replaces its text, even if the area is behind other objects or the file was inserted with `⇧F2` | Only if the text is dropped on an area that is on top | Text was lost from an area that the user did not point at | [Text that replaces a text area](fixes.md#text-that-replaces-a-text-area) |
+| A drawing that was empty takes the name of a DrawFile inserted into it, and counts as saved | It has no name until it is saved | `^S` would replace the inserted file without asking | [Name of a file inserted into an empty drawing](fixes.md#name-of-a-file-inserted-into-an-empty-drawing) |
 
 Quirks of parts that are not ported yet are only in [re-draw-binary.md](re-draw-binary.md). Move them here
 when the part is ported.

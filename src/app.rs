@@ -512,7 +512,7 @@ impl PlingDrawApp {
             }
             Ok(contents) => {
                 self.new_drawing();
-                self.add_contents(vec![(path, contents)], Some((0, 0)));
+                self.add_contents(vec![contents], Some((0, 0)));
                 // In a new window, `!Draw` selects nothing and there is nothing to undo.
                 self.select = SelectTool::default();
                 self.history = History::default();
@@ -531,7 +531,7 @@ impl PlingDrawApp {
     /// selection: see `docs/fixes.md`.
     pub fn insert_files(&mut self, files: &[PathBuf], dropped_at: Option<Coord>) {
         let is_empty = !self.has_objects();
-        let (mut loaded, mut messages) = (Vec::new(), Vec::new());
+        let (mut loaded, mut names, mut messages) = (Vec::new(), Vec::new(), Vec::new());
         for path in files {
             let contents = import::read_file(path).and_then(|contents| match &contents {
                 Contents::Drawing(doc)
@@ -542,13 +542,14 @@ impl PlingDrawApp {
                 _ => Ok(contents),
             });
             match contents {
-                Ok(contents) => loaded.push((path.as_path(), contents)),
+                Ok(contents) => {
+                    loaded.push(contents);
+                    names.push(path.display().to_string());
+                }
                 Err(error) => messages.push(format!("Cannot load {}: {error}", path.display())),
             }
         }
         if !loaded.is_empty() {
-            let names: Vec<_> = loaded.iter().map(|(path, _)| path.display()).collect();
-            let names: Vec<_> = names.iter().map(ToString::to_string).collect();
             messages.insert(0, format!("Inserted {}", names.join(", ")));
             self.add_contents(loaded, dropped_at);
         }
@@ -560,7 +561,7 @@ impl PlingDrawApp {
         self.objects().iter().any(|object| is_pasted(&object))
     }
 
-    fn add_contents(&mut self, files: Vec<(&Path, Contents)>, dropped_at: Option<Coord>) {
+    fn add_contents(&mut self, files: Vec<Contents>, dropped_at: Option<Coord>) {
         // `!Draw` abandons what is being entered (`0x8518`): see `docs/fixes.md`.
         self.complete_entry();
         self.cancel();
@@ -575,7 +576,7 @@ impl PlingDrawApp {
         let mut steps = vec![Step::Select(selection_before)];
         let before = objects.len();
         let mut replaced_areas = Vec::new();
-        for (index, (path, contents)) in files.into_iter().enumerate() {
+        for (index, contents) in files.into_iter().enumerate() {
             let mut added = match contents {
                 Contents::Drawing(doc) => {
                     let mut added: Vec<_> = doc.objects.iter().filter(is_pasted).cloned().collect();
@@ -587,12 +588,11 @@ impl PlingDrawApp {
                     }
                     add_area_fonts(&mut self.fonts, &added);
                     if first {
-                        // The drawing becomes that file, so nothing is moved.
+                        // The drawing takes its settings, and nothing is moved. `!Draw` also takes
+                        // its name, so saving would replace the file: see `docs/fixes.md`.
                         self.window.view = View::open(&doc, &self.new_drawing, &self.printer);
-                        self.loaded_path = Some(path.to_path_buf());
                         steps.extend(added.iter().map(|_| Step::Add(None)));
                         objects.extend(added);
-                        self.saved = objects.clone();
                         continue;
                     }
                     added

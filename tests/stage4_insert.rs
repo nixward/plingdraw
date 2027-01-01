@@ -271,15 +271,15 @@ fn stage4_files_that_cannot_be_inserted_change_nothing() {
 }
 
 #[test]
-fn stage4_a_drawfile_inserted_into_an_empty_drawing_becomes_the_drawing() {
+fn stage4_a_drawfile_inserted_into_an_empty_drawing_stays_where_it_was_made() {
     let mut app = PlingDrawApp::default();
     let path = tests().join("data/draw147_insert_4.aff");
     app.insert_files(&[path], Some((640, 640)));
     assert_eq!(app.objects(), drawn(&reference(4).objects), "not moved");
-    assert!(!app.is_modified());
+    assert!(app.is_modified(), "not saved as this drawing");
     assert!(!app.select_tool().selection().is_empty());
     app.undo();
-    assert!(app.objects().is_empty() && app.is_modified());
+    assert!(app.objects().is_empty() && !app.is_modified());
 
     let mut app = PlingDrawApp::default();
     insert(&mut app, "sign,aff", (640, 640));
@@ -531,6 +531,27 @@ fn stage4_shift_f2_inserts_and_f2_opens() {
     assert!(corner.1 > 0);
     assert_eq!(driver.corner(), corner);
     assert!(driver.app.can_undo() && driver.app.is_modified());
+}
+
+/// In `!Draw` the drawing takes the name of the file.
+#[test]
+fn stage4_saving_does_not_replace_a_file_that_was_inserted() {
+    let folder = Folder::new("insert-save");
+    let original = fs::read(input("sign,aff")).unwrap();
+    let inserted = folder.file("inserted.aff", &original);
+    let saved = folder.0.join("saved.aff");
+    let mut driver = Driver::new();
+    let answer = saved.clone();
+    driver
+        .app
+        .set_ask_where_to_save(move |_| Some(answer.clone()));
+    driver
+        .app
+        .insert_files(std::slice::from_ref(&inserted), None);
+    driver.key(Key::S, Modifiers::CTRL);
+    driver.wait_for(|app| !app.is_modified());
+    assert!(saved.exists());
+    assert_eq!(fs::read(&inserted).unwrap(), original);
 }
 
 #[test]
