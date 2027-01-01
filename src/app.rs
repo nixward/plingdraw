@@ -1190,6 +1190,8 @@ impl PlingDrawApp {
         let fonts = &mut self.fonts;
         let objects = clipboard::objects_to_paste(&clipboard.drawing, |name| fonts.number(name));
         add_area_fonts(fonts, &objects);
+        // `!Draw` abandons what is being entered (`0x2b398`): see `docs/fixes.md`.
+        self.complete_entry();
         self.cancel();
         self.finish_points(true);
         let window = egui::Rect::from_min_size(Pos2::ZERO, Vec2::ZERO);

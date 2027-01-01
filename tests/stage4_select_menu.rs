@@ -495,17 +495,24 @@ fn stage4_pasting_keeps_the_original_and_moves_each_copy() {
 }
 
 #[test]
-fn stage4_pasting_objects_abandons_the_line_being_typed_like_draw() {
+fn stage4_pasting_objects_completes_the_line_being_typed() {
     let mut driver = Driver::with_squares();
     pick(&mut driver, 0);
     driver.key(CTRL, Key::C);
     driver.key(NONE, Key::Tab);
     driver.click(pos2(300.0, 300.0));
-    driver.frame(NONE, vec![Event::Text("lost".into())]);
+    driver.frame(NONE, vec![Event::Text("kept".into())]);
     driver.key(CTRL, Key::V);
     assert!(driver.app.text_entry().is_empty());
-    assert_eq!(driver.corners().len(), 4);
+    let is_line = |object: &DrawObject| matches!(object, DrawObject::Text(t) if t.text == "kept");
+    // The options, three squares, the line and the copy.
+    assert_eq!(driver.app.objects().len(), 6);
+    assert!(driver.app.objects().iter().any(is_line));
     assert_eq!(driver.app.tool(), Tool::Text);
+    // They are two steps.
+    driver.key(CTRL, Key::Z);
+    assert_eq!(driver.app.objects().len(), 5);
+    assert!(driver.app.objects().iter().any(is_line));
 }
 
 fn typed(driver: &Driver) -> Option<String> {

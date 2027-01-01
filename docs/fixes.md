@@ -331,6 +331,13 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
   `src/app.rs`.
 - **Test:** `stage4_inserting_completes_the_line_being_typed`.
 
+### Pasting objects while typing
+
+- **`!Draw`:** abandons what is being entered (`0x2B398`), as it does for an inserted file.
+- **Known from:** the code only.
+- **Port:** completes it first. `PlingDrawApp::paste` in `src/app.rs`.
+- **Test:** `stage4_pasting_objects_completes_the_line_being_typed`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to
