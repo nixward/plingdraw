@@ -330,19 +330,19 @@ fn stage3_transformed_text_is_drawn_through_its_matrix() {
 }
 
 #[test]
-fn stage3_missing_fonts_are_drawn_like_draw() {
+fn stage3_text_in_a_missing_font_can_be_read() {
     // Upright text is in the system font, whose cells are as wide as the font size.
     let system = draw(line(0, "dp"));
     assert_eq!(draw(line(2, "dp")).data(), system.data());
     let [_, bottom, _, top] = ink(&system).unwrap();
     assert!((17..=18).contains(&bottom) && (37..=38).contains(&top));
 
-    // Transformed text is an error in a light grey box.
-    let error = draw(turned(2));
-    assert_eq!(ink(&error), Some([0, 0, 64, 64]));
-    let corner = error.pixel(0, 63).unwrap();
-    assert_eq!([corner.red(), corner.green(), corner.blue()], [0xdd; 3]);
-    assert!(error.pixels().iter().any(|pixel| pixel.red() < 64));
+    // So is transformed text, where `!Draw` shows an error: see `docs/fixes.md`. The top of the
+    // letter is to the left of its baseline.
+    let [left, bottom, right, top] = ink(&draw(turned(2))).unwrap();
+    assert!((39..=41).contains(&right), "{right}");
+    assert!((20..=26).contains(&left), "{left}");
+    assert!(bottom >= 20 && top <= 41, "{bottom} {top}");
 
     // Transformed text cannot be in the system font, so nothing is drawn.
     assert_eq!(ink(&draw(turned(0))), None);

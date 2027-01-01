@@ -263,6 +263,15 @@ drawing from `!Draw` is saved. The quirks that were kept are in [quirks.md](quir
   `src/shape_entry.rs`.
 - **Tests:** `stage3_shape_session_matches_draw`, `stage3_shapes_only_exist_between_two_clicks`.
 
+### Transformed text in a missing font
+
+- **`!Draw`:** draws upright text in a missing font with the system font (`0xD1CC`), but shows the Font Manager's error
+  in a grey box instead of text that was rotated or mirrored (`0xD840`, `0xDEFC`).
+- **Known from:** the code only.
+- **Port:** uses the system font for both, so that the text can be read. Drawings from RISC OS often have fonts that are
+  not on Linux. The object still names its own font. `draw_transformed_text` in `src/render.rs`.
+- **Test:** `stage3_text_in_a_missing_font_can_be_read`.
+
 ## Keys changed to those of other programs
 
 These are not mistakes in `!Draw`. The user asked for the keys that most programs have now, so that nobody has to

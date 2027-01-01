@@ -364,10 +364,10 @@ pub(crate) fn draw_objects(
             DrawObject::Text(text) => draw_text(surface, text, fonts),
             DrawObject::Raw {
                 object_type: TRANSFORMED_TEXT,
-                bbox: Some(bbox),
                 payload,
+                ..
             } if payload.len() >= field::TEXT_STRING => {
-                draw_transformed_text(surface, payload, *bbox, fonts);
+                draw_transformed_text(surface, payload, fonts);
             }
             DrawObject::Raw {
                 object_type: TEXT_AREA,
@@ -479,14 +479,9 @@ fn draw_text(surface: &mut impl Surface, text: &TextObject, fonts: &DrawingFonts
     fill_letters(surface, &letters, text.fill, None);
 }
 
-/// Draws transformed text (`0xd840`). If its font is missing, `!Draw` shows the Font Manager's
-/// error instead.
-fn draw_transformed_text(
-    surface: &mut impl Surface,
-    payload: &[u8],
-    bbox: DrawBBox,
-    fonts: &DrawingFonts,
-) {
+/// Draws transformed text (`0xd840`), in the system font if its own is missing. `!Draw` shows the
+/// Font Manager's error instead: see `docs/fixes.md`.
+fn draw_transformed_text(surface: &mut impl Surface, payload: &[u8], fonts: &DrawingFonts) {
     let font_id = payload[field::TEXT_FONT];
     let fill = DrawColor(read_u32(payload, field::TEXT_FILL));
     if font_id == 0 || fill.is_transparent() {
@@ -496,16 +491,17 @@ fn draw_transformed_text(
     let text = decode_latin1(text_string(payload));
     let at = affine(text_matrix(payload));
     let flags = TextFlags::of(payload);
-    match fonts.outlines(font_id, size, at, flags, &text) {
+    let letters = match fonts.outlines(font_id, size, at, flags, &text) {
         Some(mut letters) => {
             letters.extend(fonts.underline(font_id, size, at, flags, &text));
-            fill_letters(surface, &letters, fill, None);
+            letters
         }
-        None => {
-            let name = fonts.name(font_id).unwrap_or_default();
-            draw_error(surface, &format!("{name} font not found"), bbox);
-        }
-    }
+        None => system_outlines(size, Point::ORIGIN, &text)
+            .into_iter()
+            .map(|letter| at * letter)
+            .collect(),
+    };
+    fill_letters(surface, &letters, fill, None);
 }
 
 /// Fills an object's box with an error that stopped it being drawn (`0xdefc`).
