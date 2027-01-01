@@ -200,6 +200,14 @@ look for them. The commands do the same as in `!Draw`. The menus are in `src/app
 
 - **Test:** `stage4_every_menu_opens_and_has_its_commands`.
 
+## Hints added to the window
+
+- The handle for rotating is a circle, and both handles are filled. In `!Draw` both are empty squares that look the same.
+  They are where they were, and the same size to click on. `PlingDrawApp::overlay` in `src/app.rs`.
+- The pointer changes with the tool, and over handles and selected objects. `PlingDrawApp::cursor` in `src/app.rs`.
+- The status bar says what to do next with the tool in use. `!Draw` leaves this to the Help application.
+- **Tests:** `stage4_the_pointer_shows_what_a_drag_would_do`, `stage4_the_status_bar_says_what_to_do_next`.
+
 ## Not covered here
 
 JPEGs that are turned or mirrored are drawn by the port. `!Draw` shows the error "Transformed JPEG plotting is not supported

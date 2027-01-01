@@ -231,6 +231,8 @@ struct Driver {
     red_lines: usize,
     /// Everything written in the last frame, and where it is.
     labels: Vec<(String, egui::Rect)>,
+    /// The shape of the pointer in the last frame.
+    cursor: egui::CursorIcon,
 }
 
 impl Driver {
@@ -243,6 +245,7 @@ impl Driver {
             picture: None,
             red_lines: 0,
             labels: Vec::new(),
+            cursor: egui::CursorIcon::Default,
         };
         for _ in 0..2 {
             driver.frame(Modifiers::NONE, vec![]);
@@ -264,6 +267,7 @@ impl Driver {
             ..Default::default()
         };
         let output = self.ctx.run(input, |ctx| self.app.show(ctx));
+        self.cursor = output.platform_output.cursor_icon;
         for (_, delta) in output.textures_delta.set {
             // The other textures are of letters.
             if let egui::ImageData::Color(image) = delta.image {
@@ -1639,6 +1643,58 @@ fn stage4_the_style_menu_greys_out_what_is_not_selected() {
     assert!(driver.labels.iter().all(|(text, _)| text != "System Font"));
     driver.choose("Line width");
     assert!(driver.labels.iter().any(|(text, _)| text == "Thin"));
+}
+
+#[test]
+fn stage4_the_pointer_shows_what_a_drag_would_do() {
+    use egui::CursorIcon;
+    let mut driver = with_squares();
+    let grip = 4.0;
+    let inside = middle(&driver, LEFT);
+    let stretch = on_screen(&driver, LEFT.x1, LEFT.y0) + egui::vec2(grip, grip);
+    let rotate = on_screen(&driver, LEFT.x1, LEFT.y1) + egui::vec2(grip, -grip);
+    let over = |driver: &mut Driver, at: Pos2| {
+        driver.frame(NONE, vec![Event::PointerMoved(at)]);
+        driver.frame(NONE, vec![]);
+        driver.cursor
+    };
+    for at in [inside, stretch, rotate] {
+        assert_eq!(over(&mut driver, at), CursorIcon::Default, "not selected");
+    }
+    driver.click(inside, SELECT, NONE);
+    assert_eq!(over(&mut driver, inside), CursorIcon::Move);
+    assert_eq!(over(&mut driver, stretch), CursorIcon::ResizeNwSe);
+    assert_eq!(over(&mut driver, rotate), CursorIcon::Grab);
+    // It stays the same during the drag, wherever the pointer is.
+    driver.button(rotate, SELECT, true, NONE);
+    driver.frame(NONE, vec![Event::PointerMoved(inside)]);
+    assert_eq!(over(&mut driver, inside), CursorIcon::Grabbing);
+    driver.button(inside, SELECT, false, NONE);
+
+    driver.press_key(Key::F7, Modifiers::CTRL);
+    assert_eq!(over(&mut driver, inside), CursorIcon::Text);
+    driver.press_key(Key::F9, Modifiers::CTRL);
+    assert_eq!(over(&mut driver, inside), CursorIcon::Crosshair);
+    // Not over the toolbox.
+    assert_ne!(over(&mut driver, pos2(20.0, 400.0)), CursorIcon::Crosshair);
+}
+
+#[test]
+fn stage4_the_status_bar_says_what_to_do_next() {
+    let mut driver = Driver::new();
+    assert!(shows(
+        &driver,
+        "Click an object, or drag a box around several"
+    ));
+    driver.press_key(Key::F9, Modifiers::CTRL);
+    assert!(shows(&driver, "Click where the path starts"));
+    let at = driver.origin + egui::vec2(100.0, 100.0);
+    driver.click(at, SELECT, NONE);
+    driver.frame(NONE, vec![]);
+    assert!(shows(
+        &driver,
+        "Click for each point. Double-click to finish"
+    ));
 }
 
 /// Clicks on the button beside a name in the style panel, which has no text if it is a colour.

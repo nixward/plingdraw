@@ -52,6 +52,20 @@ impl SelectTool {
         self.drag.is_some()
     }
 
+    /// What the drag in progress acts on, or what a drag from `at` would. `None` is a box.
+    pub fn part_at(&self, objects: &[DrawObject], at: Coord, scale: HitScale) -> Option<Part> {
+        match self.drag {
+            Some(Drag::Move(..)) => Some(Part::Body),
+            Some(Drag::Rotate(..)) => Some(Part::Rotate),
+            Some(Drag::Stretch(..)) => Some(Part::Stretch),
+            Some(Drag::Box(..) | Drag::AdjustBox(..)) => None,
+            None => match self.selection.drag(objects, at, scale) {
+                selection::Drag::Transform { part, .. } => Some(part),
+                selection::Drag::Box => None,
+            },
+        }
+    }
+
     /// SELECT is pressed. `!Draw` does not wait for it to be released.
     #[must_use]
     pub fn press(&mut self, objects: &[DrawObject], at: Coord, scale: HitScale) -> Option<Step> {

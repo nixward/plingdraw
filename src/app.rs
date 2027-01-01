@@ -18,7 +18,7 @@ use crate::path_entry::{Coord, PathTool};
 use crate::render::{render_grid, render_objects, render_paper_limits};
 use crate::save;
 use crate::select_tool::{Pointer, SelectTool};
-use crate::selection::{HANDLE_SIZE, HitScale, Selection, can_rotate, selectable_bbox};
+use crate::selection::{HANDLE_SIZE, HitScale, Part, Selection, can_rotate, selectable_bbox};
 use crate::shape_entry::ShapeTool;
 use crate::shortcuts::{self, Command, label};
 use crate::sprite::DESKTOP_COLOURS;
@@ -34,8 +34,8 @@ use crate::zoom::ZoomFactor;
 use egui::scroll_area::ScrollBarVisibility;
 use egui::style::ScrollStyle;
 use egui::{
-    Color32, ColorImage, Event, Key, Modal, Modifiers, Painter, PointerButton, Pos2, ScrollArea,
-    Sense, Shape, TextureHandle, TextureOptions, Ui, Vec2, ViewportCommand, pos2, vec2,
+    Color32, ColorImage, CursorIcon, Event, Key, Modal, Modifiers, Painter, PointerButton, Pos2,
+    ScrollArea, Sense, Shape, TextureHandle, TextureOptions, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
 use kurbo::{Affine, BezPath, PathEl, Shape as _};
 use std::path::{Path, PathBuf};
@@ -789,9 +789,16 @@ impl PlingDrawApp {
 
         egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label(&self.status_message);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                use egui::{Align, Layout};
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(zoom_title(self.view.zoom().factor()));
+                    ui.separator();
+                    ui.label(self.hint());
+                    ui.separator();
+                    // A long path gets what is left.
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        ui.add(egui::Label::new(&self.status_message).truncate());
+                    });
                 });
             });
         });
@@ -1557,6 +1564,12 @@ impl PlingDrawApp {
         let response = ui.interact(rect, ui.id().with("canvas"), Sense::click_and_drag());
         self.mouse(ui, rect, &response);
         self.finish_drop(ui, rect);
+        if (response.hovered() || response.dragged())
+            && let Some(at) = ui.input(|input| input.pointer.latest_pos())
+        {
+            ui.ctx()
+                .set_cursor_icon(self.cursor(pointer_in(&self.view, rect, at).at));
+        }
 
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 0.0, OUTSIDE_SHEET);
@@ -1585,6 +1598,50 @@ impl PlingDrawApp {
                 (1.0, SKELETON),
                 egui::StrokeKind::Middle,
             );
+        }
+    }
+
+    /// The shape of the pointer, which says what the mouse does here.
+    fn cursor(&self, at: Coord) -> CursorIcon {
+        match (self.tool, self.drag) {
+            (_, Some(Drag::Box(..))) | (Tool::Path(_) | Tool::Shape(_), _) => CursorIcon::Crosshair,
+            (Tool::Text, _) => CursorIcon::Text,
+            (Tool::Select, drag) => {
+                let scale = HitScale::new(self.view.zoom().factor().value());
+                match self.select.part_at(self.objects(), at, scale) {
+                    Some(Part::Body) => CursorIcon::Move,
+                    Some(Part::Stretch) => CursorIcon::ResizeNwSe,
+                    Some(Part::Rotate) if drag.is_some() => CursorIcon::Grabbing,
+                    Some(Part::Rotate) => CursorIcon::Grab,
+                    None => CursorIcon::Default,
+                }
+            }
+        }
+    }
+
+    /// What to do next with the tool in use, for the status bar.
+    fn hint(&self) -> &'static str {
+        match self.tool {
+            Tool::Select if self.select.selection().is_empty() => {
+                "Click an object, or drag a box around several"
+            }
+            Tool::Select => {
+                let mut selected = self.select.selection().objects().iter();
+                // The system font has no circle, for example.
+                if selected.any(|&i| self.objects().get(i).is_some_and(can_rotate)) {
+                    "Drag to move, the square to stretch, or the circle to rotate"
+                } else {
+                    "Drag to move, or the square to stretch"
+                }
+            }
+            Tool::Text if self.text.is_empty() => "Click where the text starts",
+            Tool::Text => "Type the text. Return starts another line",
+            Tool::Path(_) if self.draw.is_empty() => "Click where the path starts",
+            Tool::Path(_) => "Click for each point. Double-click to finish",
+            Tool::Shape(ShapeTool::Rectangle) if self.draw.is_empty() => "Click for a corner",
+            Tool::Shape(ShapeTool::Rectangle) => "Click for the opposite corner",
+            Tool::Shape(ShapeTool::Ellipse) if self.draw.is_empty() => "Click for the centre",
+            Tool::Shape(ShapeTool::Ellipse) => "Click for the size",
         }
     }
 
@@ -1643,11 +1700,13 @@ impl PlingDrawApp {
             let square = |from: Pos2, to: Vec2| {
                 let square = egui::Rect::from_two_pos(from, from + to);
                 let kind = egui::StrokeKind::Middle;
-                painter.rect_stroke(square, 0.0, (1.0, SELECTION), kind);
+                painter.rect(square, 0.0, Color32::WHITE, (1.0, SELECTION), kind);
             };
             square(bottom_right, vec2(handle, handle));
             if can_rotate(object) {
-                square(top_right, vec2(handle, -handle));
+                // A square too in `!Draw`, so that they look the same. It is picked as one.
+                let centre = top_right + vec2(handle, -handle) / 2.0;
+                painter.circle(centre, handle / 2.0, Color32::WHITE, (1.0, SELECTION));
             }
         }
         for corners in self.select.outlines(self.objects()) {
