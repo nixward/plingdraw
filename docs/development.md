@@ -282,6 +282,8 @@ editing text and the selection of single columns have only been tested without a
 - Printing was only tried by printing to a file, and not with a printer. None was set up on the computer used.
 - Positions are rounded to whole Draw units, as in `!Draw`. [proposal-f64.md](proposal-f64.md) weighs up a change to `f64` and
   a new file format.
+- It was not tried on a Wayland desktop, where it needs XWayland. [proposal-wayland.md](proposal-wayland.md) weighs up native
+  support.
 
 ## Sources
 

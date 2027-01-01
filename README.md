@@ -53,6 +53,7 @@ Tests that need files from RISC OS are shown as ignored where those are missing.
 | [docs/re-draw-binary.md](docs/re-draw-binary.md) | How `!Draw` works |
 | [docs/re-resources-and-formats.md](docs/re-resources-and-formats.md) | Its files, and the DrawFile format |
 | [docs/proposal-f64.md](docs/proposal-f64.md) | An idea for later: more exact coordinates and a new file format |
+| [docs/proposal-wayland.md](docs/proposal-wayland.md) | An idea for later: running on Wayland without XWayland |
 
 ## Licence
 
