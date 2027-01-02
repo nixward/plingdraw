@@ -14,6 +14,9 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 maintainer=${DEB_MAINTAINER:-plingdraw <plingdraw@localhost>}
 build=target/deb-build
 root=$build/root
+# Debian puts 0.1.0~rc.1 before 0.1.0, but 0.1.0-rc.1 after it. The name of the file keeps the "-",
+# as GitHub changes "~" in names.
+deb_version=${version/-/\~}
 deb=target/debian/plingdraw_${version}_amd64.deb
 
 mkdir -p "$build/cargo" target/debian
@@ -59,7 +62,7 @@ install -m644 LICENSE NOTICE "$build/third-party-licenses.txt" -t "$root/usr/sha
 # dpkg-shlibdeps cannot find them.
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: plingdraw
-Version: $version
+Version: $deb_version
 Architecture: amd64
 Maintainer: $maintainer
 Installed-Size: $(du -sk "$root/usr" | cut -f1)

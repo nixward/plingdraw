@@ -267,6 +267,10 @@ pixels in some screen modes, and whether rotating by hand follows a locked grid 
    with their checksums. It stops if the tag, `Cargo.toml` and the changelog do not agree.
 6. Look at the draft on GitHub, try the files, and publish it.
 
+To try the packages first, make a release candidate: set a version such as `0.1.0-rc.1` in `Cargo.toml`, leave the changelog
+under "Unreleased", and push the tag `v0.1.0-rc.1`. The draft is then marked as a pre-release. If something is wrong, fix it
+and make `rc.2`, as a tag should never be moved.
+
 The Windows program is not signed, and the macOS application is not signed with a developer account, so both systems may warn
 about them. `gh attestation verify FILE --repo nixward/plingdraw` shows that GitHub built a file from this repository.
 

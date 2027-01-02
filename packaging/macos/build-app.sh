@@ -28,7 +28,8 @@ done
 rm -rf "$app" "$zip"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 lipo -create "${programs[@]}" -output "$app/Contents/MacOS/plingdraw"
-sed "s/VERSION/$version/" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+# Only numbers are allowed there, so 0.1.0-rc.1 is 0.1.0.
+sed "s/VERSION/${version%%-*}/" packaging/macos/Info.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 cp packaging/macos/plingdraw.icns LICENSE NOTICE "$app/Contents/Resources"
 cp "$licenses" "$app/Contents/Resources/third-party-licenses.txt"
