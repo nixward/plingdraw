@@ -45,6 +45,55 @@ jobs:
       - run: desktop-file-validate packaging/plingdraw.desktop
       - run: appstreamcli validate --no-net packaging/io.github.nixward.plingdraw.metainfo.xml
 
+  # What only these systems have is not used by any test: windows for files, the clipboard, printing.
+  other-systems:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            fonts: LOCALAPPDATA/Microsoft/Windows/Fonts
+          - os: macos-15
+            fonts: HOME/Library/Fonts
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rustup toolchain install 1.93.1 --profile minimal --component clippy
+          rustup default 1.93.1
+      # The same fonts as on Linux, as the tests compare sizes.
+      - run: |
+          curl -sSfL -o urw.tar.gz https://github.com/ArtifexSoftware/urw-base35-fonts/archive/refs/tags/20200910.tar.gz
+          curl -sSfL -o dejavu.tar.bz2 https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2
+          # Windows does not have the first, and the second is another program on macOS.
+          sum=(shasum -a 256)
+          command -v shasum > /dev/null || sum=(sha256sum)
+          "${sum[@]}" -c <<'SUMS'
+          e0d9b7f11885fdfdc4987f06b2aa0565ad2a4af52b22e5ebf79e1a98abd0ae2f  urw.tar.gz
+          fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d7  dejavu.tar.bz2
+          SUMS
+          tar -xzf urw.tar.gz
+          tar -xjf dejavu.tar.bz2
+          place='${{ matrix.fonts }}'
+          base=${place%%/*}
+          folder="${!base//\\//}/${place#*/}"
+          mkdir -p "$folder"
+          cp urw-base35-fonts-*/fonts/*.otf dejavu-fonts-ttf-*/ttf/DejaVuSansMono*.ttf "$folder"
+        working-directory: ${{ runner.temp }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ runner.os }}-1.93.1-${{ hashFiles('Cargo.lock') }}
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # All of them, as these systems are not at hand to find the next failure.
+      - run: cargo test --locked --no-fail-fast
+
   # Also finds crates whose licences are missing from the package.
   package:
     runs-on: ubuntu-24.04

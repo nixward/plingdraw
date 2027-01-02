@@ -614,7 +614,7 @@ impl PlingDrawApp {
         };
         let title = self.start_path();
         let title = title.file_name().unwrap_or_default().to_string_lossy();
-        let parent = self.parent().as_ref().map(Parent::portal_name);
+        let parent = self.parent().as_ref().map(Parent::name);
         let job = Job {
             title: title.into_owned(),
             parent: parent.unwrap_or_default(),
@@ -640,7 +640,7 @@ impl PlingDrawApp {
             Err(TryRecvError::Empty) => return,
             Ok(Ok(printed)) => {
                 if printed {
-                    self.status_message = "Sent to the printer".to_owned();
+                    self.status_message = platform::PRINTED.to_owned();
                 }
                 None
             }

@@ -4,12 +4,11 @@
 //! copy, and one that it keeps locked. The system takes the lock away however the program ends, so
 //! a copy whose lock is free was left behind.
 
+use crate::platform;
 use crate::save::{Stamp, write_file};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
-use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -41,10 +40,9 @@ pub struct Copy {
 
 impl Copy {
     fn new(directory: &Path) -> io::Result<Self> {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(directory)?;
+        let mut builder = DirBuilder::new();
+        platform::make_directory_private(&mut builder);
+        builder.recursive(true).create(directory)?;
         for attempt in 0..100 {
             let now = SystemTime::now().duration_since(UNIX_EPOCH);
             let now = now.unwrap_or_default().as_nanos();
@@ -76,8 +74,7 @@ impl Copy {
     ) -> io::Result<()> {
         // The program that recovers it can be in another directory.
         let original = original.map(std::path::absolute).transpose()?;
-        let original = original.unwrap_or_default().into_os_string();
-        let mut record = original.into_vec();
+        let mut record = platform::path_to_bytes(&original.unwrap_or_default());
         if let Some(stamp) = stamp {
             record.push(0);
             record.extend(stamp.to_text().into_bytes());
@@ -115,7 +112,8 @@ impl Copy {
 
     fn recorded_original(&self) -> Option<PathBuf> {
         let path = self.record()?.split(|&b| b == 0).next()?.to_vec();
-        (!path.is_empty()).then(|| OsString::from_vec(path).into())
+        let path = Some(path).filter(|path| !path.is_empty())?;
+        platform::path_from_bytes(path)
     }
 
     fn record(&self) -> Option<Vec<u8>> {

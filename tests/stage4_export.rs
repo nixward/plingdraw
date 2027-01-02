@@ -238,8 +238,9 @@ fn ghostscript(file: &[u8]) -> Option<tiny_skia::Pixmap> {
 fn drawn_by(command: &mut Command, file: &[u8]) -> Option<tiny_skia::Pixmap> {
     let command = command.stdin(Stdio::piped()).stdout(Stdio::piped());
     let Ok(mut program) = command.spawn() else {
-        // Where tests are run automatically, it has to be there.
-        assert!(std::env::var_os("CI").is_none(), "no {command:?}");
+        // Where tests are run automatically on Linux, it has to be there.
+        let needed = cfg!(target_os = "linux") && std::env::var_os("CI").is_some();
+        assert!(!needed, "no {command:?}");
         eprintln!("{command:?} is not on this computer");
         return None;
     };

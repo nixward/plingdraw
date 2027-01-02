@@ -1,5 +1,6 @@
 //! Stage 4 Verification Tests:
 //! - The scale of the window on desktops that winit does not understand
+#![cfg(target_os = "linux")]
 
 use plingdraw::desktop_scale::{scale_to_set, zoom_after_change};
 use std::ffi::OsStr;

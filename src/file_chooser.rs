@@ -1,9 +1,7 @@
-//! The desktop's own windows for choosing files, which `rfd` asks `xdg-desktop-portal` or `zenity`
-//! for.
+//! The desktop's own windows for choosing files.
 
-use crate::portal;
+use crate::platform;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
@@ -19,24 +17,26 @@ pub enum ChooserError {
 pub struct Parent {
     /// Has the window in the form that `rfd` needs.
     dialog: rfd::FileDialog,
-    id: u32,
+    /// For [`crate::print::Job::parent`].
+    name: String,
 }
 
 impl Parent {
-    /// `None` if it is not a window of an X server.
+    /// `None` if the desktop cannot use it. On Linux it has to be a window of an X server.
     pub fn new(window: &(impl HasWindowHandle + HasDisplayHandle)) -> Option<Self> {
-        let id = match window.window_handle().ok()?.as_raw() {
-            RawWindowHandle::Xlib(window) => u32::try_from(window.window).ok()?,
-            RawWindowHandle::Xcb(window) => window.window.get(),
+        let name = match window.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Xlib(window) => format!("x11:{:x}", window.window),
+            RawWindowHandle::Xcb(window) => format!("x11:{:x}", window.window),
+            RawWindowHandle::Win32(_) | RawWindowHandle::AppKit(_) => String::new(),
             _ => return None,
         };
         let dialog = rfd::FileDialog::new().set_parent(window);
-        Some(Self { dialog, id })
+        Some(Self { dialog, name })
     }
 
-    /// Its name for the portal.
-    pub fn portal_name(&self) -> String {
-        format!("x11:{:x}", self.id)
+    /// Its name for `xdg-desktop-portal`, or nothing where there is none.
+    pub fn name(&self) -> String {
+        self.name.clone()
     }
 }
 
@@ -74,8 +74,7 @@ pub fn ask_what_to_insert(request: &Request) -> Chosen {
 
 /// A window that starts in the folder of this file.
 fn dialog(request: &Request) -> Result<rfd::FileDialog, ChooserError> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    if !portal::has("org.freedesktop.portal.FileChooser") && !is_installed("zenity", &path) {
+    if !platform::can_choose_files() {
         return Err(ChooserError::Missing);
     }
     let parent = request.parent.as_ref();
@@ -86,11 +85,6 @@ fn dialog(request: &Request) -> Result<rfd::FileDialog, ChooserError> {
         Some(folder) => dialog.set_directory(folder),
         None => dialog,
     })
-}
-
-/// Whether a program is in one of the directories in `path`.
-fn is_installed(program: &str, path: &OsStr) -> bool {
-    std::env::split_paths(path).any(|directory| directory.join(program).is_file())
 }
 
 #[cfg(test)]
@@ -117,15 +111,7 @@ mod tests {
     #[test]
     fn the_portal_is_told_the_number_of_the_window() {
         let parent = Parent::new(&Window(0x2a0_0003)).unwrap();
-        assert_eq!(parent.portal_name(), "x11:2a00003");
+        assert_eq!(parent.name(), "x11:2a00003");
         assert!(Parent::new(&Window(0)).is_none());
-    }
-
-    #[test]
-    fn programs_are_found_in_any_directory_of_the_path() {
-        let source = concat!("/none:", env!("CARGO_MANIFEST_DIR"), "/src");
-        assert!(is_installed("lib.rs", source.as_ref()));
-        assert!(!is_installed("zenity", source.as_ref()));
-        assert!(!is_installed("lib.rs", "".as_ref()));
     }
 }

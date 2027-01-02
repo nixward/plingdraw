@@ -1,0 +1,89 @@
+//! Linux, with an X server.
+
+mod portal;
+mod print;
+
+pub(crate) use print::print;
+
+use crate::desktop_scale::{
+    SCALE_VARIABLE, is_chosen, read_settings, scale_to_set, watch_settings, zoom_after_change,
+};
+use eframe::egui;
+use std::ffi::OsStr;
+use std::process::Command;
+
+/// What the status bar says after printing.
+pub(crate) const PRINTED: &str = "Sent to the printer";
+
+/// Whether the desktop has a window for choosing files, which `rfd` asks the portal or `zenity`
+/// for.
+pub(crate) fn can_choose_files() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    portal::has("org.freedesktop.portal.FileChooser") || is_installed("zenity", &path)
+}
+
+/// Whether a program is in one of the directories in `path`.
+fn is_installed(program: &str, path: &OsStr) -> bool {
+    std::env::split_paths(path).any(|directory| directory.join(program).is_file())
+}
+
+/// The scale of the desktop, where winit needs help with it: see [`crate::desktop_scale`].
+pub struct Scale {
+    /// The user chose the scale.
+    chosen: bool,
+    /// What winit was given.
+    set: Option<f64>,
+}
+
+impl Scale {
+    /// Gives winit the scale. Call this before there are any other threads.
+    pub fn prepare() -> Self {
+        let present = std::env::var_os(SCALE_VARIABLE);
+        let set = scale_to_set(present.as_deref(), read_settings().as_deref());
+        if let Some(scale) = set {
+            // SAFETY: no other thread has been started yet.
+            unsafe { std::env::set_var(SCALE_VARIABLE, scale.to_string()) };
+        }
+        Self {
+            chosen: is_chosen(present.as_deref()),
+            set,
+        }
+    }
+
+    /// Changes the size of everything when the scale of the desktop changes.
+    pub fn follow(&self, ctx: egui::Context) {
+        if self.chosen {
+            return;
+        }
+        let set = self.set;
+        std::thread::spawn(move || {
+            // Without an X server there are no such settings.
+            let _ = watch_settings(|settings| {
+                if let Some(zoom) = zoom_after_change(set, settings) {
+                    ctx.set_zoom_factor(zoom);
+                    ctx.request_repaint();
+                }
+            });
+        });
+    }
+
+    /// Lets a new window find the scale itself and follow its changes, unless the user chose it.
+    pub fn forget(&self, command: &mut Command) {
+        if self.set.is_some() {
+            command.env_remove(SCALE_VARIABLE);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn programs_are_found_in_any_directory_of_the_path() {
+        let source = concat!("/none:", env!("CARGO_MANIFEST_DIR"), "/src");
+        assert!(is_installed("lib.rs", source.as_ref()));
+        assert!(!is_installed("zenity", source.as_ref()));
+        assert!(!is_installed("lib.rs", "".as_ref()));
+    }
+}

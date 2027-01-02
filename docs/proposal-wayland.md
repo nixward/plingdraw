@@ -44,7 +44,7 @@ even if there is also an X server, so that alone would change the default.
 | Area | Now | On Wayland |
 |---|---|---|
 | Dropping files (`src/app/files.rs`) | `winit` reports them | `winit` 0.30.13 only does this on X11. It needs a later version, or code of our own |
-| Copying drawings (`src/desktop_clipboard.rs`) | `X11Clipboard`, with `clipboard-rs` | It would still go through XWayland, which may not be reliable from a native window (*to check*). `clipboard-rs` has a `wayland` feature, but that needs a protocol which GNOME may not offer (*to check*) |
+| Copying drawings (`src/desktop_clipboard.rs`) | `SystemClipboard`, with `clipboard-rs` | It would still go through XWayland, which may not be reliable from a native window (*to check*). `clipboard-rs` has a `wayland` feature, but that needs a protocol which GNOME may not offer (*to check*) |
 | Scale (`src/desktop_scale.rs`) | Corrects the scale that `winit` finds under Xfce | Should be skipped, both at the start and when settings change. Wayland tells `winit` the scale |
 | Title bar | Drawn by the desktop | GNOME expects programs to draw their own. `winit` has a plain one, and a better one with its `wayland-csd-adwaita` feature (*to check*) |
 | Windows for files and printing | Desktop portals | Should work, but may not stay in front of the main window (*to check*) |

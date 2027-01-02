@@ -92,6 +92,8 @@ Claude Code is wired to **two complementary MCP servers** in this workspace:
 - Support opening & saving native DrawFiles (`.aff` / `,aff`), and copy/paste.
 - **Tests:** the `tests/stage4_*.rs` files (edit commands, undo and redo, hit-testing, and saving and opening again).
 
+- What differs between Linux, Windows and macOS is in `src/platform.rs` and `src/platform/`, with the same items for each system. Keep `cfg(target_os)` out of other files where possible.
+
 ### Stage 5 — Live Parity Verification Against `!Draw` in RPCEmu Extended
 - Done: a file with every type of object, saved by the port, loads in the live `!Draw` with no errors and keeps its contents. The steps to repeat it are in `docs/re-draw-binary.md`.
 - Cross-verify files created/edited in `plingdraw` by writing them into `HostFS` (`riscos_write_file` / host copy with `,aff` suffix), opening them in RISC OS `!Draw` inside RPCEmu Extended, and checking `riscos_screenshot()` + zero errors!

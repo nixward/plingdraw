@@ -176,6 +176,7 @@ fn stage4_a_file_is_replaced_completely_or_not_at_all() {
     assert_eq!(folder.files(), ["a.aff", "b.aff"], "nothing left behind");
 }
 
+#[cfg(unix)]
 #[test]
 fn stage4_files_are_saved_through_links_and_with_any_name_and_directory() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};

@@ -1,0 +1,2 @@
+# Files are the same on every system. Git on Windows would otherwise change the line ends.
+* -text

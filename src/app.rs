@@ -27,8 +27,9 @@ use crate::paper::{PaperSize, Printer};
 use crate::path_edit::PointKind;
 use crate::path_entry::{Coord, PathTool};
 use crate::path_menu::{MenuEntry, entered_units};
+use crate::platform;
 use crate::point_tool::{PointTool, selected_path};
-use crate::print::{self, Job, PrintError};
+use crate::print::{Job, PrintError};
 use crate::recovery::{self, Recovery};
 use crate::render::{render_grid, render_in_bands, render_objects, render_paper_limits};
 use crate::save::{self, Stamp};
@@ -334,7 +335,7 @@ impl Default for Files {
             save_as: None,
             export: None,
             exporting: None,
-            print: Arc::new(print::print),
+            print: Arc::new(platform::print),
             printing: None,
             ask_what_to_open: Arc::new(ask_what_to_open),
             ask_what_to_insert: Arc::new(ask_what_to_insert),

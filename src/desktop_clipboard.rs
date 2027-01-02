@@ -53,17 +53,17 @@ pub trait DesktopClipboard {
     fn drawing(&mut self) -> Option<Vec<u8>>;
 }
 
-/// The clipboard of an X server.
-pub struct X11Clipboard(ClipboardContext);
+/// The clipboard of the desktop.
+pub struct SystemClipboard(ClipboardContext);
 
-impl X11Clipboard {
-    /// `None` without an X server.
+impl SystemClipboard {
+    /// `None` if there is none, as on Linux without an X server.
     pub fn new() -> Option<Self> {
         ClipboardContext::new().ok().map(Self)
     }
 }
 
-impl DesktopClipboard for X11Clipboard {
+impl DesktopClipboard for SystemClipboard {
     fn set(&mut self, copied: Copied) -> bool {
         let files = copied.files.into_iter();
         let files = files.map(|(kind, file)| ClipboardContent::Other(kind.to_owned(), file));

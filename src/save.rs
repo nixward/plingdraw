@@ -8,6 +8,7 @@ use crate::fonts::DrawingFonts;
 use crate::history::Tool;
 use crate::object_type::{TAGGED, TEXT_AREA};
 use crate::path_entry::PathTool;
+use crate::platform;
 use crate::selection::selectable_bbox;
 use crate::shape_entry::ShapeTool;
 use crate::text_area::uses_font;
@@ -16,7 +17,6 @@ use crate::view::View;
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Seek, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -124,11 +124,12 @@ impl Stamp {
 
     fn new(file: &fs::Metadata) -> Option<Self> {
         let modified: SystemTime = file.modified().ok()?;
+        let (device, inode) = platform::file_identity(file);
         Some(Self {
             modified: modified.duration_since(UNIX_EPOCH).unwrap_or_default(),
             length: file.len(),
-            device: file.dev(),
-            inode: file.ino(),
+            device,
+            inode,
         })
     }
 
@@ -265,7 +266,7 @@ fn create(path: &Path, replaces: bool) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     if replaces {
-        options.mode(0o600);
+        platform::make_file_private(&mut options);
     }
     options.open(path)
 }
@@ -284,7 +285,7 @@ fn fill(
     Ok(Stamp::new(&file.metadata()?))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
