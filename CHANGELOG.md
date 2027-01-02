@@ -4,6 +4,7 @@
 
 ### Added
 
+- It runs on Windows, where Print opens the page in another program.
 - The options `--help` and `--version`.
 - Saving asks first if another program has changed the file.
 - A drag with the middle button moves the view. The wheel does nothing while it is pressed.

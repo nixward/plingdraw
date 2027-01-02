@@ -1099,7 +1099,7 @@ port. The entries are in the File menu, and use the same window for choosing a f
 
 ## Printing
 
-Implemented in `src/platform/linux/print.rs` and `PlingDrawApp::print` in `src/app/files.rs`. `!Draw` prints the page inside the outer paper limits
+Implemented in `src/platform/linux/print.rs`, `src/platform/pdf_viewer.rs` for other systems, and `PlingDrawApp::print` in `src/app/files.rs`. `!Draw` prints the page inside the outer paper limits
 through the printer driver, after its `printerInfo` window has asked for the number of copies. In the port:
 
 - `^P` makes a PDF of that page at its real size. Objects outside it are not printed.

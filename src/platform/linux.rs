@@ -10,10 +10,27 @@ use crate::desktop_scale::{
 };
 use eframe::egui;
 use std::ffi::OsStr;
+use std::path::PathBuf;
 use std::process::Command;
 
 /// What the status bar says after printing.
 pub(crate) const PRINTED: &str = "Sent to the printer";
+
+/// Where programs keep what does not belong to a document: `$XDG_STATE_HOME`, usually
+/// `~/.local/state`.
+pub(crate) fn state_directory() -> Option<PathBuf> {
+    let set = |name| {
+        let path = PathBuf::from(std::env::var_os(name)?);
+        // The standard says to ignore ones that are not absolute.
+        path.is_absolute().then_some(path)
+    };
+    set("XDG_STATE_HOME").or_else(|| Some(set("HOME")?.join(".local/state")))
+}
+
+/// The name on the clipboard for a media type.
+pub(crate) fn clipboard_name(media_type: &'static str) -> &'static str {
+    media_type
+}
 
 /// Whether the desktop has a window for choosing files, which `rfd` asks the portal or `zenity`
 /// for.

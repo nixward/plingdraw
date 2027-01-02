@@ -20,6 +20,11 @@ mod unix;
 #[cfg(unix)]
 pub use unix::*;
 
+#[cfg(windows)]
+mod pdf_viewer;
+#[cfg(windows)]
+pub(crate) use pdf_viewer::*;
+
 /// winit finds the scale of the desktop by itself, and follows its changes.
 #[cfg(not(target_os = "linux"))]
 pub struct Scale;

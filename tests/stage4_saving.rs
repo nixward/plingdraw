@@ -870,6 +870,11 @@ fn stage4_the_page_inside_the_paper_limits_is_printed() {
         answers.lock().unwrap().pop().unwrap()
     });
     let print = |driver: &mut Driver| driver.key(Key::P, Modifiers::CTRL);
+    let printed = if cfg!(target_os = "linux") {
+        "Sent to the printer"
+    } else {
+        "The page is open in another program, which can print it"
+    };
     print(&mut driver);
     driver.frames();
     assert!(driver.shows("Nothing to print"));
@@ -877,7 +882,7 @@ fn stage4_the_page_inside_the_paper_limits_is_printed() {
 
     driver.type_line("on paper");
     print(&mut driver);
-    driver.wait_for(|driver| driver.shows("Sent to the printer"));
+    driver.wait_for(|driver| driver.shows(printed));
     let job = jobs.try_recv().unwrap();
     assert!(driver.app.is_modified(), "printing is not saving");
     assert_eq!(job.title, "DrawFile.aff");
@@ -900,7 +905,7 @@ fn stage4_the_page_inside_the_paper_limits_is_printed() {
     print(&mut driver);
     std::thread::sleep(Duration::from_millis(50));
     driver.frames();
-    assert!(driver.shows("Sent to the printer"));
+    assert!(driver.shows(printed));
     print(&mut driver);
     driver.wait_for(|driver| driver.shows("Cannot print: no paper"));
 }

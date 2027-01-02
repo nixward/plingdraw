@@ -5,6 +5,7 @@
 use crate::drawfile::{DrawDocument, DrawObject};
 use crate::export::Format;
 use crate::fonts::DrawingFonts;
+use crate::platform;
 use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext};
 
 /// The type of a DrawFile, as `packaging/plingdraw.xml` tells the desktop.
@@ -66,7 +67,9 @@ impl SystemClipboard {
 impl DesktopClipboard for SystemClipboard {
     fn set(&mut self, copied: Copied) -> bool {
         let files = copied.files.into_iter();
-        let files = files.map(|(kind, file)| ClipboardContent::Other(kind.to_owned(), file));
+        let files = files.map(|(kind, file)| {
+            ClipboardContent::Other(platform::clipboard_name(kind).to_owned(), file)
+        });
         let text = ClipboardContent::Text(copied.text);
         self.0
             .set(std::iter::once(text).chain(files).collect())
@@ -78,12 +81,13 @@ impl DesktopClipboard for SystemClipboard {
     }
 
     fn drawing(&mut self) -> Option<Vec<u8>> {
+        let name = platform::clipboard_name(DRAWFILE);
         // Programs can answer with nothing if they do not have it.
         let has = self.0.available_formats().ok()?;
-        if !has.iter().any(|format| format == DRAWFILE) {
+        if !has.iter().any(|format| format == name) {
             return None;
         }
-        let file = self.0.get_buffer(DRAWFILE).ok()?;
+        let file = self.0.get_buffer(name).ok()?;
         (!file.is_empty()).then_some(file)
     }
 }

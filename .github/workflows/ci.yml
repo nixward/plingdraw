@@ -125,6 +125,38 @@ jobs:
           path: |
             target/debian/*.deb
             screen-*.png
+      - run: packaging/licenses.sh target/windows/third-party-licenses.txt x86_64-pc-windows-msvc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-licenses
+          path: target/windows
+
+  # A program that runs without being installed.
+  windows-package:
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rustup toolchain install 1.93.1 --profile minimal
+          rustup default 1.93.1
+      # With the C runtime in it, so that nothing else has to be installed.
+      - run: cargo build --release --locked
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-licenses
+          path: plingdraw
+      - run: cp target/release/plingdraw.exe LICENSE NOTICE README.md plingdraw
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plingdraw-windows
+          path: plingdraw
 
   dependencies:
     runs-on: ubuntu-24.04

@@ -1,11 +1,9 @@
 //! Windows.
 
-use crate::print::{Job, PrintError};
 use std::fs::{DirBuilder, Metadata, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-pub(crate) const PRINTED: &str = "";
+use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 
 /// Rust cannot read the number of a file yet. The time it was created is no use instead, as
 /// Windows gives a file that replaces another one the time of the old one.
@@ -33,6 +31,23 @@ pub(crate) fn can_choose_files() -> bool {
     true
 }
 
-pub(crate) fn print(_job: &Job) -> Result<bool, PrintError> {
-    Err(PrintError::Missing)
+/// Where programs keep what does not belong to a document: `%LOCALAPPDATA%`.
+pub(crate) fn state_directory() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+}
+
+/// The name on the clipboard for a media type. Programs on Windows do not agree about SVG, but
+/// this is the most common name for it.
+pub(crate) fn clipboard_name(media_type: &'static str) -> &'static str {
+    match media_type {
+        "image/png" => "PNG",
+        other => other,
+    }
+}
+
+/// Shows what the program prints, such as its options, in the terminal it was started from. A
+/// program with windows has none of its own.
+pub fn use_terminal() {
+    // SAFETY: it takes no pointers, and does nothing if there is no terminal.
+    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
 }

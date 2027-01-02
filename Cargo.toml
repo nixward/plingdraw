@@ -30,6 +30,10 @@ serde = "1"
 x11rb = { version = "0.13", default-features = false }
 zbus = { version = "6.12", default-features = false, features = ["default-rt", "proxy"] }
 
+[target.'cfg(windows)'.dependencies]
+opener = { version = "0.9", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
 [dev-dependencies]
 resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
 

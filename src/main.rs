@@ -1,3 +1,6 @@
+// Windows would otherwise open a terminal beside the window.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use plingdraw::app::PlingDrawApp;
 use plingdraw::desktop_clipboard::SystemClipboard;
 use plingdraw::platform::{self, Scale};
@@ -5,6 +8,9 @@ use plingdraw::recovery::{self, Recovery};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+
+/// `packaging/plingdraw.svg` at 256 by 256 pixels.
+const ICON: &[u8] = include_bytes!("../packaging/plingdraw.png");
 
 const USAGE: &str = "\
 Usage: plingdraw [file]
@@ -44,6 +50,7 @@ impl Request {
 }
 
 fn main() -> eframe::Result<()> {
+    platform::use_terminal();
     let initial_file = match Request::of(std::env::args_os().skip(1)) {
         Request::Open(file) => file,
         Request::Say(text) => {
@@ -56,10 +63,17 @@ fn main() -> eframe::Result<()> {
         }
     };
     let scale = Scale::prepare();
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1024.0, 768.0])
+        .with_title("plingdraw");
+    // The desktop file has it on Linux.
+    if cfg!(windows)
+        && let Ok(icon) = eframe::icon_data::from_png_bytes(ICON)
+    {
+        viewport = viewport.with_icon(icon);
+    }
     let native_options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1024.0, 768.0])
-            .with_title("plingdraw"),
+        viewport,
         ..Default::default()
     };
 

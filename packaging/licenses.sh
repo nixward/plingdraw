@@ -1,13 +1,15 @@
 #!/bin/bash
-# Writes the licences of the crates and fonts in the program to a file.
+# Writes the licences of the crates and fonts in the program to a file. The second argument is
+# the system that it is compiled for, if that is not Linux.
 #
 # Needs cargo-about: cargo install --locked cargo-about --features cli
 set -euo pipefail
-out=$(realpath -m "${1:?usage: licenses.sh OUTPUT}")
+out=$(realpath -m "${1:?usage: licenses.sh OUTPUT [TARGET]}")
 cd "$(dirname "$0")/.."
 
-target=x86_64-unknown-linux-gnu
-cargo about generate --locked packaging/licenses.hbs -o "$out"
+target=${2:-x86_64-unknown-linux-gnu}
+mkdir -p "$(dirname "$out")"
+cargo about generate --locked --target "$target" packaging/licenses.hbs -o "$out"
 
 # cargo-about writes a template without a name where it finds no copyright line. The licences of
 # these crates are added in full below.

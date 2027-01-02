@@ -1,6 +1,6 @@
 # plingdraw
 
-A vector drawing program for Linux that opens, edits and saves the drawings of `!Draw`, the drawing program of RISC OS.
+A vector drawing program for Linux and Windows that opens, edits and saves the drawings of `!Draw`, the drawing program of RISC OS.
 It works like `!Draw`, with the keys and menus of current Linux programs.
 
 ![A drawing of a house on a hill, with the roof selected](docs/screenshot.png)
@@ -32,6 +32,16 @@ cargo run --release -- drawing.aff
 
 It needs X11, or XWayland on a Wayland desktop. Drawings look best with the fonts that stand in for those of RISC OS:
 `sudo apt install fonts-urw-base35 fonts-dejavu-core`.
+
+### Windows
+
+`cargo run --release` works there too. CI also makes a program that runs without being installed, `plingdraw-windows`. It
+has not been tried on a real computer yet, and differs from Linux in these ways:
+
+- Print opens the page in the program that shows PDFs, to print it from there.
+- Times New Roman, Arial, Courier New and Symbol stand in for the fonts of RISC OS. Text in NewHall or Selwyn is drawn in
+  the system font, unless the [URW fonts](https://github.com/ArtifexSoftware/urw-base35-fonts) are installed.
+- Files are opened from the program or dropped on its window, as nothing tells Windows about DrawFiles.
 
 ## Use
 

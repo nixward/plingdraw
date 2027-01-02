@@ -18,15 +18,9 @@ pub const INTERVAL: f64 = 30.0;
 const COPY: &str = "aff";
 const LOCK: &str = "lock";
 
-/// Where the copies go: `$XDG_STATE_HOME/plingdraw/recovery`, usually in `~/.local/state`.
+/// Where the copies go: `~/.local/state/plingdraw/recovery` on Linux.
 pub fn directory() -> Option<PathBuf> {
-    let set = |name| {
-        let path = PathBuf::from(std::env::var_os(name)?);
-        // The standard says to ignore ones that are not absolute.
-        path.is_absolute().then_some(path)
-    };
-    let state = set("XDG_STATE_HOME").or_else(|| Some(set("HOME")?.join(".local/state")))?;
-    Some(state.join("plingdraw/recovery"))
+    Some(platform::state_directory()?.join("plingdraw/recovery"))
 }
 
 /// A copy, which no other program can use while this exists. The file stays unless it is deleted.

@@ -56,7 +56,13 @@ impl Underline {
 }
 
 /// Fonts that stand in for the system font.
-const SYSTEM_FONTS: &[&str] = &["DejaVu Sans Mono", "Liberation Mono", "Nimbus Mono PS"];
+const SYSTEM_FONTS: &[&str] = &[
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+    "Nimbus Mono PS",
+    "Menlo",
+    "Courier New",
+];
 
 /// What the characters in a font mean.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -70,10 +76,11 @@ enum Encoding {
 /// A RISC OS font family.
 struct RiscOsFamily {
     name: &'static str,
-    /// Fonts with the same widths, the best match first.
-    linux: &'static [&'static str],
+    /// Fonts with the same widths, the best match first. The last ones come with Windows, macOS or
+    /// Microsoft Office.
+    substitutes: &'static [&'static str],
     encoding: Encoding,
-    /// The RISC OS fonts have kerning pairs, so the Linux ones are used.
+    /// The RISC OS fonts have kerning pairs, so those of the substitutes are used.
     kerned: bool,
     /// Bottom and top of the box around every character, for an em of 1: medium, medium
     /// italic, bold and bold italic. From the headers of the `Outlines` files.
@@ -83,7 +90,7 @@ struct RiscOsFamily {
 const FAMILIES: [RiscOsFamily; 6] = [
     RiscOsFamily {
         name: "Trinity",
-        linux: &["Nimbus Roman", "Liberation Serif"],
+        substitutes: &["Nimbus Roman", "Liberation Serif", "Times New Roman"],
         encoding: Encoding::Latin1,
         kerned: true,
         extent: [
@@ -95,7 +102,7 @@ const FAMILIES: [RiscOsFamily; 6] = [
     },
     RiscOsFamily {
         name: "Homerton",
-        linux: &["Nimbus Sans", "Liberation Sans"],
+        substitutes: &["Nimbus Sans", "Liberation Sans", "Arial"],
         encoding: Encoding::Latin1,
         kerned: true,
         // The oblique fonts are the upright ones, slanted.
@@ -108,7 +115,7 @@ const FAMILIES: [RiscOsFamily; 6] = [
     },
     RiscOsFamily {
         name: "Corpus",
-        linux: &["Nimbus Mono PS", "Liberation Mono"],
+        substitutes: &["Nimbus Mono PS", "Liberation Mono", "Courier New"],
         encoding: Encoding::Latin1,
         kerned: false,
         extent: [
@@ -120,7 +127,7 @@ const FAMILIES: [RiscOsFamily; 6] = [
     },
     RiscOsFamily {
         name: "NewHall",
-        linux: &["C059"],
+        substitutes: &["C059", "Century Schoolbook"],
         encoding: Encoding::Latin1,
         kerned: false,
         extent: [
@@ -132,14 +139,14 @@ const FAMILIES: [RiscOsFamily; 6] = [
     },
     RiscOsFamily {
         name: "Selwyn",
-        linux: &["D050000L"],
+        substitutes: &["D050000L", "Zapf Dingbats"],
         encoding: Encoding::Symbol,
         kerned: false,
         extent: [(-0.144, 0.820); 4],
     },
     RiscOsFamily {
         name: "Sidney",
-        linux: &["Standard Symbols PS"],
+        substitutes: &["Standard Symbols PS", "Symbol"],
         encoding: Encoding::Symbol,
         kerned: false,
         extent: [(-0.294, 1.010); 4],
@@ -297,8 +304,14 @@ impl Font {
             bold |= part.eq_ignore_ascii_case("Bold");
             italic |= part.eq_ignore_ascii_case("Italic") || part.eq_ignore_ascii_case("Oblique");
         }
+        let file = installed(family.substitutes, bold, italic)?;
+        // Some versions of these fonts only have Unicode characters. Text would be invisible.
+        let codes = |file: &FontFile| file.characters(Encoding::Symbol, ['a'])[0].is_some();
+        if family.encoding == Encoding::Symbol && !codes(&file) {
+            return None;
+        }
         Some(Self {
-            file: installed(family.linux, bold, italic)?,
+            file,
             encoding: family.encoding,
             kerned: family.kerned,
             extent: family.extent[usize::from(bold) * 2 + usize::from(italic)],
