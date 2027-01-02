@@ -38,6 +38,7 @@ It needs X11, or XWayland on a Wayland desktop. Drawings look best with the font
 `cargo run --release` works there too. CI also makes a program that runs without being installed, `plingdraw-windows`. It
 has not been tried on a real computer yet, and differs from Linux in these ways:
 
+- Windows may warn about the program the first time, as it is not signed. More info, then Run anyway, starts it.
 - Print opens the page in the program that shows PDFs, to print it from there.
 - Times New Roman, Arial, Courier New and Symbol stand in for the fonts of RISC OS. Text in NewHall or Selwyn is drawn in
   the system font, unless the [URW fonts](https://github.com/ArtifexSoftware/urw-base35-fonts) are installed.

@@ -256,6 +256,20 @@ pixels in some screen modes, and whether rotating by hand follows a locked grid 
 - No version has been released yet.
 - Software centres get [screenshot.png](screenshot.png) from the main branch on GitHub.
 
+### Making a release
+
+1. In `CHANGELOG.md`, rename "Unreleased" to the version and the date, such as `## 0.1.0 - 2027-01-31`.
+2. Set the same version in `Cargo.toml`, and run `cargo check` so that `Cargo.lock` has it too.
+3. For the first release, replace "There is no download yet" in the README, and "No version has been released yet" above.
+4. Commit, and push `main`. When CI has passed, push a tag: `git tag -a v0.1.0 -m "plingdraw 0.1.0"`, then
+   `git push origin v0.1.0`.
+5. [release.yml](../.github/workflows/release.yml) runs the tests again, builds the packages and makes a draft of the release
+   with their checksums. It stops if the tag, `Cargo.toml` and the changelog do not agree.
+6. Look at the draft on GitHub, try the files, and publish it.
+
+The Windows program is not signed, and the macOS application is not signed with a developer account, so both systems may warn
+about them. `gh attestation verify FILE --repo nixward/plingdraw` shows that GitHub built a file from this repository.
+
 ## What has been checked
 
 | Compared with the live `!Draw` | Only read from its code |

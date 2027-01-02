@@ -1,0 +1,66 @@
+# Makes a draft of a release from a tag such as v0.1.0. Somebody has to look at it and publish it:
+# see "Making a release" in docs/development.md.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  # First, as the packages take much longer.
+  notes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: packaging/release-notes.sh "$GITHUB_REF_NAME" > notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: notes.md
+
+  # The same tests and packages as for any other change.
+  ci:
+    needs: notes
+    uses: ./.github/workflows/ci.yml
+
+  # The only job that can change anything on GitHub. It runs nothing from the repository.
+  draft:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect the files
+        run: |
+          shopt -s globstar failglob
+          version=${GITHUB_REF_NAME#v}
+          mkdir release
+          cp artifacts/package/**/*.deb release
+          cp artifacts/plingdraw-macos/*.zip "release/plingdraw-$version-macos-universal.zip"
+          folder=plingdraw-$version-windows-x86_64
+          mv artifacts/plingdraw-windows "$folder"
+          zip -r "release/$folder.zip" "$folder"
+          cd release
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
+      # Shows that they were made here from this tag: gh attestation verify FILE --repo OWNER/REPO
+      - uses: actions/attest@v4
+        with:
+          subject-checksums: release/SHA256SUMS
+      - run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "plingdraw ${GITHUB_REF_NAME#v}" --notes-file artifacts/release-notes/notes.md release/*
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
