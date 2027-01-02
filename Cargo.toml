@@ -3,7 +3,7 @@ name = "plingdraw"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.93"
-description = "Native Linux Rust vector drawing application inspired by and compatible with RISC OS !Draw"
+description = "Rust vector drawing application inspired by and compatible with RISC OS !Draw"
 license = "Apache-2.0"
 repository = "https://github.com/nixward/plingdraw"
 
@@ -30,8 +30,20 @@ serde = "1"
 x11rb = { version = "0.13", default-features = false }
 zbus = { version = "6.12", default-features = false, features = ["default-rt", "proxy"] }
 
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(not(target_os = "linux"))'.dependencies]
 opener = { version = "0.9", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSArray", "NSNotification", "NSString", "NSURL",
+    "objc2-core-services",
+] }
+
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [dev-dependencies]

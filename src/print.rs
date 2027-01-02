@@ -16,8 +16,6 @@ pub enum PrintError {
     /// The program that asks the user stopped.
     #[error("no answer")]
     NoAnswer,
-    #[error("that does not work on this system yet")]
-    Missing,
 }
 
 /// A page to print.

@@ -130,6 +130,11 @@ jobs:
         with:
           name: windows-licenses
           path: target/windows
+      - run: packaging/licenses.sh target/macos/third-party-licenses.txt aarch64-apple-darwin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-licenses
+          path: target/macos
 
   # A program that runs without being installed.
   windows-package:
@@ -157,6 +162,26 @@ jobs:
         with:
           name: plingdraw-windows
           path: plingdraw
+
+  # Signed only for the computer that makes it: see packaging/macos/build-app.sh.
+  macos-package:
+    needs: package
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rustup toolchain install 1.93.1 --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default 1.93.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-licenses
+          path: licenses
+      - run: packaging/macos/build-app.sh licenses/third-party-licenses.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plingdraw-macos
+          path: target/macos/*.zip
 
   dependencies:
     runs-on: ubuntu-24.04

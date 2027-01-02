@@ -169,6 +169,11 @@ const POINT_SHORTCUTS: &[(Modifiers, Key, MenuEntry)] = &[
     (SHIFT, Key::F5, MenuEntry::SnapToGrid),
 ];
 
+/// Whether Ctrl is held, or Cmd on macOS. Ctrl works there too, for the function keys.
+pub(crate) fn has_ctrl(modifiers: Modifiers) -> bool {
+    modifiers.ctrl || modifiers.mac_cmd
+}
+
 /// The command for a key, with exactly these modifiers.
 pub fn command(modifiers: Modifiers, key: Key) -> Option<Command> {
     find(SHORTCUTS, modifiers, key)
@@ -180,7 +185,11 @@ pub fn point_entry(modifiers: Modifiers, key: Key) -> Option<MenuEntry> {
 }
 
 fn find<T: Copy>(table: &[(Modifiers, Key, T)], modifiers: Modifiers, key: Key) -> Option<T> {
-    let held = |m: Modifiers| (m.ctrl, m.shift, m.alt);
+    // macOS has shortcuts of its own with both, such as Ctrl+Cmd+F.
+    if modifiers.ctrl && modifiers.mac_cmd {
+        return None;
+    }
+    let held = |m: Modifiers| (has_ctrl(m), m.shift, m.alt);
     table
         .iter()
         .find(|(m, k, _)| *k == key && held(*m) == held(modifiers))
@@ -207,7 +216,11 @@ pub fn point_key_name(entry: MenuEntry) -> Option<String> {
 
 fn first_key<T: PartialEq>(table: &[(Modifiers, Key, T)], wanted: T) -> Option<String> {
     let (modifiers, key, _) = table.iter().find(|(_, _, found)| *found == wanted)?;
-    let ctrl = if modifiers.ctrl { "Ctrl+" } else { "" };
+    let ctrl = match modifiers.ctrl {
+        true if cfg!(target_os = "macos") => "Cmd+",
+        true => "Ctrl+",
+        false => "",
+    };
     let shift = if modifiers.shift { "Shift+" } else { "" };
     Some(format!("{ctrl}{shift}{}", key.name()))
 }
@@ -225,5 +238,16 @@ mod tests {
                 "{modifiers:?} {key:?}"
             );
         }
+    }
+
+    #[test]
+    fn cmd_is_ctrl_on_macos() {
+        // As `egui` reports it there.
+        let cmd = Modifiers::MAC_CMD | Modifiers::COMMAND;
+        assert_eq!(command(cmd, Key::S), Some(Command::Save));
+        assert_eq!(command(cmd | SHIFT, Key::Z), Some(Command::Redo));
+        assert_eq!(command(CTRL, Key::F4), Some(Command::Front));
+        assert_eq!(command(cmd | CTRL, Key::F), None);
+        assert_eq!(command(NONE, Key::S), None);
     }
 }

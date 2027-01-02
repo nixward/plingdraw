@@ -15,7 +15,12 @@ cargo about generate --locked --target "$target" packaging/licenses.hbs -o "$out
 # these crates are added in full below.
 unnamed=$(awk '/^Used by:/ { names = "" } /^    [^ ]+ [0-9][^ ]*$/ { names = names $1 " " }
     /<copyright holders>/ { printf "%s", names }' "$out")
-if [[ $unnamed != "dpi harfrust harfrust libm " ]]; then
+case $target in
+    *-apple-darwin) known="block2 block2 dispatch dpi harfrust harfrust libm objc-sys objc2-app-kit
+        objc2-encode objc2-foundation objc2-foundation objc2 objc2 " ;;
+    *) known="dpi harfrust harfrust libm " ;;
+esac
+if [[ $(echo $unnamed) != $(echo $known) ]]; then
     echo "Crates without a copyright line have changed: $unnamed" >&2
     exit 1
 fi
@@ -40,6 +45,11 @@ add "Licence of libm, which dpi also contains part of" "$libm/LICENSE.txt"
 # The crate only has a link to a file that is not in it. This is from its repository, where 0.5.2 and
 # 0.7.0 have the same one.
 add "Licence of harfrust" packaging/harfrust-LICENSE
+if [[ $target == *-apple-darwin ]]; then
+    # The same for these. The repository of dispatch has no licence either, only MIT in its Cargo.toml.
+    add "Licence of block2, objc-sys and the objc2 crates, and of dispatch by Steven Sheldon" \
+        packaging/macos/objc2-LICENSE
+fi
 
 # cargo-about misses some of these, and the copyright lines that are only in the fonts.
 fonts=$(source_of epaint_default_fonts)/fonts

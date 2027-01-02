@@ -5,7 +5,7 @@
 use egui::{
     Event, Key, Modifiers, PointerButton, Pos2, ViewportCommand, ViewportEvent, ViewportId,
 };
-use plingdraw::app::PlingDrawApp;
+use plingdraw::app::{PlingDrawApp, SystemRequest};
 use plingdraw::drawfile::{DrawDocument, DrawObject, FontEntry};
 use plingdraw::export::Format;
 use plingdraw::file_chooser::{ChooserError, Request};
@@ -916,7 +916,7 @@ fn stage4_another_window_leaves_the_drawing_alone() {
     let (opened, windows) = channel();
     driver
         .app
-        .set_open_window(move || opened.send(()).map_err(std::io::Error::other));
+        .set_open_window(move |_| opened.send(()).map_err(std::io::Error::other));
     driver.type_line("unfinished");
     driver.key(Key::N, Modifiers::CTRL | Modifiers::SHIFT);
     driver.choose("File");
@@ -929,6 +929,40 @@ fn stage4_another_window_leaves_the_drawing_alone() {
     driver.frames();
     let error = |(text, _): &(String, egui::Rect)| text.starts_with("Cannot open a window");
     assert!(driver.labels.iter().any(error));
+}
+
+#[test]
+fn stage4_files_that_the_system_opens_do_not_replace_a_drawing() {
+    let sign = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/draw147_caps.aff");
+    let mut driver = Driver::new(None);
+    let (opened, windows) = channel();
+    driver.app.set_open_window(move |file| {
+        let file = file.map(Path::to_path_buf);
+        opened.send(file).map_err(std::io::Error::other)
+    });
+    let (system, requests) = channel();
+    driver.app.set_requests(requests);
+
+    // The first one takes the place of the new drawing, and the next has its own window.
+    for _ in 0..2 {
+        system.send(SystemRequest::Open(sign.clone())).unwrap();
+    }
+    driver.frames();
+    let title = ViewportCommand::Title("draw147_caps.aff - plingdraw".to_owned());
+    assert!(driver.commands.contains(&title));
+    assert_eq!(windows.try_iter().collect::<Vec<_>>(), [Some(sign.clone())]);
+
+    // Typing is a change, which is not lost without asking.
+    driver.type_line("unsaved");
+    system.send(SystemRequest::Quit).unwrap();
+    system.send(SystemRequest::Open(sign.clone())).unwrap();
+    driver.frames();
+    assert!(driver.shows("Discard"));
+    assert!(!driver.commands.contains(&ViewportCommand::Close));
+    assert_eq!(windows.try_iter().count(), 0, "after the answer");
+    driver.choose("Cancel");
+    driver.frames();
+    assert_eq!(windows.try_iter().count(), 1);
 }
 
 #[test]

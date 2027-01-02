@@ -506,7 +506,12 @@ fn stage4_the_object_menu_groups_justifies_and_blends() {
     driver.choose("Group");
     assert_eq!(driver.corners(), [BOXES[0]]);
     driver.choose("Object");
-    driver.choose("Justify  Ctrl+J");
+    let ctrl = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Ctrl"
+    };
+    driver.choose(&format!("Justify  {ctrl}+J"));
     driver.choose("Bottom");
     driver.key(CTRL, Key::U);
     let bottom = BOXES[0].1;

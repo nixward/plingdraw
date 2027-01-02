@@ -192,7 +192,7 @@ enum Exporting {
 type Print = dyn Fn(&Job) -> Result<bool, PrintError> + Send + Sync;
 
 /// Opens an empty window.
-type OpenWindow = dyn Fn() -> std::io::Result<()>;
+type OpenWindow = dyn Fn(Option<&Path>) -> std::io::Result<()>;
 
 /// What was last copied in this window.
 struct Clipboard {
@@ -307,6 +307,13 @@ fn viewport_id(window: u32) -> ViewportId {
     }
 }
 
+/// What the system can ask a program to do while it runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SystemRequest {
+    Open(PathBuf),
+    Quit,
+}
+
 /// Asking the user for files, and what to do with the answers.
 struct Files {
     /// The window in which the user was asked for a file.
@@ -407,6 +414,7 @@ pub struct PlingDrawApp {
     /// How many times something was copied.
     copies: u32,
     open_window: Option<Box<OpenWindow>>,
+    requests: Option<Receiver<SystemRequest>>,
     last_justify: Justify,
     /// The number in the Interpolate and Grade menus.
     gradations: u32,
@@ -459,6 +467,7 @@ impl Default for PlingDrawApp {
             desktop_clipboard: None,
             copies: 0,
             open_window: None,
+            requests: None,
             last_justify: Justify::Left,
             gradations: 8,
             transforms: TRANSFORMS.map(|(_, _, _, start)| start.to_owned()),
@@ -564,9 +573,46 @@ impl PlingDrawApp {
         self.document.has_objects()
     }
 
-    /// Says how to open another window. Without this, the menu entry is grey.
-    pub fn set_open_window(&mut self, open: impl Fn() -> std::io::Result<()> + 'static) {
+    /// Says how to open another window, with a file or a new drawing. Without this, the menu entry
+    /// is grey.
+    pub fn set_open_window(
+        &mut self,
+        open: impl Fn(Option<&Path>) -> std::io::Result<()> + 'static,
+    ) {
         self.open_window = Some(Box::new(open));
+    }
+
+    /// Says where requests from the system come from.
+    pub fn set_requests(&mut self, requests: Receiver<SystemRequest>) {
+        self.requests = Some(requests);
+    }
+
+    /// Does what the system asked for, once the user has answered any question.
+    fn answer_requests(&mut self, ctx: &egui::Context) {
+        while !self.has_prompt()
+            && let Some(Ok(request)) = self.requests.as_ref().map(Receiver::try_recv)
+        {
+            let path = match request {
+                SystemRequest::Quit => {
+                    self.ask_to_leave(ctx, Leaving::Quit);
+                    continue;
+                }
+                SystemRequest::Open(path) => path,
+            };
+            let is_used =
+                self.is_modified() || self.has_objects() || self.document.path().is_some();
+            if is_used && self.open_window.is_some() {
+                self.open_window(Some(&path));
+            } else {
+                self.ask_to_leave(ctx, Leaving::Open(path));
+            }
+        }
+    }
+
+    fn open_window(&mut self, file: Option<&Path>) {
+        if let Some(Err(error)) = self.open_window.as_ref().map(|open| open(file)) {
+            self.status_message = format!("Cannot open a window: {error}");
+        }
     }
 
     /// Shares copied objects with other programs, and pastes those of other windows.
@@ -668,6 +714,7 @@ impl PlingDrawApp {
             }
             self.close_window(ctx);
         }
+        self.answer_requests(ctx);
         self.update_title(ctx);
         // A prompt gets all the keys.
         let tab = !self.has_prompt() && self.keys(ctx);

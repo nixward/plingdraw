@@ -1,7 +1,7 @@
 # plingdraw
 
-A vector drawing program for Linux and Windows that opens, edits and saves the drawings of `!Draw`, the drawing program of RISC OS.
-It works like `!Draw`, with the keys and menus of current Linux programs.
+A vector drawing program for Linux, Windows and macOS that opens, edits and saves the drawings of `!Draw`, the drawing program of RISC OS.
+It works like `!Draw`, with the keys and menus of current programs.
 
 ![A drawing of a house on a hill, with the roof selected](docs/screenshot.png)
 
@@ -42,6 +42,18 @@ has not been tried on a real computer yet, and differs from Linux in these ways:
 - Times New Roman, Arial, Courier New and Symbol stand in for the fonts of RISC OS. Text in NewHall or Selwyn is drawn in
   the system font, unless the [URW fonts](https://github.com/ArtifexSoftware/urw-base35-fonts) are installed.
 - Files are opened from the program or dropped on its window, as nothing tells Windows about DrawFiles.
+
+### macOS
+
+`cargo run --release` works there too, and [build-app.sh](packaging/macos/build-app.sh) makes an application, which CI does
+as `plingdraw-macos`. It has not been tried on a real Mac yet. The first time, macOS has to be told to open it, in
+System Settings under Privacy & Security, unless it was signed with a developer account.
+
+- Cmd takes the place of Ctrl in the keys.
+- Print opens the page in Preview, to print it from there.
+- Times New Roman, Arial and Courier New stand in for the fonts of RISC OS. Text in NewHall, Selwyn or Sidney may be drawn in
+  the system font, unless the [URW fonts](https://github.com/ArtifexSoftware/urw-base35-fonts) are installed.
+- Files open from the Finder. Those that end in `,aff` have to be dropped on the icon of the application.
 
 ## Use
 

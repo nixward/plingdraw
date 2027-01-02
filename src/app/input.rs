@@ -14,7 +14,7 @@ impl PlingDrawApp {
         for event in events {
             let is_tab = matches!(
                 event,
-                Event::Key { key: Key::Tab, pressed: true, modifiers, .. } if !modifiers.ctrl
+                Event::Key { key: Key::Tab, pressed: true, modifiers, .. } if !shortcuts::has_ctrl(modifiers)
             );
             // The prompt may have been opened by the key before.
             if self.has_prompt() || !self.key(ctx, &event, in_box) {
@@ -54,7 +54,7 @@ impl PlingDrawApp {
                 modifiers,
                 ..
             } => {
-                if !in_box && !modifiers.ctrl {
+                if !in_box && !shortcuts::has_ctrl(*modifiers) {
                     match key {
                         Key::Tab => {
                             self.set_tool(Tool::Text);
@@ -100,11 +100,7 @@ impl PlingDrawApp {
     pub(super) fn run(&mut self, ctx: &egui::Context, command: Command) {
         match command {
             Command::New => self.ask_to_leave(ctx, Leaving::New),
-            Command::NewWindow => {
-                if let Some(Err(error)) = self.open_window.as_ref().map(|open| open()) {
-                    self.status_message = format!("Cannot open a window: {error}");
-                }
-            }
+            Command::NewWindow => self.open_window(None),
             Command::NewView => self.new_view(),
             Command::CloseWindow => self.close_window(ctx),
             Command::Open => self.open(ctx),
@@ -193,7 +189,7 @@ impl PlingDrawApp {
                 pressed: true,
                 modifiers,
                 ..
-            } if !modifiers.ctrl => match key {
+            } if !shortcuts::has_ctrl(*modifiers) => match key {
                 Key::Backspace | Key::Delete => self.text.delete_char(),
                 Key::Enter => {
                     let line = self.text.new_line(&self.document.fonts);

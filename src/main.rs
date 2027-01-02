@@ -3,10 +3,10 @@
 
 use plingdraw::app::PlingDrawApp;
 use plingdraw::desktop_clipboard::SystemClipboard;
-use plingdraw::platform::{self, Scale};
+use plingdraw::platform::{self, Requests, Scale};
 use plingdraw::recovery::{self, Recovery};
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// `packaging/plingdraw.svg` at 256 by 256 pixels.
@@ -63,6 +63,7 @@ fn main() -> eframe::Result<()> {
         }
     };
     let scale = Scale::prepare();
+    let requests = Requests::listen();
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([1024.0, 768.0])
         .with_title("plingdraw");
@@ -71,6 +72,9 @@ fn main() -> eframe::Result<()> {
         && let Ok(icon) = eframe::icon_data::from_png_bytes(ICON)
     {
         viewport = viewport.with_icon(icon);
+    } else if cfg!(target_os = "macos") {
+        // An empty one leaves that of the application. Otherwise it would be that of `egui`.
+        viewport = viewport.with_icon(egui::IconData::default());
     }
     let native_options = eframe::NativeOptions {
         viewport,
@@ -89,7 +93,10 @@ fn main() -> eframe::Result<()> {
             if let Some(directory) = recovery::directory() {
                 app.set_recovery(Recovery::new(directory));
             }
-            app.set_open_window(move || open_window(&scale));
+            app.set_open_window(move |file| open_window(&scale, file));
+            if let Some(requests) = requests {
+                app.set_requests(requests.connect(&cc.egui_ctx));
+            }
             Ok(Box::new(app))
         }),
     )
@@ -97,8 +104,11 @@ fn main() -> eframe::Result<()> {
 
 /// Starts the program again. Each window is a program of its own, so an error in one does not
 /// lose the drawings in the others.
-fn open_window(scale: &Scale) -> std::io::Result<()> {
+fn open_window(scale: &Scale, file: Option<&Path>) -> std::io::Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
+    if let Some(file) = file {
+        command.arg("--").arg(file);
+    }
     scale.forget(&mut command);
     platform::detach(&mut command);
     let mut window = command.stdin(Stdio::null()).spawn()?;
