@@ -5,10 +5,10 @@ mod print;
 
 pub(crate) use print::print;
 
+use crate::app::PlingDrawApp;
 use crate::desktop_scale::{
     SCALE_VARIABLE, is_chosen, read_settings, scale_to_set, watch_settings, zoom_after_change,
 };
-use eframe::egui;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Command;
@@ -44,35 +44,35 @@ fn is_installed(program: &str, path: &OsStr) -> bool {
     std::env::split_paths(path).any(|directory| directory.join(program).is_file())
 }
 
-/// The scale of the desktop, where winit needs help with it: see [`crate::desktop_scale`].
-pub struct Scale {
+/// Helps winit with the scale of the desktop: see [`crate::desktop_scale`].
+pub struct Desktop {
     /// The user chose the scale.
-    chosen: bool,
-    /// What winit was given.
-    set: Option<f64>,
+    scale_is_chosen: bool,
+    /// The scale that winit was given.
+    scale: Option<f64>,
 }
 
-impl Scale {
+impl Desktop {
     /// Gives winit the scale. Call this before there are any other threads.
     pub fn prepare() -> Self {
         let present = std::env::var_os(SCALE_VARIABLE);
-        let set = scale_to_set(present.as_deref(), read_settings().as_deref());
-        if let Some(scale) = set {
+        let scale = scale_to_set(present.as_deref(), read_settings().as_deref());
+        if let Some(scale) = scale {
             // SAFETY: no other thread has been started yet.
             unsafe { std::env::set_var(SCALE_VARIABLE, scale.to_string()) };
         }
         Self {
-            chosen: is_chosen(present.as_deref()),
-            set,
+            scale_is_chosen: is_chosen(present.as_deref()),
+            scale,
         }
     }
 
     /// Changes the size of everything when the scale of the desktop changes.
-    pub fn follow(&self, ctx: egui::Context) {
-        if self.chosen {
+    pub fn connect(&mut self, ctx: &egui::Context, _app: &mut PlingDrawApp) {
+        if self.scale_is_chosen {
             return;
         }
-        let set = self.set;
+        let (ctx, set) = (ctx.clone(), self.scale);
         std::thread::spawn(move || {
             // Without an X server there are no such settings.
             let _ = watch_settings(|settings| {
@@ -85,10 +85,11 @@ impl Scale {
     }
 
     /// Lets a new window find the scale itself and follow its changes, unless the user chose it.
-    pub fn forget(&self, command: &mut Command) {
-        if self.set.is_some() {
+    pub fn prepare_window(&self, command: &mut Command) {
+        if self.scale.is_some() {
             command.env_remove(SCALE_VARIABLE);
         }
+        super::unix::detach(command);
     }
 }
 

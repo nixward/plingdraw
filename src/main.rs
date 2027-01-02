@@ -3,7 +3,7 @@
 
 use plingdraw::app::PlingDrawApp;
 use plingdraw::desktop_clipboard::SystemClipboard;
-use plingdraw::platform::{self, Requests, Scale};
+use plingdraw::platform::{self, Desktop};
 use plingdraw::recovery::{self, Recovery};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -62,8 +62,7 @@ fn main() -> eframe::Result<()> {
             std::process::exit(2);
         }
     };
-    let scale = Scale::prepare();
-    let requests = Requests::listen();
+    let mut desktop = Desktop::prepare();
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([1024.0, 768.0])
         .with_title("plingdraw");
@@ -85,7 +84,6 @@ fn main() -> eframe::Result<()> {
         "plingdraw",
         native_options,
         Box::new(move |cc| {
-            scale.follow(cc.egui_ctx.clone());
             let mut app = PlingDrawApp::new(initial_file.as_deref());
             if let Some(clipboard) = SystemClipboard::new() {
                 app.set_desktop_clipboard(clipboard);
@@ -93,10 +91,8 @@ fn main() -> eframe::Result<()> {
             if let Some(directory) = recovery::directory() {
                 app.set_recovery(Recovery::new(directory));
             }
-            app.set_open_window(move |file| open_window(&scale, file));
-            if let Some(requests) = requests {
-                app.set_requests(requests.connect(&cc.egui_ctx));
-            }
+            desktop.connect(&cc.egui_ctx, &mut app);
+            app.set_open_window(move |file| open_window(&desktop, file));
             Ok(Box::new(app))
         }),
     )
@@ -104,13 +100,12 @@ fn main() -> eframe::Result<()> {
 
 /// Starts the program again. Each window is a program of its own, so an error in one does not
 /// lose the drawings in the others.
-fn open_window(scale: &Scale, file: Option<&Path>) -> std::io::Result<()> {
+fn open_window(desktop: &Desktop, file: Option<&Path>) -> std::io::Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
     if let Some(file) = file {
         command.arg("--").arg(file);
     }
-    scale.forget(&mut command);
-    platform::detach(&mut command);
+    desktop.prepare_window(&mut command);
     let mut window = command.stdin(Stdio::null()).spawn()?;
     // Until somebody waits for it, a closed window would stay in the list of programs.
     std::thread::spawn(move || window.wait());

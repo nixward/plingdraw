@@ -1,6 +1,6 @@
 //! macOS.
 
-use crate::app::SystemRequest;
+use crate::app::{PlingDrawApp, SystemRequest};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
@@ -10,6 +10,7 @@ use objc2_foundation::{
 };
 use std::cell::OnceCell;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 /// Where programs keep what does not belong to a document.
@@ -106,33 +107,11 @@ define_class!(
 );
 
 impl Handler {
-    fn send(&self, request: SystemRequest) {
-        // Nobody is waiting if the program is ending.
-        let _ = self.ivars().sender.send(request);
-        if let Some(ctx) = self.ivars().ctx.get() {
-            ctx.request_repaint();
-        }
-    }
-}
-
-/// What the system asks the program to do while it runs. macOS opens files in this way, also the
-/// one that the program is started for.
-pub struct Requests {
-    handler: Retained<Handler>,
-    receiver: Receiver<SystemRequest>,
-}
-
-impl Requests {
-    /// Starts to listen. Call this on the main thread, before there is a window.
-    ///
-    /// winit has a delegate of its own for the application, which does not handle any of this.
-    pub fn listen() -> Option<Self> {
-        let thread = MainThreadMarker::new()?;
-        let (sender, receiver) = channel();
+    fn listen(thread: MainThreadMarker, sender: Sender<SystemRequest>) -> Retained<Self> {
         let ctx = OnceCell::new();
-        let handler = Handler::alloc(thread).set_ivars(Receiving { sender, ctx });
+        let handler = Self::alloc(thread).set_ivars(Receiving { sender, ctx });
         // SAFETY: this is how an `NSObject` is made.
-        let handler: Retained<Handler> = unsafe { msg_send![super(handler), init] };
+        let handler: Retained<Self> = unsafe { msg_send![super(handler), init] };
         // SAFETY: the method is above, and takes a notification.
         unsafe {
             NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
@@ -142,16 +121,47 @@ impl Requests {
                 None,
             );
         }
-        Some(Self { handler, receiver })
+        handler
     }
 
-    /// Wakes the window up for each request. Call this when there is one.
-    pub fn connect(self, ctx: &egui::Context) -> Receiver<SystemRequest> {
-        let _ = self.handler.ivars().ctx.set(ctx.clone());
-        ask_before_quitting(&self.handler);
+    fn send(&self, request: SystemRequest) {
+        // Nobody is waiting if the program is ending.
+        let _ = self.ivars().sender.send(request);
+        if let Some(ctx) = self.ivars().ctx.get() {
+            ctx.request_repaint();
+        }
+    }
+}
+
+/// Receives what the system asks the program to do while it runs. macOS opens files in this way,
+/// also the one that the program is started for.
+pub struct Desktop(Option<(Retained<Handler>, Receiver<SystemRequest>)>);
+
+impl Desktop {
+    /// Starts to listen. Call this on the main thread, before there is a window.
+    ///
+    /// winit has a delegate of its own for the application, which does not handle any of this.
+    pub fn prepare() -> Self {
+        Self(MainThreadMarker::new().map(|thread| {
+            let (sender, requests) = channel();
+            (Handler::listen(thread, sender), requests)
+        }))
+    }
+
+    /// Gives the requests to the app, and wakes its window up for each one.
+    pub fn connect(&mut self, ctx: &egui::Context, app: &mut PlingDrawApp) {
+        let Some((handler, requests)) = self.0.take() else {
+            return;
+        };
+        let _ = handler.ivars().ctx.set(ctx.clone());
+        ask_before_quitting(&handler);
         // The system keeps using it, but does not own it.
-        std::mem::forget(self.handler);
-        self.receiver
+        std::mem::forget(handler);
+        app.set_requests(requests);
+    }
+
+    pub fn prepare_window(&self, command: &mut Command) {
+        super::unix::detach(command);
     }
 }
 

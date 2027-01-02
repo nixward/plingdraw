@@ -35,6 +35,6 @@ pub(crate) fn path_from_bytes(path: Vec<u8>) -> Option<PathBuf> {
 pub fn use_terminal() {}
 
 /// Keeps Ctrl+C in a terminal from stopping the program that is started.
-pub fn detach(command: &mut Command) {
+pub(super) fn detach(command: &mut Command) {
     command.process_group(0);
 }
