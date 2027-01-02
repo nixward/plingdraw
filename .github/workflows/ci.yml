@@ -11,8 +11,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # The same version as packaging/build-deb.sh.
-  RUST: 1.93.1
 
 jobs:
   test:
@@ -20,9 +18,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          rustup toolchain install $RUST --profile minimal --component clippy,rustfmt
-          rustup default $RUST
+      - run: rustup toolchain install
       # The fonts are compared with sizes from !Draw, and the programs draw exported files.
       - run: |
           sudo apt-get update
@@ -33,7 +29,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: cargo-${{ runner.os }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       # Tests that need files from RISC OS are ignored: see build.rs.
@@ -63,9 +59,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          rustup toolchain install $RUST --profile minimal --component clippy
-          rustup default $RUST
+      - run: rustup toolchain install
       # The same fonts as on Linux, as the tests compare sizes.
       - run: |
           curl -sSfL -o urw.tar.gz https://github.com/ArtifexSoftware/urw-base35-fonts/archive/refs/tags/20200910.tar.gz
@@ -90,7 +84,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: cargo-${{ runner.os }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo clippy --locked --all-targets -- -D warnings
       # All of them, as these systems are not at hand to find the next failure.
       - run: cargo test --locked --no-fail-fast
@@ -101,9 +95,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          rustup toolchain install $RUST --profile minimal
-          rustup default $RUST
+      - run: rustup toolchain install
       - uses: actions/cache@v4
         with:
           path: |
@@ -111,7 +103,7 @@ jobs:
             ~/.cargo/bin/cargo-about
             target/deb-build/cargo
             target/deb-build/target
-          key: package-${{ runner.os }}-${{ env.RUST }}-${{ hashFiles('Cargo.lock') }}
+          key: package-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
       - run: command -v cargo-about || cargo install --locked cargo-about --version 0.9.3 --features cli
       - run: packaging/build-deb.sh
       # Installs it and uses it on a virtual screen, on the oldest and the newest Ubuntu LTS.
@@ -147,9 +139,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          rustup toolchain install $RUST --profile minimal
-          rustup default $RUST
+      - run: rustup toolchain install
       # With the C runtime in it, so that nothing else has to be installed.
       - run: cargo build --release --locked
         env:
@@ -172,8 +162,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          rustup toolchain install $RUST --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
-          rustup default $RUST
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: actions/download-artifact@v4
         with:
           name: macos-licenses

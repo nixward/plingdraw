@@ -8,7 +8,8 @@ set -euo pipefail
 umask 022
 cd "$(dirname "$0")/.."
 
-image=rust:1.93.1-bullseye
+rust=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+image=rust:$rust-bullseye
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 maintainer=${DEB_MAINTAINER:-plingdraw <plingdraw@localhost>}
 build=target/deb-build
@@ -17,9 +18,11 @@ deb=target/debian/plingdraw_${version}_amd64.deb
 
 mkdir -p "$build/cargo" target/debian
 packaging/licenses.sh "$build/third-party-licenses.txt"
+# RUSTUP_TOOLCHAIN stops rustup from downloading the components in rust-toolchain.toml.
 docker run --rm --user "$(id -u):$(id -g)" \
     -v "$PWD:/src:ro" -v "$PWD/$build:/build" -w /src \
     -e CARGO_HOME=/build/cargo -e CARGO_TARGET_DIR=/build/target \
+    -e RUSTUP_TOOLCHAIN="$rust" \
     "$image" sh -ec '
         cargo build --release --locked
         cargo tree --locked --edges normal --prefix none --target x86_64-unknown-linux-gnu \

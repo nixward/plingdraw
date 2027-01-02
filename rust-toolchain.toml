@@ -1,0 +1,6 @@
+# The version of Rust that CI and packaging/build-deb.sh use. rustup also uses it here.
+# The oldest version that can build the program is rust-version in Cargo.toml.
+[toolchain]
+channel = "1.93.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
