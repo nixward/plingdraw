@@ -19,14 +19,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install
       # The fonts are compared with sizes from !Draw, and the programs draw exported files.
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             fonts-dejavu-core fonts-urw-base35 ghostscript poppler-utils desktop-file-utils appstream
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -60,7 +60,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install
       # The same fonts as on Linux, as the tests compare sizes.
       - run: |
@@ -81,7 +81,7 @@ jobs:
           mkdir -p "$folder"
           cp urw-base35-fonts-*/fonts/*.otf dejavu-fonts-ttf-*/ttf/DejaVuSansMono*.ttf "$folder"
         working-directory: ${{ runner.temp }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -96,9 +96,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -113,7 +113,7 @@ jobs:
           for release in 22.04 26.04; do
               packaging/test-deb.sh target/debian/plingdraw_*_amd64.deb "ubuntu:$release" "screen-$release.png"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: package
@@ -121,12 +121,12 @@ jobs:
             target/debian/*.deb
             screen-*.png
       - run: packaging/licenses.sh target/windows/third-party-licenses.txt x86_64-pc-windows-msvc
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-licenses
           path: target/windows
       - run: packaging/licenses.sh target/macos/third-party-licenses.txt aarch64-apple-darwin
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-licenses
           path: target/macos
@@ -140,18 +140,18 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install
       # With the C runtime in it, so that nothing else has to be installed.
       - run: cargo build --release --locked
         env:
           RUSTFLAGS: -C target-feature=+crt-static
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: windows-licenses
           path: plingdraw
       - run: cp target/release/plingdraw.exe LICENSE NOTICE README.md plingdraw
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: plingdraw-windows
           path: plingdraw
@@ -162,16 +162,16 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: |
           rustup toolchain install
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: macos-licenses
           path: licenses
       - run: packaging/macos/build-app.sh licenses/third-party-licenses.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: plingdraw-macos
           path: target/macos/*.zip
@@ -179,7 +179,7 @@ jobs:
   dependencies:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Known security problems, and crates that were withdrawn: see deny.toml.
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
